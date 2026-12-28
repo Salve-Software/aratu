@@ -110,7 +110,7 @@ fn one_of_several_states_is_shown_until_it_is_another_one() {
                 State::There { is_old } => text(if is_old { "Old" } else { "New" }),
             }
         };
-        one_of(move || state.get(), shown)
+        one_of(state, shown)
     });
     assert_eq!(app.read(), ["Loading"]);
     for (now, expected) in [

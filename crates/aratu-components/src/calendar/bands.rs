@@ -65,7 +65,5 @@ pub(super) fn bands(blanks: usize, looks: Vec<Memo<DayLook>>) -> Element {
             row().height(ROW_HEIGHT).shrink(0.0).children(runs)
         }))
     };
-    one_of(move || weeks.get(), shown)
-        .measure(size)
-        .accessibility_hidden()
+    one_of(weeks, shown).measure(size).accessibility_hidden()
 }

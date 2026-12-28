@@ -10,7 +10,7 @@ use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use super::edges::Edges;
-use super::props::{IntoProp, Prop, copied};
+use super::props::{IntoProp, IntoState, Prop, copied};
 use super::{Element, flex};
 use crate::back::WayBack;
 use crate::element_ref::ElementRef;
@@ -173,10 +173,11 @@ pub fn show<Kind>(
 /// Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew
 /// once that is another one. What it shows is as large as the element.
 #[track_caller]
-pub fn one_of<T: Clone + PartialEq + 'static>(
-    state: impl Fn() -> T + 'static,
+pub fn one_of<T: Clone + PartialEq + 'static, Kind>(
+    state: impl IntoState<T, Kind>,
     child: impl Fn(T) -> Element + 'static,
 ) -> Element {
+    let state = state.into_state();
     let last: RefCell<Option<(usize, T)>> = RefCell::new(None);
     let numbered = move || {
         let state = state();

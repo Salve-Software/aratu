@@ -106,6 +106,36 @@ impl<T: Clone + 'static> IntoProp<T, FromSignal> for Memo<T> {
     }
 }
 
+/// A state that a child is made of: a signal or a memo of it, or a closure that returns it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` gives no state",
+    label = "this takes a signal, a memo or a closure that returns the state",
+    note = "the closure has no arguments, and reads signals: `move || boats.with(Vec::is_empty)`",
+    note = "the type of the state is `#[derive(Clone, PartialEq)]`"
+)]
+pub trait IntoState<T, Kind> {
+    #[doc(hidden)]
+    fn into_state(self) -> impl Fn() -> T + 'static;
+}
+
+impl<T, F: Fn() -> T + 'static> IntoState<T, Reactive> for F {
+    fn into_state(self) -> impl Fn() -> T + 'static {
+        self
+    }
+}
+
+impl<T: Clone + 'static> IntoState<T, FromSignal> for Signal<T> {
+    fn into_state(self) -> impl Fn() -> T + 'static {
+        move || self.get()
+    }
+}
+
+impl<T: Clone + 'static> IntoState<T, FromSignal> for Memo<T> {
+    fn into_state(self) -> impl Fn() -> T + 'static {
+        move || self.get()
+    }
+}
+
 /// A text, a number, a signal of one, or a closure that returns one and runs again when a signal that
 /// it reads changes.
 #[diagnostic::on_unimplemented(

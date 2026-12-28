@@ -190,7 +190,7 @@ fn a_card_of_one_of_some_states_has_its_padding_for_the_others() {
                 heading("Nothing yet")
             }
         };
-        let states = card().child(one_of(move || is_there.get(), state));
+        let states = card().child(one_of(is_there, state));
         column().padding_top(TOP).child(states)
     });
     assert_eq!(frame(&app, "Nothing yet")[..2], [16.0, TOP + 16.0]);

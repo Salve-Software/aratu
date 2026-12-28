@@ -101,7 +101,7 @@ pub use element::lists::{
     variable_list,
 };
 pub use element::media::{ImageSource, ImageState, image};
-pub use element::props::{Fixed, FromSignal, IntoProp, IntoText, Reactive};
+pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, Reactive};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
 pub use element::signposts::{Color, ColorScheme, color_scheme};

@@ -450,7 +450,7 @@ fn what_scrolls_takes_the_insets_of_what_is_around_it() {
             lines.child(shelf()).child(inner())
         };
         let content = move |is_loading| if is_loading { text("Wait") } else { rows() };
-        let content = one_of(move || is_loading.get(), content).flex(1.0);
+        let content = one_of(is_loading, content).flex(1.0);
         column().fill().child(content).content_insets_within(bars)
     });
     is_loading.set(false);

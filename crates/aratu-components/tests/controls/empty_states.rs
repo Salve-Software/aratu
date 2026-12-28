@@ -136,14 +136,11 @@ fn a_page_goes_from_one_state_to_another() {
     let books = signal(Books::Loading);
     let mut app = open(USUAL, move || {
         let load = move || books.set(Books::Loading);
-        one_of(
-            move || books.get(),
-            move |books| match books {
-                Books::Loading => loading_state().into(),
-                Books::Failed => error_state("No answer").action("Try again", load).into(),
-                Books::There => column().child(list_row("Emma")),
-            },
-        )
+        one_of(books, move |books| match books {
+            Books::Loading => loading_state().into(),
+            Books::Failed => error_state("No answer").action("Try again", load).into(),
+            Books::There => column().child(list_row("Emma")),
+        })
     });
     let read = |app: &Headless| app.read().join(", ");
     assert_eq!(read(&app), "Loading");

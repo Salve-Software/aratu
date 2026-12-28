@@ -264,7 +264,7 @@ impl From<Calendar> for Element {
             .shrink(0.0)
             .gap(4.0)
             .child(header)
-            .child(one_of(move || is_choosing_month.get(), page))
+            .child(one_of(is_choosing_month, page))
     }
 }
 

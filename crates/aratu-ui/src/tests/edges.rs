@@ -154,7 +154,7 @@ fn one_of_some_states_lies_as_what_it_shows() {
                 other("Nothing")
             }
         };
-        padded().child(one_of(move || has_rows.get(), state))
+        padded().child(one_of(has_rows, state))
     });
     for _ in 0..2 {
         assert_eq!(frame(&app, "Nothing")[..2], [24.0, 24.0]);
