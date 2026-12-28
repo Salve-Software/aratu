@@ -64,6 +64,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 - What only a platform knows about fonts → a function of `aratu_fonts::Platform`
 - A service of the system → `aratu-system`, or a crate of its own with a feature in `aratu` when it
   brings a dependency, a permission or a change to the manifest
+- What the system tells an app, from any of them → `listen_outside`, `ask_outside`, `background_outside`
+  or `fact`, by a name, so that a session has it (ADR-0133)
 - An example → `examples/<name>/`: `run` in `lib.rs` takes the arguments, `main.rs` calls it
 - A measurement → `docs/benchmarks/`
 
@@ -113,6 +115,13 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 - The menus, handles and keyboard of the platform act on a native text field that mirrors ours
   (ADR-0030, ADR-0041).
 - UIKit and AppKit call one trait, `aratu_metal::host::Host`, which the shell implements (ADR-0055).
+
+**Sessions**
+
+- An app that gets the same does the same (ADR-0133). What it decides by follows `clock::now`, which stands
+  still in a call, and never the order of a `HashMap`.
+- What another thread or the system has for an app waits at the gate until a call begins. In the middle of a
+  call nothing comes.
 
 **Benchmarks**
 

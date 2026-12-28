@@ -300,6 +300,8 @@ The goals beyond the phases:
 - [x] CLI: create a project, build, run on several devices, reload on save (ADR-0067)
 - [x] An icon for each system, from one SVG or PNG
 - [ ] App state kept when the framework or the manifest changes, as in a reload
+- [ ] An app with a database in development on Linux: the library of the framework hides SQLite there, as it did
+  on Android. Not tried yet
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
 - [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
@@ -379,10 +381,11 @@ Layout, text, gestures, animation and drawing are all Aratu's, and run without a
 use that for more than speed. Each starts as a small prototype, and goes on only if it passes. The
 last screen at startup, in phase 6, belongs to them too.
 
-- [ ] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
-  the start go to a file, which `Headless` plays frame by frame, back and forth, with the line of
-  code of each element. A bug of a user becomes a test. Private data is left out of the file.
-  Passes if a session of `examples/mail` gives the same frames in 100 replays
+- [x] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
+  the start go to a file, which is played without a window, forward and back, with the line of code of
+  each element. A bug of a user is a test, and what is private is not in the file (ADR-0133). A session of
+  `examples/mail` gives the same pixels in 100 replays. Those of an iPhone and of an Android phone are the
+  same on a Mac, with the letters and the scrolling of the phone, at each of some hundred calls
 - [x] An explorer that uses an app by itself, without a window, in the tests of each new project: six
   phones, a server that is late, fails or has nothing, and an app that is ended. It tells the line,
   what to do, and a test that fails (ADR-0124). Of 81 mistakes that were planted, 40 can be seen by

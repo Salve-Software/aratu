@@ -55,6 +55,13 @@ A walk also has the app sleep while the compositor plays what moves, as on a pho
 jump when a finger takes that back. `Headless::play` does it in other tests: what is thrown, slides
 or flies is right in each frame of the app and may still be wrong as it is played.
 
+## Used in real time, and played again
+
+`tape_live` runs an app in real time while a script touches it, with threads and a real server, and `Replay`
+plays its session again (ADR-0133). Each call has to show the same: `tests/tape/servers.rs` in `aratu-ui`,
+`tests/taped.rs` in `aratu-database` and `tests/session.rs` in `examples/mail`. `SEED` and `SECONDS` run
+others. What comes to an app by a new way belongs in one of them.
+
 ## Apps without a window
 
 `aratu_ui::Headless` runs a root element and drives it like a user: `tap` and `find` take the text
