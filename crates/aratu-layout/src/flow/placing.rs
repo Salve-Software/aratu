@@ -4,7 +4,7 @@ use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::laid::Laid;
-use crate::style::{Align, Axis, Joins, Justify, or_if_nan};
+use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::tree::{Marks, NONE};
 
 struct InsetArea {
@@ -358,7 +358,7 @@ impl Flow<'_> {
             let child = next as usize;
             next = self.nodes[child].next;
             let asks = self.style(child);
-            let is_line = asks.margins.joins() == Joins::Neighbors;
+            let is_line = asks.margins.cover_above() && !asks.margins.cover_sides();
             let is_under_a_row = || self.nodes[node].marks.has(Marks::UNDER_A_ROW);
             if asks.hidden || asks.absolute && is_line && !is_under_a_row() {
                 self.collapse(child);

@@ -178,7 +178,7 @@ impl Nested {
 }
 
 #[test]
-fn a_column_with_nothing_but_rows_lies_as_a_row_does() {
+fn a_column_lies_as_what_it_shows() {
     let mut nested = Nested::new();
     assert!(
         !nested.tree.follow_children(Nested::GROUP),
@@ -191,7 +191,16 @@ fn a_column_with_nothing_but_rows_lies_as_a_row_does() {
 
     nested.tree.append(Nested::GROUP, Nested::OTHER);
     assert!(nested.tree.follow_children(Nested::GROUP));
-    assert_eq!(nested.row(), [16.0, 16.0, 268.0, 50.0]);
+    assert_eq!(nested.row(), [0.0, 0.0, 300.0, 50.0], "the row stays");
+    let other = nested.tree.rect(Nested::OTHER);
+    assert_eq!(other, [16.0, 50.0, 268.0, 20.0], "off the edges");
+    assert_eq!(nested.tree.rect(CARD)[3], 86.0);
+    nested
+        .tree
+        .set_children(Nested::GROUP, [Nested::OTHER, Nested::ROW]);
+    assert!(nested.tree.follow_children(Nested::GROUP));
+    assert_eq!(nested.row(), [0.0, 36.0, 300.0, 50.0]);
+    assert_eq!(nested.tree.rect(CARD)[3], 86.0);
     nested.tree.detach(Nested::OTHER);
     assert!(nested.tree.follow_children(Nested::GROUP));
     nested.tree.restyle(Nested::GROUP, padded());
@@ -200,4 +209,31 @@ fn a_column_with_nothing_but_rows_lies_as_a_row_does() {
         "it has a padding"
     );
     assert_eq!(nested.row(), [16.0, 16.0, 268.0, 50.0], "at its edges");
+}
+
+#[test]
+fn what_is_in_a_column_with_a_row_follows_the_padding_around() {
+    let mut nested = Nested::new();
+    nested.tree.append(Nested::GROUP, Nested::OTHER);
+    nested.tree.join_as_children(Nested::GROUP);
+    let mut left_of_other = |change: &dyn Fn(&mut Tree)| {
+        change(&mut nested.tree);
+        nested.tree.compute(CARD, WINDOW, 1.0, &mut ());
+        nested.tree.rect(Nested::OTHER)[0]
+    };
+    assert_eq!(left_of_other(&|_| ()), 16.0);
+    let wide = {
+        let mut style = card();
+        style.set_padding([24.0; 4]);
+        style
+    };
+    assert_eq!(left_of_other(&|tree| tree.restyle(CARD, wide)), 24.0);
+    let said = left_of_other(&|tree| {
+        let style = tree.style(Nested::GROUP);
+        assert_eq!(style, column(), "what is lent is not said");
+        tree.restyle(Nested::GROUP, style);
+    });
+    assert_eq!(said, 24.0);
+    assert_eq!(left_of_other(&|tree| tree.keep_padding(CARD)), 24.0);
+    assert_eq!(left_of_other(&|tree| tree.restyle(CARD, wide)), 0.0);
 }

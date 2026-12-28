@@ -70,6 +70,9 @@ impl Tree {
         let place_of = |node: u32| places.get(node as usize).copied().unwrap_or(NONE);
         let cuts = order.iter().map(|node| {
             let common = self.styles.common(*node).clone();
+            if common.stacking.borrows_padding() {
+                common.padding.set([0.0; 4]);
+            }
             Cut {
                 node: self.nodes[*node].with_links(place_of),
                 rare: self.styles.rare_of(&common).copied(),

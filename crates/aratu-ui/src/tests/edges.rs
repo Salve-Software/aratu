@@ -101,7 +101,8 @@ fn a_column_lies_as_the_rows_that_are_shown_in_it() {
         assert_eq!(frame(&app, "Two"), [0.0, 50.0, WIDTH, 50.0]);
         is_hidden.set(false);
         app.settle();
-        assert_eq!(frame(&app, "One")[..2], [24.0, 24.0], "beside another");
+        assert_eq!(frame(&app, "One"), [0.0, 0.0, WIDTH, 50.0], "it stays");
+        assert_eq!(frame(&app, "Three"), [24.0, 100.0, WIDTH - 48.0, 20.0]);
         is_there.set(false);
         is_hidden.set(true);
         app.settle();
@@ -121,7 +122,8 @@ fn a_column_of_rows_that_draws_nothing_lies_as_they_do() {
     });
     assert_eq!(frame(&app, "Two"), [0.0, 50.0, WIDTH, 50.0]);
     assert_eq!(frame(&app, "Box")[..3], [24.0, 110.0, WIDTH - 48.0]);
-    assert_eq!(frame(&app, "Three")[0], 24.0, "for the other one's sake");
+    assert_eq!(frame(&app, "Three")[0], 0.0);
+    assert_eq!(frame(&app, "Four")[0], 24.0, "off the edges");
 }
 
 #[test]
@@ -137,7 +139,8 @@ fn a_column_that_is_changed_by_hand_lies_as_what_is_in_it() {
         let title = Node::new(other("Title"));
         rows.append(title);
         app.settle();
-        assert_eq!(frame(&app, "One")[..2], [24.0, 24.0]);
+        assert_eq!(frame(&app, "Title")[..2], [24.0, 50.0]);
+        assert_eq!(frame(&app, "One")[..2], [0.0, 0.0], "it stays");
         title.remove();
         app.settle();
     }

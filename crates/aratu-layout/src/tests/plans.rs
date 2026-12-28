@@ -39,11 +39,16 @@ pub(super) struct Plan {
     pub(super) node: usize,
     pub(super) rules: Option<Line>,
     pub(super) joins: Joins,
+    pub(super) is_group: bool,
 }
 
 pub(super) struct Random(u32);
 
 impl Random {
+    pub(super) fn new(seed: u32) -> Self {
+        Self(seed.wrapping_mul(7919).wrapping_add(1))
+    }
+
     pub(super) fn below(&mut self, limit: u32) -> u32 {
         self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (self.0 >> 16) % limit
@@ -90,7 +95,7 @@ pub(super) struct Grower {
 impl Grower {
     pub(super) fn new(seed: u32, features: Vec<&'static str>) -> Self {
         Self {
-            random: Random(seed.wrapping_mul(7919).wrapping_add(1)),
+            random: Random::new(seed),
             features,
         }
     }

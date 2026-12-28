@@ -29,15 +29,19 @@ impl Flow<'_> {
             return;
         };
         before.set(padding);
-        self.forget_answers(node);
-        let Node { parent, fresh, .. } = self.nodes[node];
-        self.nodes[node].laid_in = Node::NO_SIZE;
-        if !fresh {
-            self.note_rearranged(node);
-        }
+        self.forget_measures(node);
+        let Node { parent, .. } = self.nodes[node];
         if parent != NONE && self.nodes[parent as usize].is_laid_out() {
             self.forget_what_is_inside(parent);
             self.found.to_check.push(parent);
+        }
+    }
+
+    pub(super) fn forget_measures(&mut self, node: usize) {
+        self.forget_answers(node);
+        self.nodes[node].laid_in = Node::NO_SIZE;
+        if !self.nodes[node].fresh {
+            self.note_rearranged(node);
         }
     }
 

@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::placing::Inside;
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
-use crate::style::{Align, Axis, Joins, Justify, or_if_nan};
+use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::styles::Margins;
 use crate::tree::{Marks, NONE, slot};
 
@@ -322,21 +322,31 @@ impl Flow<'_> {
         let before = |at: &usize| slot(self.nodes[*at].previous);
         let mut earlier = std::iter::successors(before(&child), before);
         let before = earlier.find(|node| self.style(*node).in_flow());
-        let before = before.map(|node| self.style(node).margins);
-        if self.style(child).margins.joins() != Joins::Nothing {
+        let before = before.map(|node| self.style(node));
+        let asks = self.style(child);
+        if asks.margins.cover_any() {
             self.note_row_above(child, around, before);
+        }
+        if asks.stacking.borrows_padding() {
+            self.lend_padding(child, around);
         }
         let after = |at: &usize| slot(self.nodes[*at].next);
         let mut siblings = std::iter::successors(after(&child), after);
         let is_last = || !siblings.any(|next| self.style(next).in_flow());
+        let before = before.map(|before| before.margins);
         let margins = self.margins_between(child, around, width, before, is_last);
         let [left, top, right, bottom] = margins;
         [left + right, top + bottom]
     }
 
-    fn note_row_above(&mut self, child: usize, around: PixelStyle<'_>, before: Option<Margins>) {
+    fn note_row_above(
+        &mut self,
+        child: usize,
+        around: PixelStyle<'_>,
+        before: Option<PixelStyle<'_>>,
+    ) {
         let is_under = match before {
-            Some(before) => before.joins() == Joins::Edges,
+            Some(before) => before.stacking.ends_in_row(),
             None => slot(self.nodes[child].parent)
                 .is_some_and(|parent| self.nodes[parent].marks.has(Marks::UNDER_A_ROW)),
         };
@@ -354,6 +364,19 @@ impl Flow<'_> {
         }
     }
 
+    #[cold]
+    pub(super) fn lend_padding(&mut self, child: usize, around: PixelStyle<'_>) {
+        let [left, _, right, _] = if around.may_be_covered() {
+            around.padding.get()
+        } else {
+            [0.0; 4]
+        };
+        let lent = [left, 0.0, right, 0.0];
+        if self.styles.common(child).padding.replace(lent) != lent {
+            self.forget_measures(child);
+        }
+    }
+
     pub(super) fn margins_between(
         &self,
         child: usize,
@@ -364,22 +387,22 @@ impl Flow<'_> {
     ) -> [f32; 4] {
         let asks = self.style(child);
         let mut margins = asks.margins(width);
-        let joins = asks.margins.joins();
-        let is_covered = column.may_be_covered() && column.has_spaces();
-        if joins == Joins::Nothing || !is_covered {
+        if !asks.margins.cover_any() || !column.may_be_covered() || !column.has_spaces() {
             return margins;
         }
-        if before.is_some_and(|before| before.joins() != Joins::Nothing) {
+        if asks.margins.cover_above() && before.is_some_and(Margins::cover_below) {
             margins[1] -= column.main_gap();
         }
-        let pads = column.pads();
-        if joins == Joins::Edges && pads != [0.0; 4] {
-            let [left, above, right, under] = pads;
-            (margins[0], margins[2]) = (margins[0] - left, margins[2] - right);
-            if !column.scrolls.goes_along(Axis::Vertical) {
-                margins[1] -= if before.is_none() { above } else { 0.0 };
-                margins[3] -= if is_last() { under } else { 0.0 };
-            }
+        if !asks.margins.cover_sides() {
+            return margins;
+        }
+        let [left, above, right, under] = column.pads();
+        (margins[0], margins[2]) = (margins[0] - left, margins[2] - right);
+        if !column.scrolls.goes_along(Axis::Vertical) {
+            let is_first = asks.stacking.begins_with_row() && before.is_none();
+            let is_last = asks.stacking.ends_in_row() && is_last();
+            margins[1] -= if is_first { above } else { 0.0 };
+            margins[3] -= if is_last { under } else { 0.0 };
         }
         margins
     }

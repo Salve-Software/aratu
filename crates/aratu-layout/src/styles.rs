@@ -41,6 +41,10 @@ impl Stacking {
     const COVERS: u8 = 1;
     const IS_RELATIVE: u8 = 1 << 1;
     const KEEPS_PADDING: u8 = 1 << 2;
+    const BORROWS_PADDING: u8 = 1 << 3;
+    const BEGINS_WITH_ROW: u8 = 1 << 4;
+    const ENDS_IN_ROW: u8 = 1 << 5;
+    const ROWS: u8 = Self::BEGINS_WITH_ROW | Self::ENDS_IN_ROW;
 
     fn of(style: &Style) -> Self {
         let covers = u8::from(style.may_cover()) * Self::COVERS;
@@ -59,6 +63,60 @@ impl Stacking {
     pub(crate) fn keeps_padding(self) -> bool {
         self.0 & Self::KEEPS_PADDING != 0
     }
+
+    pub(crate) fn borrows_padding(self) -> bool {
+        self.0 & Self::BORROWS_PADDING != 0
+    }
+
+    pub(crate) fn begins_with_row(self) -> bool {
+        self.0 & Self::BEGINS_WITH_ROW != 0
+    }
+
+    pub(crate) fn ends_in_row(self) -> bool {
+        self.0 & Self::ENDS_IN_ROW != 0
+    }
+}
+
+// What a node covers of the column around it, in the bits that `Margins` and `Stacking` have for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Lies {
+    margins: u8,
+    rows: u8,
+}
+
+impl Lies {
+    pub(crate) fn covers_sides(self) -> bool {
+        self.margins & Margins::SIDES != 0
+    }
+
+    pub(crate) fn of_all(first: Self, last: Self, has_rows: bool) -> Self {
+        let sides = u8::from(has_rows) * Margins::SIDES;
+        Self {
+            margins: first.margins & Margins::ABOVE | sides | last.margins & Margins::BELOW,
+            rows: first.rows & Stacking::BEGINS_WITH_ROW | last.rows & Stacking::ENDS_IN_ROW,
+        }
+    }
+}
+
+impl From<Joins> for Lies {
+    fn from(joins: Joins) -> Self {
+        let (margins, rows) = match joins {
+            Joins::Nothing => (0, 0),
+            Joins::Neighbors => (Margins::ABOVE | Margins::BELOW, 0),
+            Joins::Edges => (Margins::LIES, Stacking::ROWS),
+        };
+        Self { margins, rows }
+    }
+}
+
+impl From<Lies> for Joins {
+    fn from(lies: Lies) -> Self {
+        match (lies.covers_sides(), lies.margins) {
+            (true, _) => Self::Edges,
+            (false, 0) => Self::Nothing,
+            (false, _) => Self::Neighbors,
+        }
+    }
 }
 
 // Which margins are automatic, a bit for each side from the left, whether a style says any, and what is
@@ -68,8 +126,10 @@ pub(crate) struct Margins(u8);
 
 impl Margins {
     const SOME: u8 = 1 << 4;
-    const JOIN: u8 = 1 << 5;
-    const COVER: u8 = 1 << 6;
+    const ABOVE: u8 = 1 << 5;
+    const SIDES: u8 = 1 << 6;
+    const BELOW: u8 = 1 << 7;
+    const LIES: u8 = Self::ABOVE | Self::SIDES | Self::BELOW;
 
     fn of(style: &Style) -> Self {
         let first = Side::MarginLeft as usize;
@@ -81,13 +141,8 @@ impl Margins {
         Self(marks.fold(Self::SOME, |all, mark| all | mark))
     }
 
-    fn joining(self, joins: Joins) -> Self {
-        let marks = match joins {
-            Joins::Nothing => 0,
-            Joins::Neighbors => Self::JOIN,
-            Joins::Edges => Self::JOIN | Self::COVER,
-        };
-        Self(self.0 & !(Self::JOIN | Self::COVER) | marks)
+    fn lying(self, lies: Lies) -> Self {
+        Self(self.0 & !Self::LIES | lies.margins)
     }
 
     pub(crate) fn are_given(self) -> bool {
@@ -98,12 +153,20 @@ impl Margins {
         self.0 & Self::SOME != 0
     }
 
-    pub(crate) fn joins(self) -> Joins {
-        match (self.0 & Self::JOIN != 0, self.0 & Self::COVER != 0) {
-            (false, _) => Joins::Nothing,
-            (true, false) => Joins::Neighbors,
-            (true, true) => Joins::Edges,
-        }
+    pub(crate) fn cover_any(self) -> bool {
+        self.0 & Self::LIES != 0
+    }
+
+    pub(crate) fn cover_above(self) -> bool {
+        self.0 & Self::ABOVE != 0
+    }
+
+    pub(crate) fn cover_sides(self) -> bool {
+        self.0 & Self::SIDES != 0
+    }
+
+    pub(crate) fn cover_below(self) -> bool {
+        self.0 & Self::BELOW != 0
     }
 
     // Before and after the box, along an axis.
@@ -262,12 +325,18 @@ impl Styles {
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {
-        let Common {
-            margins, stacking, ..
-        } = self.common[node];
+        let lies = self.lies(node);
+        let before = &self.common[node];
+        let (stacking, lent) = (before.stacking, before.padding.get());
         self.write(node, style);
-        self.join(node, margins.joins());
+        self.lie(node, lies);
         self.common[node].stacking.0 |= stacking.0 & Stacking::KEEPS_PADDING;
+        if stacking.borrows_padding() && self.has_no_padding(node) {
+            self.borrow_padding(node, true);
+            if !style.absolute {
+                self.common[node].padding.set(lent);
+            }
+        }
     }
 
     fn write(&mut self, node: usize, style: &Style) {
@@ -289,18 +358,47 @@ impl Styles {
         self.common[node].stacking.0 |= Stacking::KEEPS_PADDING;
     }
 
-    pub(crate) fn join(&mut self, node: usize, joins: Joins) {
-        let margins = &mut self.common[node].margins;
-        *margins = margins.joining(joins);
+    pub(crate) fn lie(&mut self, node: usize, lies: Lies) {
+        let common = &mut self.common[node];
+        common.margins = common.margins.lying(lies);
+        common.stacking.0 = common.stacking.0 & !Stacking::ROWS | lies.rows;
+    }
+
+    pub(crate) fn lies(&self, node: usize) -> Lies {
+        let Common {
+            margins, stacking, ..
+        } = &self.common[node];
+        Lies {
+            margins: margins.0 & Margins::LIES,
+            rows: stacking.0 & Stacking::ROWS,
+        }
+    }
+
+    pub(crate) fn borrow_padding(&mut self, node: usize, borrows: bool) -> bool {
+        let common = &mut self.common[node];
+        let is_new = common.stacking.borrows_padding() != borrows;
+        if is_new {
+            common.stacking.0 ^= Stacking::BORROWS_PADDING;
+            common.padding.set([0.0; 4]);
+        }
+        is_new
+    }
+
+    pub(crate) fn borrows_padding(&self, node: usize) -> bool {
+        self.common[node].stacking.borrows_padding()
+    }
+
+    fn has_no_padding(&self, node: usize) -> bool {
+        let common = &self.common[node];
+        let has_fractions = (self.rare_of(common)).is_some_and(Rare::has_padding_fractions);
+        common.stacking.borrows_padding() || common.padding.get() == [0.0; 4] && !has_fractions
     }
 
     pub(crate) fn is_plain_column(&self, node: usize) -> bool {
         let common = &self.common[node];
-        let rare = self.rare_of(common);
         self.of(node).may_be_covered()
             && common.scrolls == Scrolls::Nowhere
-            && common.padding.get() == [0.0; 4]
-            && !rare.is_some_and(Rare::has_padding_fractions)
+            && self.has_no_padding(node)
             && !common.is_sized(0)
     }
 

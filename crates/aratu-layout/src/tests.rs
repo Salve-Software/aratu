@@ -2,6 +2,7 @@
 
 mod arranged;
 mod both_ways;
+mod groups;
 mod joins;
 mod laid_once;
 mod plans;
@@ -101,6 +102,9 @@ impl LiveTree {
                     self.tree.append(plan.node, child);
                 }
             }
+        }
+        if plan.is_group {
+            self.tree.join_as_children(plan.node);
         }
         plan.node
     }

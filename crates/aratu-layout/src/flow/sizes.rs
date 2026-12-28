@@ -200,9 +200,12 @@ impl Flow<'_> {
     }
 
     #[inline(never)]
-    fn margins_beside(&self, child: usize, around: usize) -> f32 {
-        let around = self.style(around);
-        let [left, _, right, _] = self.style(child).margins_in(around, f32::NAN);
+    fn margins_beside(&mut self, child: usize, around: usize) -> f32 {
+        let (asks, around) = (self.style(child), self.style(around));
+        if asks.stacking.borrows_padding() {
+            self.lend_padding(child, around);
+        }
+        let [left, _, right, _] = asks.margins_in(around, f32::NAN);
         left + right
     }
 

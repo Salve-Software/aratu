@@ -7,7 +7,7 @@ use crate::grid::Grid;
 use crate::laid::Laid;
 use crate::rules::Rules;
 use crate::style::{Joins, Style};
-use crate::styles::Styles;
+use crate::styles::{Lies, Styles};
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -327,15 +327,16 @@ impl Tree {
     /// Says how a node lies in the column around it, with the style that it has and with the next ones.
     pub fn join(&mut self, node: usize, joins: Joins) {
         self.nodes[node].marks.take(Marks::AS_CHILDREN);
-        self.lie_as(node, joins);
+        self.lie_as(node, joins.into(), false);
     }
 
-    fn lie_as(&mut self, node: usize, joins: Joins) -> bool {
-        if joins == self.joins(node) {
+    fn lie_as(&mut self, node: usize, lies: Lies, borrows: bool) -> bool {
+        let has_other_padding = self.styles.borrow_padding(node, borrows);
+        if lies == self.lies(node) && !has_other_padding {
             return false;
         }
-        self.styles.join(node, joins);
-        if joins == Joins::Nothing {
+        self.styles.lie(node, lies);
+        if lies == Lies::default() {
             self.nodes[node].marks.take(Marks::JOINS);
             self.leave_row_above(node);
         } else {
@@ -358,7 +359,8 @@ impl Tree {
         self.styles.keep_padding(node);
     }
 
-    /// Has a column go to the edges as long as all that it shows joins something, and it has no padding itself.
+    /// Has a column without a padding lie as what it shows: one that goes to the edges does so, and the rest
+    /// stays in the padding of the column around.
     pub fn join_as_children(&mut self, node: usize) {
         self.nodes[node].marks.add(Marks::AS_CHILDREN);
         if self.nodes[node].first != NONE {
@@ -374,8 +376,14 @@ impl Tree {
             return None;
         }
         let is_there = self.styles.common(child).in_flow();
-        let is_as_before = is_there && self.joins(child) == self.joins(around);
-        (!is_as_before && self.follow_children(around)).then_some(around)
+        let had_rows = self.lies(around).covers_sides();
+        let had_others = !had_rows || self.styles.borrows_padding(around);
+        let may_have = [
+            had_rows || is_there && self.lies(child).covers_sides(),
+            had_others || is_there && self.keeps_off_edges(child),
+        ];
+        let (lies, borrows) = self.lies_of_children(around, may_have);
+        self.lie_as(around, lies, borrows).then_some(around)
     }
 
     /// Returns whether a node was told to join `as_children`.
@@ -386,19 +394,33 @@ impl Tree {
 
     /// Asks a column itself, after all that is in it may have changed. Returns whether it lies otherwise.
     pub fn follow_children(&mut self, node: usize) -> bool {
-        self.goes_by_children(node) && self.lie_as(node, self.joins_of_children(node))
+        if !self.goes_by_children(node) {
+            return false;
+        }
+        let (lies, borrows) = self.lies_of_children(node, [true; 2]);
+        self.lie_as(node, lies, borrows)
     }
 
-    fn joins_of_children(&self, node: usize) -> Joins {
-        let is_in_flow = |child: &usize| self.styles.common(*child).in_flow();
-        let mut in_flow = self.children(node).filter(is_in_flow).peekable();
-        let has_any = in_flow.peek().is_some();
-        let have_all = has_any && in_flow.all(|child| self.joins(child) != Joins::Nothing);
-        if have_all && self.styles.is_plain_column(node) {
-            Joins::Edges
-        } else {
-            Joins::Nothing
+    fn keeps_off_edges(&self, node: usize) -> bool {
+        !self.lies(node).covers_sides() || self.styles.borrows_padding(node)
+    }
+
+    // How a column lies by what it shows, and whether it borrows a padding, as one with rows and others does.
+    fn lies_of_children(&self, node: usize, may_have: [bool; 2]) -> (Lies, bool) {
+        if !self.styles.is_plain_column(node) {
+            return (Lies::default(), false);
         }
+        let is_there = |child: &usize| self.styles.common(*child).in_flow();
+        let there = || self.children(node).filter(is_there);
+        let before = |child: &usize| slot(self.nodes[*child].previous);
+        let mut from_last = std::iter::successors(slot(self.nodes[node].last), before);
+        let lies = |child: Option<usize>| child.map_or(Lies::default(), |child| self.lies(child));
+        let (first, last) = (lies(there().next()), lies(from_last.find(is_there)));
+        let [may_have_rows, may_have_others] = may_have;
+        let has_rows = may_have_rows && there().any(|child| self.lies(child).covers_sides());
+        let has_others =
+            has_rows && may_have_others && there().any(|child| self.keeps_off_edges(child));
+        (Lies::of_all(first, last, has_rows), has_others)
     }
 
     /// Returns whether a node joins something, or will as soon as its children do.
@@ -408,7 +430,11 @@ impl Tree {
     }
 
     pub fn joins(&self, node: usize) -> Joins {
-        self.styles.common(node).margins.joins()
+        self.lies(node).into()
+    }
+
+    fn lies(&self, node: usize) -> Lies {
+        self.styles.lies(node)
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
@@ -416,6 +442,7 @@ impl Tree {
         self.styles.set(node, &style);
         if turns {
             self.note_turn(node);
+            self.forget_paddings_in(node);
         }
         self.note_parts(node);
         self.mark_dirty(node);
@@ -487,6 +514,9 @@ impl Tree {
 
     /// Removes a node from its parent, or from those that it is linked to, keeping its children.
     pub fn detach(&mut self, child: usize) {
+        if self.styles.borrows_padding(child) {
+            self.forget_padding(child);
+        }
         let Node {
             parent,
             previous,
