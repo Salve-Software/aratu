@@ -40,6 +40,9 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
 - **Text input.** The keyboard of the platform, with autocorrection, composition, secure entry, and
   its handles, magnifier and menu. The content moves in the same frames as the keyboard, also when
   a finger drags it away.
+- **Writing.** A field for notes, mails and comments: bold words, headings, lists, boxes to check, links and
+  names, with a bar over the keyboard. It is kept as Markdown, and is copied with its styles to other apps and
+  from them.
 - **Lists.** Virtualized, with fixed, variable or measured heights, sections, sticky headers and
   keyed rows that animate when they are inserted, moved or removed. A conversation starts at its
   end, and follows it.

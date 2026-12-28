@@ -423,6 +423,8 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | cut, scale or turn a photo, and write it to a file  | `images`, `background`                               |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | show data as lines, bars, a donut or a sparkline    | feature `charts`: `chart`, `donut_chart`, `sparkline` | `samples`      |
+| let somebody write with styles, lists and names     | feature `writing`: `rich_area`, `format_bar`         | `notes`, `samples` |
+| show Markdown or HTML                               | feature `writing`: `rich_text`, `RichText`           | `samples`      |
 | draw a ring, a shape or a chart of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
 | let touches go through a veil or a badge            | `hit_test(HitTest::Nothing)`                         |                |

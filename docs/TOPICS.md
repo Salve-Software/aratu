@@ -498,8 +498,28 @@ as a gauge, is drawn on a `canvas`.
 
 ## writing
 
-A `RichText` has words in bold, headings, lists, boxes to check, links and names. `saved` and `persisted` keep it as
-Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was.
+`rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or
+boxes to check, and `rich_text` shows the same to who only reads it. The text is a `RichText`, which `saved` and
+`persisted` keep as Markdown:
+
+```rust
+let editor = Editor::of(persisted("note", RichText::from_markdown("# Trip\n- [ ] Passport")));
+page("Note").child(rich_area(editor).placeholder("Write something")).footer(format_bar(editor))
+```
+
+Make the `Editor` once, for the area and for its bar. Signs become what they are in Markdown as they are typed,
+`- ` at the start of a line and `**bold**` in it, and an address becomes a link. The keys, the menu and the undo of the
+phone know the styles, and what is copied keeps them, also between apps. The look is that of `text_area`: give it a
+`font_size` and a `color`, and a `card` around it.
+
+A button of yours calls `editor.toggle(&Mark::Bold)` and is on where `editor.has(&Mark::Bold)`, or comes after those of
+the bar as a `child` of it. `editor.toggle(&Mark::link(address))` makes a link of what is selected. For a name, show who
+fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` on a tap: it is one letter then, and
+`rich_text(text).on_mention(|id| …)` hears a tap on it, as `on_link(open_url)` and `on_check` do.
+
+A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
+test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
+the `notes` example keeps such texts in a database.
 
 ## media
 

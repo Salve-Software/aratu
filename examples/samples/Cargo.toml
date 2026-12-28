@@ -22,6 +22,7 @@ aratu = { workspace = true, features = [
     "maps",
     "media",
     "system",
+    "writing",
 ] }
 serde = { workspace = true, features = ["derive"] }
 

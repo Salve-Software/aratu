@@ -2,6 +2,7 @@ mod cards;
 mod chart;
 mod chat;
 mod clips;
+mod comments;
 mod diary;
 mod episode;
 mod form;
