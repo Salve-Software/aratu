@@ -9,6 +9,7 @@ mod jpeg;
 mod movement;
 mod own_size;
 mod png_file;
+mod png_rows;
 mod resize;
 mod shade;
 mod svg;
@@ -23,6 +24,7 @@ pub use edit::{crop, draw_over, mirror, resize, resize_part, turn};
 pub use header::size_of;
 pub use movement::{Movement, Shot};
 pub use own_size::{Middle, OwnSize};
+pub use png_rows::{PngRows, write_png};
 pub use shade::{Shade, Shading};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -134,29 +136,10 @@ fn read(
 /// Encodes an image as a PNG file.
 pub fn encode_png(image: &Image) -> Vec<u8> {
     let mut file = Vec::new();
-    let mut encoder = png::Encoder::new(&mut file, image.width(), image.height());
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut rgba = image.pixels().to_vec();
-    unpremultiply(&mut rgba);
-    let mut writer = encoder.write_header().expect("an image with a size");
-    let written = writer.write_image_data(&rgba);
-    written.expect("as many pixels as its size says");
-    drop(writer);
+    let size = [image.width(), image.height()];
+    let written = write_png(&mut file, size, |rows| rows.add(&image.pixels()));
+    written.expect("as many rows as its size says, in the memory");
     file
-}
-
-fn unpremultiply(rgba: &mut [u8]) {
-    for texel in rgba.chunks_exact_mut(4) {
-        let alpha = u16::from(texel[3]);
-        if alpha == 0 || alpha == 255 {
-            continue;
-        }
-        for channel in &mut texel[..3] {
-            let straight = (u16::from(*channel) * 255 + alpha / 2) / alpha;
-            *channel = straight.min(255) as u8;
-        }
-    }
 }
 
 #[cfg(test)]
