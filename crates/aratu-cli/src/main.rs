@@ -14,6 +14,7 @@ mod docs;
 mod doctor;
 mod icon;
 mod languages;
+mod launch;
 mod new;
 mod order;
 mod other_commands;

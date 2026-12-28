@@ -1,12 +1,12 @@
 //! iOS and macOS: the toolchain of cargo and the app bundles.
 
+mod assets;
 mod bundle;
 mod catalog;
 mod code;
 mod entitlements;
 mod extension;
 mod framework;
-mod icon;
 mod languages;
 mod privacy;
 mod sdks;

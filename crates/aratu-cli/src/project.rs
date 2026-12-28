@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::command::run;
 use crate::languages::{Languages, Said};
+use crate::launch::{self, Launch};
 use crate::web_links::{self, WebLink};
 use crate::{Platform, background_audio, rough_location};
 
@@ -28,6 +29,7 @@ struct Settings {
     identifier: Option<String>,
     icon: Option<PathBuf>,
     orientation: Orientation,
+    launch: launch::Settings,
     links: BTreeSet<String>,
     opens: BTreeSet<String>,
     background_audio: bool,
@@ -149,6 +151,7 @@ pub(crate) struct Project {
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) orientation: Orientation,
+    pub(crate) launch: Launch,
     pub(crate) links: BTreeSet<String>,
     pub(crate) web_links: BTreeSet<WebLink>,
     pub(crate) opens: BTreeSet<String>,
@@ -187,6 +190,7 @@ impl Project {
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             orientation: settings.orientation,
+            launch: Launch::default(),
             links,
             web_links,
             opens: BTreeSet::new(),
@@ -217,6 +221,7 @@ impl Project {
             rough_location::ask_for_no_more(&mut project)?;
         }
         project.languages.add_all(&mut project.ios_info)?;
+        project.launch = Launch::new(settings.launch, directory_of(app), &project.dependencies);
         Ok(project)
     }
 
@@ -486,6 +491,7 @@ pub(crate) mod tests {
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,
             orientation: Orientation::Any,
+            launch: Launch::default(),
             links: BTreeSet::new(),
             web_links: BTreeSet::new(),
             opens: BTreeSet::new(),

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
 use super::sdks::{Sdks, copy};
-use super::{OLDEST_IOS, System, extension, icon, languages, privacy, signing};
+use super::{OLDEST_IOS, System, assets, extension, languages, privacy, signing};
 use crate::cache::files_in;
 use crate::project::{Orientation, Project};
 
@@ -39,10 +39,8 @@ pub(crate) fn create(
         .context("the executable has a name")?;
     fs::copy(executable, executables.join(name))?;
     let mut info = information(project, &name.to_string_lossy(), system)?;
-    if let Some(source) = &project.icon {
-        let work = directory.join(format!("{}-icon", project.package));
-        icon::add_to_bundle(source, system, &work, &resources, &mut info)?;
-    }
+    let work = directory.join(format!("{}-assets", project.package));
+    assets::add_to_bundle(project, system, &work, &resources, &mut info)?;
     Value::Dictionary(info).to_file_xml(contents.join("Info.plist"))?;
     fs::create_dir_all(&resources)?;
     let told = privacy::manifest(&project.privacy)?;
