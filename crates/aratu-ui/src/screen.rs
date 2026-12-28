@@ -19,7 +19,9 @@ use crate::tape;
 use crate::tape::calls::Call;
 use crate::tape::{gate, recorder};
 use crate::written::relative;
-use crate::{animation, back, clock, language, link, place, root, saved, task, timer, today};
+use crate::{
+    animation, back, clock, first_frame, language, link, place, root, saved, task, timer, today,
+};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -125,7 +127,7 @@ impl<F> ScreenApp<F> {
         for at in calls.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if wishes.needs_frame || animation::needs_frames() {
+        if wishes.needs_frame || animation::needs_frames() || first_frame::is_awaited() {
             cx.request_frame();
         }
     }
@@ -336,6 +338,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         recorder::begin_call(cx, |_| Call::Frame(tick.delta));
         begin_call();
+        first_frame::begin_frame();
         let now = self.seconds_at(clock::now());
         let fired = gestures::fire_long_presses(now);
         if fired && cfg!(target_os = "android") {
@@ -380,6 +383,7 @@ pub(crate) fn forget_unowned() {
     relative::forget();
     place::forget();
     network::forget();
+    first_frame::reset();
 }
 
 fn begin_call() {

@@ -32,7 +32,9 @@ use crate::host::{baking, environment, flush, gestures, mounting, rest, scrollin
 use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
-use crate::{Element, animation, back, background, clock, link, locale, task, timer, work};
+use crate::{
+    Element, animation, back, background, clock, first_frame, link, locale, task, timer, work,
+};
 use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -264,13 +266,15 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
+        first_frame::begin_frame();
         server::answer_due();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);
         animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::is_any_ending() || rest::has_work_left()
+        let is_moving = coasting || animation::is_any_ending() || rest::has_work_left();
+        is_moving || first_frame::is_awaited()
     }
 
     fn flush(&mut self) {
