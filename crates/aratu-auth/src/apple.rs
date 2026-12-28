@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use aratu_system::load_framework;
-use aratu_ui::{ReplySender, reply};
+use aratu_ui::ReplySender;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
@@ -29,7 +29,7 @@ define_class!(
 );
 
 // A session does not keep its anchor.
-struct OpenPage {
+pub(crate) struct OpenPage {
     session: Retained<AnyObject>,
     _anchor: Retained<Anchor>,
 }
@@ -53,13 +53,11 @@ fn key_window() -> Option<Retained<AnyObject>> {
     }
 }
 
-pub(crate) async fn sign_in(url: &str, scheme: &str) -> Option<String> {
-    let (sender, link) = reply();
-    let _page = open(url, scheme, sender)?;
-    link.await.flatten()
-}
-
-fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> Option<OpenPage> {
+pub(crate) fn open(
+    url: &str,
+    scheme: &str,
+    sender: ReplySender<Option<String>>,
+) -> Option<OpenPage> {
     let main_thread = MainThreadMarker::new()?;
     load_framework("AuthenticationServices");
     let url = NSURL::URLWithString(&NSString::from_str(url))?;

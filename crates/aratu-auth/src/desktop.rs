@@ -1,7 +1,9 @@
 //! Linux and Windows.
 
-use std::future::{Ready, ready};
+use aratu_ui::ReplySender;
 
-pub(crate) fn sign_in(_url: &str, _scheme: &str) -> Ready<Option<String>> {
-    ready(None)
+pub(crate) struct OpenPage;
+
+pub(crate) fn open(_: &str, _: &str, _sender: ReplySender<Option<String>>) -> OpenPage {
+    OpenPage
 }

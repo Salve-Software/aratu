@@ -1,17 +1,14 @@
 //! A tab of the browser, opened by `dev.aratu.auth.SignIn`.
 
 use aratu_android::{callback, run_on_main_thread, text_of};
-use aratu_ui::{ReplySender, reply};
+use aratu_ui::ReplySender;
 use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
 
-pub(crate) async fn sign_in(url: &str, scheme: &str) -> Option<String> {
-    let (sender, link) = reply();
-    start(url.to_owned(), scheme.to_owned(), sender);
-    link.await.flatten()
-}
+pub(crate) struct OpenPage;
 
-fn start(url: String, scheme: String, sender: ReplySender<Option<String>>) {
+pub(crate) fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> OpenPage {
+    let (url, scheme) = (url.to_owned(), scheme.to_owned());
     run_on_main_thread(move |env, activity| {
         let on_done = callback(env, |env, link| {
             sender.send(text_of(env, link)?);
@@ -35,4 +32,5 @@ fn start(url: String, scheme: String, sender: ReplySender<Option<String>>) {
         )?;
         Ok(())
     });
+    OpenPage
 }
