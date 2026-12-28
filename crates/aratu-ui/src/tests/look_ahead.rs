@@ -75,6 +75,17 @@ fn the_first_frame_has_only_the_rows_near_sight() {
 }
 
 #[test]
+fn a_new_version_of_the_app_has_them_too() {
+    let list = || rows_of_text(signal(0.0));
+    let mut app = Headless::new(100.0, VIEW, 2.0, list);
+    app.set_drawn_ahead([0.0, AHEAD]);
+    app.settle();
+    app.reload(list);
+    app.settle();
+    assert_eq!(span_of_rows(), (0, 20));
+}
+
+#[test]
 fn rows_taller_than_was_thought_come_a_few_in_each_frame_too() {
     let row_of = |_| row().height(ROW as f32);
     let list = move || measured_list(1_000, 5.0, row_of).fill();

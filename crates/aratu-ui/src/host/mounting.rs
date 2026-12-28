@@ -460,6 +460,7 @@ impl Host {
         self.fields.revision = old.fields.revision;
         self.fields.keyboard_height = old.fields.keyboard_height;
         self.view = old.view;
+        self.look.go_as_far_as(&old.look);
     }
 
     fn take_all_but_drafts(&mut self) -> Self {
