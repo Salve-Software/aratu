@@ -22,7 +22,7 @@ use aratu_reactive::Signal;
 #[doc(hidden)]
 pub use aratu_shell::http;
 #[doc(hidden)]
-pub use server::{ask_responder, has_responder, take_asked};
+pub use server::{ask_responder, has_responder, take_asked, take_asked_and_awaited};
 pub use server::{delay_answers, reach_servers, respond_after, respond_once, respond_with};
 pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};

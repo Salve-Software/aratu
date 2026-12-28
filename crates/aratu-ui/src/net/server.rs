@@ -64,7 +64,7 @@ struct TestServer {
     delay: Duration,
     more_delay: Duration,
     next: VecDeque<OnceResponder>,
-    asked: Vec<Request>,
+    asked: Vec<(Request, Pace)>,
     sent: Vec<Sent>,
     answers: Vec<Answer>,
 }
@@ -128,7 +128,18 @@ pub fn ask_responder(request: &Request) -> Option<Result<Response>> {
 /// Returns the requests that the server of a test got since this was last called.
 #[doc(hidden)]
 pub fn take_asked() -> Vec<Request> {
-    SERVER.with_borrow_mut(|server| mem::take(&mut server.asked))
+    let asked = take_asked_and_awaited().into_iter();
+    asked.map(|(request, _)| request).collect()
+}
+
+/// Does as `take_asked`, and says of each whether a screen waits for it, and no transfer that tries by itself.
+#[doc(hidden)]
+pub fn take_asked_and_awaited() -> Vec<(Request, bool)> {
+    let asked = SERVER.with_borrow_mut(|server| mem::take(&mut server.asked));
+    let awaited = asked.into_iter();
+    awaited
+        .map(|(request, pace)| (request, pace == Pace::AtOnce))
+        .collect()
 }
 
 /// Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for
@@ -269,7 +280,7 @@ impl TestServer {
             brought: None,
         };
         let is_brought_bit_by_bit = pace == Pace::BitByBit && upload.length == 0;
-        self.asked.push(request.clone());
+        self.asked.push((request.clone(), pace));
         Sent {
             asker: Asker {
                 due: now + delay.min(request.timeout),
