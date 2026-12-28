@@ -47,6 +47,8 @@ mod native;
 mod network;
 mod preferences;
 mod session;
+#[doc(hidden)]
+pub mod stage;
 mod stats;
 #[cfg(any(target_os = "android", test))]
 mod surroundings;
@@ -376,6 +378,14 @@ impl Cx<'_> {
     /// Returns when what is drawn now will be on the screen, or `None` where nobody tells.
     pub fn seen_at(&self) -> Option<Instant> {
         self.seen_at
+    }
+
+    #[doc(hidden)]
+    pub fn times(&self) -> stage::Times {
+        stage::Times {
+            input: self.input_time,
+            seen: self.seen_at,
+        }
     }
 
     pub fn request_frame(&mut self) {
