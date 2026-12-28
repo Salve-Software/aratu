@@ -37,6 +37,19 @@ If the new code does not build, the app goes on with the old one and shows the e
 something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,
 its padding and the line of the code that makes it.
 
+All that is done in the app is kept, each time that it opens, and also if it ends in a panic. In another
+terminal, `aratu replay` plays the last session again with the code as it is now, and tells it:
+
+```text
+    5.18 s  submits what is written
+            + "2 to buy", "Bread"
+            - "1 to buy"
+    6.65 s  taps the row "Milk" (src/list.rs:54) at 206, 243
+```
+
+It needs no window and no phone. `--pictures` draws the app after each of these, and `--at 2.5` shows it
+at one moment.
+
 The app is a library, so that phones can load it. `src/lib.rs` has its entry point, and `Cargo.toml`
 its name, identifier and icon. The ready-made components and the disk are features, and `serde` is
 for what is kept:
@@ -320,6 +333,24 @@ fn nothing_is_wrong_on_any_phone() {
 
 It is a feature of `aratu` for tests alone, under `[dev-dependencies]` in `Cargo.toml`, so nothing of it
 is in an app that ships. `aratu docs explorer` has the rest.
+
+A session that `aratu run` kept is a test as it is, so a mistake that somebody saw on a phone is one in a
+minute. Copy its file from `target/aratu/sessions`:
+
+```rust
+#[test]
+fn what_somebody_hid_on_a_phone_is_hidden() {
+    let mut replay = Replay::open("tests/hidden.aratu", run);
+    replay.play();
+    assert!(replay.find("Milk").is_none());
+    assert!(replay.find("Bread").is_some());
+}
+```
+
+It has the touches, the answers of the servers, the clock, the language and the files of then. The app may
+have changed since: a finger finds what it touched by what that says, also in another place, and `play`
+fails if it is gone. `replay.go_to(time)` goes to a moment, forward or back, and then `find`, `read` and
+`picture` tell what there is.
 
 `app.needs_frames()` tells whether something that moves needs the app in each frame. What only
 moves, fades or turns does not: the compositor plays it, also while the app is busy.

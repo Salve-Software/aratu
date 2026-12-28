@@ -302,6 +302,21 @@ width and height. A picture in the middle of a movement is taken before `lift`, 
 tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
 pass.
 
+What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
+`aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
+another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
+in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
+out by itself is not in the file and is another one each time: a random number, the time of
+`SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
+there. `Moment::now()` and `now()` follow the clock of the session by themselves.
+
+An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
+agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
+answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
+name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
+nobody else may see. Say this to who is asked, in the words of the app.
+
 ## canvas
 
 Points are counted from the top left corner. The function runs again when a signal that it reads

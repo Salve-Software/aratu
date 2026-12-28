@@ -49,6 +49,14 @@ fn what_is_bought_can_be_hidden() {
 }
 
 #[test]
+fn what_somebody_hid_on_a_phone_is_hidden() {
+    let mut replay = Replay::open("tests/hidden.aratu", run);
+    replay.play();
+    assert!(replay.find("Milk").is_none());
+    assert!(replay.find("Bread").is_some());
+}
+
+#[test]
 fn a_list_is_imported_from_an_address() {
     respond_with(|request| {
         assert_eq!(request.url, "https://tide.example/list.json");

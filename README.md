@@ -75,6 +75,8 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the
   stores, and `aratu symbolicate` for the reports of crashes.
+- **Sessions.** What was done in an app on a phone is played again on a computer, without a window, by
+  `aratu replay`: it tells each touch with its line of code, and what it changed. The file is a test.
 - **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
   the guide, an example and every public function, and a test uses the app and takes its picture
   without a window. One more test uses the app by itself, on eight phones, and says what is wrong
