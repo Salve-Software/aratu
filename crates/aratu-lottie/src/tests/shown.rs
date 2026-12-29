@@ -195,6 +195,30 @@ fn every_moment_is_as_the_whole_drawn_at_once() {
 }
 
 #[test]
+fn nothing_shows_beyond_the_edges_of_the_movie() {
+    let way = keys("p", &[(0, "[-20,10]"), (60, "[80,10]")]);
+    let boat = layer("Boat", &way, &square("Hull", "[1,0,0]", 10));
+    let bay =
+        r#"{"ty":0,"refId":"bay","ip":0,"op":60,"w":40,"h":40,"ks":{"p":{"a":0,"k":[20,0]}}}"#;
+    let assets = format!(r#""assets":[{{"id":"bay","layers":[{boat}]}}],"markers""#);
+    let in_a_bay = file_of_a_second(&[bay.into()]).replace(r#""markers""#, &assets);
+    for (file, left) in [(file_of_a_second(&[boat]), 0.0), (in_a_bay, 20.0)] {
+        let animation = |part: f32| lottie(source(file.clone())).progress(part);
+        let red_from_to = |part: f32| {
+            let shown = Element::from(animation(part));
+            let mut app = app_with(move || column().fill().padding(40.0).child(shown));
+            let picture = app.picture();
+            let is_red = |x: &u16| color_at(&picture, [f32::from(*x), 55.5]) == RED;
+            let red: Vec<_> = (0..120).filter(is_red).collect();
+            [red.first(), red.last()].map(|at| at.map(|x| f32::from(*x) - 40.0))
+        };
+        assert_eq!(red_from_to(0.15), [Some(left), Some(left + 4.0)]);
+        let end = 0.55 - left / 100.0;
+        assert_eq!(red_from_to(end), [Some(35.0), Some(39.0)]);
+    }
+}
+
+#[test]
 fn it_goes_faster_backwards_and_between_two_marks() {
     let place_after = |animation: Lottie, seconds: f64| {
         let mut app = alone(animation);

@@ -120,9 +120,8 @@ impl Splitter<'_> {
             return Some(clip);
         }
         let shown = shown?;
-        Some(Some(clip.map_or(shown, |clip| {
-            intersection(clip, shown).unwrap_or([shown[0]; 2])
-        })))
+        let inside = intersection(clip.unwrap_or(self.view), shown);
+        Some(Some(inside.unwrap_or([shown[0]; 2])))
     }
 
     fn add(&mut self, node: Node, clip: Option<Bounds>) {
