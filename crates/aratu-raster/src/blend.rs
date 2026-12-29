@@ -3,6 +3,7 @@
 use aratu_scene::Rgba;
 
 const OPAQUE: u32 = 0xff00_0000;
+const TEXELS_AT_ONCE: usize = 16;
 pub(crate) const EVEN_BYTES: u32 = 0x00ff_00ff;
 
 pub(crate) type Color = [f32; 4];
@@ -80,6 +81,24 @@ pub(crate) fn texel_over(below: u32, texel: u32) -> u32 {
 }
 
 pub(crate) fn fill_texels(row: &mut [u32], texels: &[u32], opacity: u32) {
+    let (parts, rest) = row.as_chunks_mut::<TEXELS_AT_ONCE>();
+    let (texels, last) = texels.as_chunks::<TEXELS_AT_ONCE>();
+    for (pixels, texels) in parts.iter_mut().zip(texels) {
+        let least = texels
+            .iter()
+            .fold(u32::MAX, |least, texel| least.min(*texel));
+        let most = texels.iter().fold(0, |most, texel| most.max(*texel));
+        let has_no_clear_one = least >= OPAQUE;
+        if has_no_clear_one && opacity == 255 {
+            *pixels = *texels;
+        } else if most > 0 {
+            fill_each_texel(pixels, texels, opacity);
+        }
+    }
+    fill_each_texel(rest, last, opacity);
+}
+
+fn fill_each_texel(row: &mut [u32], texels: &[u32], opacity: u32) {
     let pairs = row.iter_mut().zip(texels);
     if opacity == 255 {
         pairs.for_each(|(pixel, texel)| *pixel = texel_over(*pixel, *texel));
@@ -140,6 +159,30 @@ mod tests {
                 let [r, _, b, _] = blended.to_le_bytes();
                 assert_eq!([r, b], [alone; 2], "{channel} and {alpha} over {below}");
             }
+        }
+    }
+
+    #[test]
+    fn many_texels_together_are_painted_as_each_of_them() {
+        let kinds = [
+            packed([9, 80, 200, 255]),
+            packed([0; 4]),
+            packed([40, 9, 77, 90]),
+        ];
+        for (seed, opacity) in (0..27).flat_map(|seed| [255, 100].map(|by| (seed, by))) {
+            let kind = |at: usize| match at / TEXELS_AT_ONCE {
+                0 => seed % 3,
+                1 => seed / 3 % 3,
+                _ => at % (1 + seed / 9),
+            };
+            let texels: Vec<u32> = (0..53).map(|at| kinds[kind(at)]).collect();
+            let before: Vec<u32> = (0..53).map(|at| packed([at, 7, 99, 255])).collect();
+            let (mut together, mut alone) = (before.clone(), before);
+            fill_texels(&mut together, &texels, opacity);
+            for (pixel, texel) in alone.iter_mut().zip(&texels) {
+                *pixel = texel_over(*pixel, scaled(*texel, opacity));
+            }
+            assert_eq!(together, alone, "{seed} at {opacity}");
         }
     }
 
