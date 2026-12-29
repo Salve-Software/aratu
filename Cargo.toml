@@ -71,8 +71,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage",
     "NSLocale", "NSNotification", "NSNumberFormatter", "NSObjCRuntime", "NSPathUtilities", "NSRange",
     "NSOperation", "NSRelativeDateTimeFormatter", "NSRunLoop",
-    "NSSet", "NSString", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession",
-    "NSValue", "block2", "objc2-core-foundation",
+    "NSSet", "NSString", "NSTimeZone", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse",
+    "NSURLSession", "NSValue", "block2", "objc2-core-foundation",
 ] }
 objc2-io-surface = { version = "0.3", default-features = false, features = [
     "std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation",

@@ -91,7 +91,9 @@ pub use input::{
     ReturnKey, StyledInput, TextInput, TracePoint,
 };
 pub use insets::Insets;
-pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};
+pub use locale::{
+    LocalTime, Locale, languages_of_user, local_time, locale, time_zone, utc_offset_at,
+};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
 pub use preferences::Preferences;
