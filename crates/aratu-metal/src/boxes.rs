@@ -3,13 +3,12 @@
 pub(crate) mod gradients;
 mod inner_shadow;
 
-use std::collections::HashMap;
-
 use aratu_scene::{Images, QuadKind, QuadStyle, Ramps, Rect, Rgba};
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
 use objc2_quartz_core::{CALayer, CAShapeLayer, kCAFillRuleEvenOdd};
+use rustc_hash::FxHashMap;
 
 use crate::layers::images::ImageSurfaces;
 use crate::rounding::{
@@ -21,7 +20,7 @@ use crate::tracks::{self, Timing};
 const MAX_COLORS: usize = 1024;
 
 #[derive(Default)]
-pub(crate) struct ColorCache(HashMap<Rgba, CFRetained<CGColor>>);
+pub(crate) struct ColorCache(FxHashMap<Rgba, CFRetained<CGColor>>);
 
 impl ColorCache {
     pub(crate) fn get(&mut self, color: Rgba) -> &CGColor {
@@ -102,6 +101,12 @@ pub(crate) struct Paints<'a> {
     pub(crate) scale: f32,
 }
 
+fn is_only_repainted(before: &QuadStyle, style: &QuadStyle) -> bool {
+    let mut repainted = *before;
+    repainted.fill = style.fill;
+    repainted == *style && style.kind() == QuadKind::Box && style.radii().alike().is_some()
+}
+
 pub(crate) fn show(
     node: &CALayer,
     was: Option<(QuadStyle, Rect)>,
@@ -109,6 +114,10 @@ pub(crate) fn show(
     paints: &mut Paints<'_>,
 ) {
     let (before, of) = was.unwrap_or_default();
+    if was.is_some() && of == rect && is_only_repainted(&before, style) {
+        node.setBackgroundColor(Some(paints.colors.get(style.fill)));
+        return;
+    }
     let [was_round, is_round] =
         [(before.radii(), of), (style.radii(), rect)].map(|(radii, of)| Rounding::new(radii, of));
     let (was_made, is_made) = (Way::of(&before, was_round), Way::of(style, is_round));

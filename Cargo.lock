@@ -434,6 +434,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
  "raw-window-metal",
+ "rustc-hash 2.1.5",
  "thiserror 2.0.21",
 ]
 
