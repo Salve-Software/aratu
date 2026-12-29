@@ -15,12 +15,10 @@ thread_local! {
 }
 
 pub(super) fn pass_fields<A: App>(session: &mut Session<A>, mirror: &mut EditorMirror) {
-    if let Some(input) = session.take_text_input() {
-        set_text_input(mirror, input);
-    }
+    session.pass_input(mirror);
 }
 
-fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
+pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let field = input.filter(|input| !input.read_only).map(|input| {
         mirror.heard(&input.state);
         EditedField {

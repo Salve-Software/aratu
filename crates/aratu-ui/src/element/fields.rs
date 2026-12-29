@@ -6,7 +6,7 @@ use std::rc::Rc;
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Ignorable, Signal, untrack};
 use aratu_scene::Rgba;
-use aratu_shell::{Autofill, Capitalize, Keyboard, ReturnKey};
+use aratu_shell::{Autofill, Capitalize, Cx, Keyboard, ReturnKey};
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::{IntoProp, Prop};
@@ -17,6 +17,7 @@ use crate::host::fields::field::mask;
 use crate::host::fields::hooks::{self, FormHooks};
 use crate::host::kept::Written;
 use crate::host::labels::height_of_rows;
+use crate::host::text_input;
 use crate::kept_text::Keeper;
 use crate::selection::Selection;
 
@@ -40,6 +41,7 @@ pub(crate) struct TypingSpec {
 pub(crate) struct FieldSpec {
     pub(crate) value: Prop<String>,
     pub(crate) target: Option<Target>,
+    pub(crate) tell: fn(&mut Cx),
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) selection: Option<Signal<Selection>>,
     pub(crate) placeholder: String,
@@ -65,6 +67,7 @@ impl FieldSpec {
         Self {
             value: shows,
             target: writes,
+            tell: text_input::tell,
             focused: None,
             selection: None,
             placeholder: String::new(),

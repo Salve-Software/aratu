@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use aratu_reactive::batch;
-use aratu_shell::{EditState, FormEvent, Input, Key, Modifiers, TextInput, clipboard};
+use aratu_shell::{Cx, EditState, FormEvent, Input, Key, Modifiers, TextInput, clipboard};
 
 use super::fields::selection::tell_selections;
 use super::fields::typing::{EditOutcome, Write};
@@ -157,6 +157,17 @@ pub(super) fn tell_blurs() -> bool {
         node.inspect(|node| with(|host| host.restore_blur(*node, handler)));
     }
     has_any
+}
+
+// Only a field names it, so that an app without one does not have the editor of the system.
+pub(crate) fn tell(cx: &mut Cx) {
+    cx.set_text_input(text_input());
+}
+
+pub(crate) fn tell_of_field(cx: &mut Cx) {
+    if let Some(tell) = read(|host| host.fields.tell) {
+        tell(cx);
+    }
 }
 
 pub(crate) fn text_input() -> Option<TextInput> {

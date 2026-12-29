@@ -93,7 +93,7 @@ impl<F> ScreenApp<F> {
         environment::set_font(version.config.font);
         (version.on_done)(root.replace(cx.scene, version.build));
         cx.set_config(version.config);
-        cx.set_text_input(None);
+        text_input::tell_of_field(cx);
         (self.caret, self.menu) = (None, None);
     }
 
@@ -105,7 +105,7 @@ impl<F> ScreenApp<F> {
         let field = (wishes.caret, wishes.menu, wishes.fields_revision);
         if field != (self.caret, self.menu, self.revision) {
             (self.caret, self.menu, self.revision) = field;
-            cx.set_text_input(text_input::text_input());
+            text_input::tell_of_field(cx);
         }
         if wishes.has_requests {
             pass_requests(cx);

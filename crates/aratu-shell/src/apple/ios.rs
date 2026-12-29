@@ -154,9 +154,7 @@ pub(crate) fn pass_form(events: Vec<FormEvent>) -> Option<fn()> {
 pub(super) fn pass_fields<A: App>(session: &mut Session<A>, mirror: &mut EditorMirror) {
     let form = session.take_form();
     let left_to_do = form.and_then(|(pass, events)| pass(events));
-    if let Some(input) = session.take_text_input() {
-        set_text_input(mirror, input);
-    }
+    session.pass_input(mirror);
     if let Some(left_to_do) = left_to_do {
         after_host(left_to_do);
     }
@@ -201,7 +199,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     }
 }
 
-fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
+pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let aids: Vec<EditorOverlay> = mirror.changed_overlays(input.as_ref()).collect();
     let edit = if let Some(input) = input {
         mirror

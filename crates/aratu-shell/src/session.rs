@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use aratu_render::{FrameStart, WindowRenderer};
 use aratu_scene::{HitArea, Rgba, Scene};
 
+#[cfg(target_vendor = "apple")]
+use crate::editor_mirror::EditorMirror;
 use crate::native::NativeViewChange;
 use crate::stats::{FrameSample, Report};
 use crate::trace::{self, in_span};
@@ -172,6 +174,14 @@ impl<A: App> Session<A> {
 
     pub(crate) fn take_text_input(&mut self) -> Option<Option<TextInput>> {
         self.requests.text_input.take()
+    }
+
+    #[cfg(target_vendor = "apple")]
+    pub(crate) fn pass_input(&mut self, mirror: &mut EditorMirror) {
+        let input = self.take_text_input();
+        if let Some((pass, input)) = self.requests.pass_input.zip(input) {
+            pass(mirror, input);
+        }
     }
 
     // The function is only in an app that told of a form, as nothing else names it.

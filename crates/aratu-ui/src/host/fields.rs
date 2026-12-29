@@ -17,7 +17,7 @@ use std::time::Instant;
 use aratu_layout::Side;
 use aratu_reactive::Signal;
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::Autofill;
+use aratu_shell::{Autofill, Cx};
 use rustc_hash::FxHashMap;
 
 use super::Host;
@@ -52,6 +52,7 @@ pub(super) struct Fields {
     purpose: Autofill,
     pub(super) form: Form,
     pub(super) hooks: Option<&'static FormHooks>,
+    pub(super) tell: Option<fn(&mut Cx)>,
     pub(super) keyboard_request: Option<KeyboardRequest>,
     pub(super) blink_from: Instant,
     pub(super) stale: bool,
@@ -79,6 +80,7 @@ impl Default for Fields {
             purpose: Autofill::Off,
             form: Form::default(),
             hooks: None,
+            tell: None,
             keyboard_request: None,
             blink_from: clock::now(),
             stale: false,
@@ -157,6 +159,7 @@ impl Host {
             selection: first_color(node, ColorOf::Selection, selection, bindings),
         };
         self.fields.hooks = spec.hooks.or(self.fields.hooks);
+        self.fields.tell = Some(spec.tell);
         let mut field = Field::new(spec, colors, inside, words, layer);
         field.revealed = is_revealed;
         self.fields.by_node.insert(node, field);

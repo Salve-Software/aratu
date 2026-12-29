@@ -29,7 +29,7 @@ use crate::stats::Report;
 use crate::tab_bars::{Told, sides_around, with_tab_bars};
 use crate::{
     Access, AccessAction, App, AppState, Appearance, Backend, Config, EditState, Error, Input,
-    Insets, Key, Modifiers, Pointer, Preferences, Role, View, Waker, scroller_around,
+    Insets, Key, Modifiers, Pointer, Preferences, Role, TextInput, View, Waker, scroller_around,
 };
 
 const IDLE_AFTER: Duration = Duration::from_secs(1);
@@ -42,6 +42,10 @@ use aratu_metal::uikit as platform;
 use ios as system;
 #[cfg(target_os = "macos")]
 use macos as system;
+
+pub(crate) type PassInput = fn(&mut EditorMirror, Option<TextInput>);
+
+pub(crate) const PASS_INPUT: PassInput = system::set_text_input;
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     system::run(config, app)

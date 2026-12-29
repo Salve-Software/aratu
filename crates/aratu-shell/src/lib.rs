@@ -373,6 +373,8 @@ pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
+    #[cfg(target_vendor = "apple")]
+    pub(crate) pass_input: Option<apple::PassInput>,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(crate) form: Option<(PassForm, Vec<FormEvent>)>,
     pub(crate) shows_keyboard: Option<bool>,
@@ -435,6 +437,10 @@ impl Cx<'_> {
 
     /// Sets the focused text field, or `None`.
     pub fn set_text_input(&mut self, input: Option<TextInput>) {
+        #[cfg(target_vendor = "apple")]
+        {
+            self.requests.pass_input = Some(apple::PASS_INPUT);
+        }
         self.requests.text_input = Some(input);
     }
 
