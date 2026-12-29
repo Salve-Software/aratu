@@ -115,6 +115,19 @@ pub(crate) fn show(notification: &Notification, when: &When) {
     });
 }
 
+// The dot on the icon is there by itself.
+pub(crate) fn set_badge(_count: u32) {}
+
+pub(crate) fn dismiss_all() {
+    run_on_main_thread(|env, activity| {
+        let class = env.find_class(NOTIFICATIONS)?;
+        let signature = jni_sig!("(Landroid/content/Context;)V");
+        let arguments = [JValue::Object(activity)];
+        env.call_static_method(class, jni_str!("dismissAll"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
 pub(crate) fn cancel(id: &str) {
     let id = id.to_owned();
     run_on_main_thread(move |env, activity| {

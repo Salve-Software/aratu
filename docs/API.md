@@ -1604,8 +1604,11 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 - `permission() -> Permission`: Returns whether the user lets the app show notifications. Reactive: it follows the settings.
 - `async request_permission() -> Permission`: Asks the user to allow notifications, if that is undecided.
 - `cancel(id: &str)`: Removes a notification, shown or waiting for its time.
+- `dismiss_all()`: Removes all notifications of the app that are shown, also those from its server. Those that wait for their time still come.
+- `set_badge(count: u32)`: Sets the number on the icon of the app, on an iPhone and a Mac, where 0 is none. Android has a dot there while a notification is shown.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `badge() -> u32`: Returns the number on the icon of a headless app, for tests.
 - `notified() -> Vec<Notified>`: Returns the notifications of a headless app, shown or waiting for their time, for tests. As on a phone there are none without the permission: the app requests it, and `answer_requests_with` answers.
 - `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration, weekdays: Vec<u8> }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is. One that comes back does so on its `weekdays`.
 
