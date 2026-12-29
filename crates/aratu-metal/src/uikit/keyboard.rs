@@ -62,12 +62,15 @@ pub(super) fn observe_keyboard() {
     observe(leaves, &left);
 }
 
-fn keyboard_moves(duration: f64) {
+pub(super) fn keyboard_moves(duration: f64) {
     let Some(view) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
     if !view.ivars().has_dragger.replace(true) {
         add_dragger(&view);
+    }
+    if let Some([_, covered]) = view.probe_heights() {
+        view.keyboard_told(covered);
     }
     if !view.animate_with_keyboard() {
         view.follow_keyboard_for(duration);
@@ -137,7 +140,7 @@ impl AratuView {
         };
         let before = self.bottom_inset();
         self.ivars().follow_until.set(0.0);
-        self.set_covered_height(end);
+        self.set_covered_height(self.with_row_to_come(end));
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
         let is_gone = end <= self.safe_area().bottom;
@@ -185,7 +188,7 @@ impl AratuView {
         covered.is_some_and(|height| height > self.safe_area().bottom)
     }
 
-    fn bottom_inset(&self) -> CGFloat {
+    pub(super) fn bottom_inset(&self) -> CGFloat {
         self.safe_area()
             .bottom
             .max(self.ivars().keyboard_height.get())
@@ -240,7 +243,7 @@ impl AratuView {
         if now == end && CACurrentMediaTime() >= until {
             self.ivars().follow_until.set(0.0);
         }
-        self.set_covered_height(now);
+        self.set_covered_height(self.with_row_to_come(now));
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         unsafe { msg_send![self, layoutIfNeeded] }
     }

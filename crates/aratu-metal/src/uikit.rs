@@ -11,6 +11,7 @@ mod hidden_keyboard;
 mod hosted;
 mod keyboard;
 mod keyboard_drag;
+mod keyboard_row;
 mod loupe;
 mod menu;
 mod notifications;

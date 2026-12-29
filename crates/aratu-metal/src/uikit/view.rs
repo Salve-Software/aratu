@@ -15,6 +15,7 @@ use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 #[cfg(hosted)]
 use super::hosted::{self, Around};
+use super::keyboard_row::KeyboardRow;
 #[cfg(hosted)]
 use super::status_bar;
 use super::{Responder, VIEW, View, app_of, bars, editor, menu, pen};
@@ -363,6 +364,7 @@ pub(super) struct ViewState {
     pub(super) last_animation: RefCell<Option<Retained<CABasicAnimation>>>,
     pub(super) has_dragger: Cell<bool>,
     pub(super) drags_keyboard: Cell<bool>,
+    pub(super) row: KeyboardRow,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
     #[cfg(hosted)]

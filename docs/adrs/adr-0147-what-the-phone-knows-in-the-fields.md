@@ -70,6 +70,14 @@ A native field leaves the window only as its form is done, after the next field 
 keyboard stays where it is. One that leaves while its form stays is turned off first, as UIKit does not offer
 to save from such a one.
 
+**The row that offers a password comes after the keys.** From a field for a name to one for a password, UIKit
+first tells how high the keys alone are, and 0.03 to 0.4 seconds later the row over them. A button over the
+keyboard went from 508 points to 535 and back, for one frame. So does a view of UIKit that is pinned to the
+guide between two fields of UIKit. Here the screen goes at once to where the row will be, by the height that it
+had the last time. If none comes within a second, as where the phone offers nothing, the screen goes on to the
+keys, and remembers that. A name beside a new password has no row, and the panel for a new password is there at
+once.
+
 ### On Android they are children of the one view
 
 `FillableFields` tells the autofill service of virtual children of the view that has the input method, with the

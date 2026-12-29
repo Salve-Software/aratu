@@ -1,8 +1,8 @@
 # ADR-0044: The screen and the keyboard go together
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-25 and 2026-12-27
-**Version:** 2.2, a keyboard that costs nothing before it comes
+**Date:** 2026-12-21, amended 2026-12-25, 2026-12-27 and 2026-12-28
+**Version:** 2.3, what comes over the keys after them
 
 ---
 
@@ -27,6 +27,10 @@ the same transaction. The render server plays both, with no frame of ours in bet
 keyboard turns UIKit adds another animation and leaves the first, so the last is the one that is
 copied. When it adds none the keyboard is gone at once, and the layout goes out before UIKit
 returns. While the scene is on Metal the layout follows frame by frame, as before.
+
+A keyboard that is there and gets a row over its keys has no animation for that step either, and so has the
+screen (version 2.3). A copy of the last one, on its way still, held the screen up to 27 points off. What UIKit
+brings a moment after the keys counts from the start: a row with passwords (ADR-0147).
 
 UIKit says all this from inside the call that gives or takes the focus, so those calls are made once
 the app's own is over.

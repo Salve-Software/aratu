@@ -15,6 +15,7 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
+use super::keyboard_row::RowOf;
 use super::view::{AratuView, EdgeInsets};
 use super::{
     FieldTraits, Responder, ScrollView, StyledField, VIEW, View, app_of, controller_of,
@@ -313,6 +314,7 @@ pub(super) fn is_editing() -> bool {
 
 pub(super) fn let_go_of_focus() {
     if let Some(editor) = CURRENT.with_borrow(Clone::clone) {
+        await_row(None);
         // SAFETY: `UIResponder` has `resignFirstResponder`, which takes nothing.
         let _: bool = unsafe { msg_send![&*editor.field, resignFirstResponder] };
     }
@@ -380,6 +382,13 @@ fn is_current(field: &AnyObject) -> bool {
         let current = editor.as_ref();
         current.is_some_and(|editor| std::ptr::eq(&raw const *editor.field, field))
     })
+}
+
+fn await_row(kind: Option<FieldTraits>) {
+    let row = kind.and_then(|kind| RowOf::field(kind, form::has_new_password()));
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        view.await_row(row);
+    }
 }
 
 // What is shown over the app, as an alert, gives the keyboard back when it closes.
@@ -506,6 +515,9 @@ impl Editor {
     }
 
     fn reload_keyboard(&self) {
+        if self.has_focus() {
+            await_row(self.traits.get());
+        }
         // SAFETY: `UIResponder` has `reloadInputViews`, which takes nothing.
         let _: () = unsafe { msg_send![&*self.field, reloadInputViews] };
     }
@@ -538,6 +550,7 @@ impl Editor {
     }
 
     fn stop(&self) {
+        await_row(None);
         // SAFETY: `UIResponder` has this method, which takes nothing.
         let _: bool = unsafe { msg_send![&*self.field, resignFirstResponder] };
         let may_be_saved = form::has(&self.field);

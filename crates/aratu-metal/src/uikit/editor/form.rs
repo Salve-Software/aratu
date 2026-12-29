@@ -15,7 +15,7 @@ use objc2_foundation::NSString;
 
 use super::super::notifications::observe;
 use super::super::{FieldTraits, VIEW, app_of, hidden_keyboard};
-use super::{Editor, is_current};
+use super::{CURRENT, Editor, await_row, is_current};
 #[cfg(hosted)]
 use crate::host::turns::Kept;
 use crate::host::{FieldText, notify_host};
@@ -161,6 +161,24 @@ pub(super) fn editor_numbered(number: u32) -> Option<Rc<Editor>> {
     })
 }
 
+fn kind_of(field: &AnyObject) -> Option<FieldTraits> {
+    let of_member = with_member(field, |member| member.editor.traits.get());
+    let of_current = || CURRENT.with_borrow(|editor| editor.as_ref()?.traits.get());
+    of_member.unwrap_or_else(of_current)
+}
+
+pub(super) fn has_new_password() -> bool {
+    let is_new = |member: &Member| {
+        member
+            .editor
+            .traits
+            .get()?
+            .content
+            .map(|it| it == "new-password")
+    };
+    MEMBERS.with_borrow(|members| members.iter().any(|member| is_new(member) == Some(true)))
+}
+
 pub(super) fn has(field: &AnyObject) -> bool {
     with_member(field, |_| ()).is_some()
 }
@@ -176,6 +194,7 @@ pub(super) fn is_led_by_uikit() -> bool {
 pub(super) fn go_to(field: &AnyObject, go: impl FnOnce() -> bool) -> bool {
     let is_led = !hidden_keyboard::is_quiet() && has(field);
     let was_led = IS_LED_BY_UIKIT.replace(is_led);
+    await_row(kind_of(field));
     let is_there = go();
     IS_LED_BY_UIKIT.set(was_led);
     if is_there && is_led && !is_current(field) {
