@@ -520,7 +520,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | paste with a button, which asks nobody              | `paste_button`                                       | `components`   |
 | keep the system from correcting what is typed       | `autocorrect`                                        |                |
 | select text in a field                              | `selection`                                          |                |
-| put a number in groups as it is typed               | an `effect`, `selection`                             | `samples`      |
+| put the signs of a phone number or a card by itself | `masked_field`, `masked`                             | `samples`      |
 | color the caret and what is selected apart          | `tint`, `selection_color`                            |                |
 | color what an empty field says                      | `placeholder_color`                                  |                |
 | have the lines of a text reach both sides           | `justified`                                          |                |

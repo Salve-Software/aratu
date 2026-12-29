@@ -42,6 +42,7 @@ pub use calendar::{Calendar, calendar, calendar_view};
 pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};
 pub use dialog::{Dialog, dialog};
 pub use empty_state::{EmptyState, empty_state, error_state, loading_state};
+pub use field::masked::{masked, masked_field};
 #[doc(hidden)]
 pub use field::number::FieldNumber;
 #[doc(hidden)]

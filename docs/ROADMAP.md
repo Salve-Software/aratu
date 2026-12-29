@@ -254,6 +254,7 @@ The goals beyond the phases:
   (ADR-0147); not tried with the account of a site yet
 - [x] A return key over the keyboards of an iPhone that have none (ADR-0149)
 - [x] A button that pastes, of which an iPhone does not ask its user (ADR-0149); nobody has tapped it
+- [x] A field with the signs of a mask, as for a phone number, a card or a plate (ADR-0156)
   yet
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)

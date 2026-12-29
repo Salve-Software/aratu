@@ -355,9 +355,12 @@ the colors of the theme, as it asks its user each time that an app pastes by any
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
-signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
-caret behind its digit: `aratu docs phone_number`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
+A `masked_field(phone, "(##) ####-####|(##) #####-####")` is for what is written with signs that nobody
+types, as a phone number, a card or a plate. In its mask `#` is a digit, `A` a letter and `*` either. A `|`
+leads on to a longer mask, as from the number of a house to that of a mobile phone. The signal has what was
+typed alone, "11987654321", and `masked(&phone, mask)` shows it in the same way elsewhere.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -1416,6 +1419,8 @@ or a `button`, has its padding.
 - `.error(error: ~text)`: Shows what is wrong with the number, while there is such a text. That it is none, or not in the range, the field tells by itself.
 - `.required(form: Form)`: Has `form.check()` find the field wrong while it has no number in the range, also if it is empty.
 - `.check(form: Form, problem_in: impl Fn(V) -> Option<text>)`: Shows what `problem_in` returns for the number, once the user left the field or `form.check()` was called, which also finds wrong what is not in the range.
+- `masked_field(value: Signal<String>, mask: &str) -> TextField`: A field that puts signs between what is typed, as `(##) #####-####`: `#` is a digit, `A` a letter, which becomes a capital, `*` one of both, and `|` leads on to a longer mask. Its signal has only what was typed.
+- `masked(text: &str, mask: &str) -> String`: Puts the signs of a mask between the letters of a text, as `masked_field` shows them: `masked("01310100", "#####-###")` is "01310-100".
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
