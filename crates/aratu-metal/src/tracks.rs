@@ -1,5 +1,6 @@
 //! Plays scene tracks as Core Animation animations, which run without the app.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{Rect, Track};
@@ -35,21 +36,23 @@ const CONTENTS_TOLERANCE: f64 = 0.0005;
 const LINEAR: [f64; 2] = [1.0 / 3.0, 2.0 / 3.0];
 
 #[derive(Clone, Copy)]
-pub(crate) struct Timing {
+pub(crate) struct Timing<'t> {
     begin: f64,
     duration: f64,
     repeats: bool,
     scale: f64,
+    cuts: &'t [u32],
 }
 
-impl Timing {
-    pub(crate) fn of(track: &Track, scale: f32) -> Self {
+impl<'t> Timing<'t> {
+    pub(crate) fn of(track: &'t Track, scale: f32) -> Self {
         let elapsed = Instant::now().saturating_duration_since(track.start());
         Self {
             begin: CACurrentMediaTime() - elapsed.as_secs_f64(),
             duration: track.duration().as_secs_f64(),
             repeats: track.repeats(),
             scale: f64::from(scale),
+            cuts: track.cuts(),
         }
     }
 
@@ -58,10 +61,22 @@ impl Timing {
     }
 }
 
+// It goes to a value until a step, which is another one while it waits for a cut.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Segment {
     to: usize,
+    value: usize,
     heights: [f64; 2],
+}
+
+impl Segment {
+    fn straight(to: usize, value: usize) -> Self {
+        Self {
+            to,
+            value,
+            heights: LINEAR,
+        }
+    }
 }
 
 fn ease([first, second]: [f64; 2], time: f64) -> f64 {
@@ -104,22 +119,40 @@ fn fit_curve<const N: usize>(path: &[[f64; N]]) -> Option<[f64; 2]> {
     is_close.then_some(heights)
 }
 
-fn fit_segments<const N: usize>(path: &[[f64; N]], tolerance: [f64; N]) -> Vec<Segment> {
+fn fit_segments<const N: usize>(
+    path: &[[f64; N]],
+    tolerance: [f64; N],
+    cuts: &[u32],
+) -> Vec<Segment> {
     let scaled = |place: &[f64; N]| std::array::from_fn(|at| place[at] / tolerance[at]);
     let path: Vec<[f64; N]> = path.iter().map(scaled).collect();
-    let last = path.len() - 1;
     let mut found = Vec::new();
     let mut from = 0;
+    for cut in cuts.iter().map(|cut| *cut as usize) {
+        fit_stretch(&path, from..cut, &mut found);
+        found.push(Segment::straight(cut + 1, cut));
+        found.push(Segment::straight(cut + 1, cut + 1));
+        from = cut + 1;
+    }
+    fit_stretch(&path, from..path.len() - 1, &mut found);
+    found
+}
+
+fn fit_stretch<const N: usize>(path: &[[f64; N]], steps: Range<usize>, found: &mut Vec<Segment>) {
+    let (mut from, last) = (steps.start, steps.end);
     while from < last {
-        let mut best = Segment {
-            to: from + 1,
-            heights: LINEAR,
-        };
+        let mut best = Segment::straight(from + 1, from + 1);
         let (mut stride, mut growing) = (1, true);
         while stride > 0 && best.to < last {
             let to = (best.to + stride).min(last);
             match fit_curve(&path[from..=to]) {
-                Some(heights) => best = Segment { to, heights },
+                Some(heights) => {
+                    best = Segment {
+                        to,
+                        value: to,
+                        heights,
+                    };
+                }
                 None => growing = false,
             }
             stride = if growing { stride * 2 } else { stride / 2 };
@@ -127,7 +160,6 @@ fn fit_segments<const N: usize>(path: &[[f64; N]], tolerance: [f64; N]) -> Vec<S
         found.push(best);
         from = best.to;
     }
-    found
 }
 
 fn play<T: Copy, const N: usize>(
@@ -140,7 +172,7 @@ fn play<T: Copy, const N: usize>(
     timing: Timing,
 ) {
     remove(node, &[property]);
-    if let Some(segments) = segments_along(values, numbers, tolerance) {
+    if let Some(segments) = segments_along(values, numbers, tolerance, timing.cuts) {
         play_segments(node, property, values, &segments, boxed, timing);
     }
 }
@@ -149,10 +181,11 @@ fn segments_along<T: Copy, const N: usize>(
     values: &[T],
     numbers: impl Fn(T) -> [f64; N],
     tolerance: [f64; N],
+    cuts: &[u32],
 ) -> Option<Vec<Segment>> {
     let path: Vec<[f64; N]> = values.iter().map(|value| numbers(*value)).collect();
     let moves = path.windows(2).any(|pair| pair[0] != pair[1]);
-    moves.then(|| fit_segments(&path, tolerance))
+    moves.then(|| fit_segments(&path, tolerance, cuts))
 }
 
 fn play_segments<T: Copy>(
@@ -167,12 +200,12 @@ fn play_segments<T: Copy>(
     let mut boxes = vec![boxed(values[0])];
     let mut times = vec![NSNumber::new_f64(0.0)];
     let mut curves = Vec::with_capacity(segments.len());
-    for &Segment { to, heights } in segments {
+    for &Segment { to, value, heights } in segments {
         let [first, second] = heights.map(|height| height as f32);
         let [third, thirds] = LINEAR.map(|part| part as f32);
         let curve = CAMediaTimingFunction::functionWithControlPoints(third, first, thirds, second);
         curves.push(curve);
-        boxes.push(boxed(values[to]));
+        boxes.push(boxed(values[value]));
         times.push(NSNumber::new_f64(to as f64 / (values.len() - 1) as f64));
     }
     let animation = CAKeyframeAnimation::animationWithKeyPath(Some(&key));
@@ -210,7 +243,7 @@ pub(crate) fn play_windows(node: &CALayer, windows: &[CGRect], timing: Timing) {
     remove(node, &[POSITION, BOUNDS]);
     let numbers = |CGRect { origin, size }| [origin.x, origin.y, size.width, size.height];
     let tolerance = [timing.tolerance(); 4];
-    if let Some(segments) = segments_along(windows, numbers, tolerance) {
+    if let Some(segments) = segments_along(windows, numbers, tolerance, timing.cuts) {
         let corners: Vec<CGPoint> = windows.iter().map(|window| window.origin).collect();
         play_segments(node, POSITION, &corners, &segments, to_value, timing);
         play_segments(node, BOUNDS, windows, &segments, to_value, timing);
@@ -326,7 +359,7 @@ mod tests {
 
     fn farthest<const N: usize>(path: &[[f64; N]], segments: &[Segment]) -> f64 {
         let (mut from, mut most) = (0, 0.0_f64);
-        for Segment { to, heights } in segments {
+        for Segment { to, heights, .. } in segments {
             let (start, end) = (path[from], path[*to]);
             for (step, place) in path.iter().enumerate().take(to + 1).skip(from) {
                 let done = ease(*heights, (step - from) as f64 / (to - from) as f64);
@@ -351,7 +384,7 @@ mod tests {
         let place = |step| [spring(step, 390.0, 18.0)];
         let path: Vec<[f64; 1]> = (0..=96).map(place).collect();
 
-        let segments = fit_segments(&path, [0.1]);
+        let segments = fit_segments(&path, [0.1], &[]);
 
         assert!(segments.len() <= 9, "{segments:?}");
         let tolerance = farthest(&path, &segments);
@@ -363,7 +396,7 @@ mod tests {
         let place = |step| [spring(step, 390.0, 18.0), spring(step, -200.0, 9.0)];
         let path: Vec<[f64; 2]> = (0..=120).map(place).collect();
 
-        let segments = fit_segments(&path, [0.1; 2]);
+        let segments = fit_segments(&path, [0.1; 2], &[]);
 
         let tolerance = farthest(&path, &segments);
         assert!(tolerance <= 0.1001, "{tolerance} points away");
@@ -372,13 +405,13 @@ mod tests {
     #[test]
     fn a_straight_path_is_one_stretch_and_a_stop_ends_another() {
         let line: Vec<[f64; 2]> = (0..50).map(|x| [f64::from(x), 3.0]).collect();
-        let whole = fit_segments(&line, [0.1; 2]);
+        let whole = fit_segments(&line, [0.1; 2], &[]);
         assert_eq!(whole.len(), 1);
         assert!((whole[0].heights[0] - LINEAR[0]).abs() < 1e-6, "{whole:?}");
 
         let place = |step: i32| [f64::from(step.min(20)) * 10.0];
         let stops: Vec<[f64; 1]> = (0..50).map(place).collect();
-        let segments = fit_segments(&stops, [0.1]);
+        let segments = fit_segments(&stops, [0.1], &[]);
         assert!(farthest(&stops, &segments) <= 0.1001);
         assert!(segments.len() <= 5, "{segments:?}");
     }
@@ -388,9 +421,18 @@ mod tests {
         let turn = |step: i32| f64::from(step) / 60.0 * std::f64::consts::PI;
         let path: Vec<[f64; 1]> = (0..=60).map(|step| [100.0 * turn(step).sin()]).collect();
 
-        let segments = fit_segments(&path, [0.1]);
+        let segments = fit_segments(&path, [0.1], &[]);
 
         assert!(farthest(&path, &segments) <= 0.1001);
         assert!(segments.len() <= 6, "{segments:?}");
+    }
+
+    #[test]
+    fn a_cut_is_a_stay_and_a_stretch_of_no_time() {
+        let place = |step: i32| [f64::from(step) + if step > 9 { 300.0 } else { 0.0 }];
+        let path: Vec<[f64; 1]> = (0..30).map(place).collect();
+        let segments = fit_segments(&path, [0.1], &[9]);
+        let told: Vec<_> = segments.iter().map(|own| (own.to, own.value)).collect();
+        assert_eq!(told, [(9, 9), (10, 9), (10, 10), (29, 29)]);
     }
 }

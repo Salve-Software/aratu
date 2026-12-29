@@ -17,7 +17,7 @@ use super::stack::Place;
 use crate::slide;
 use crate::tracks::{self, Timing};
 
-pub(crate) type Along<'a> = Option<(&'a Track, Timing)>;
+pub(crate) type Along<'a> = Option<(&'a Track, Timing<'a>)>;
 
 pub(super) struct Holder {
     clipper: Option<Retained<CALayer>>,
