@@ -294,12 +294,11 @@ impl Flow<'_> {
         for at in from..line.end {
             let item = self.items[at];
             let child = item.node as usize;
-            let asks = self.style(child);
             let mut size = [item.main; 2];
             size[1 - main] = match item.stretched {
                 true => clamp_size(room - item.cross_margins, item.cross_least, item.cross_most),
                 false if item.by_ratio && main == VERTICAL => {
-                    let wide = asks.width_by_ratio(item.main);
+                    let wide = self.style(child).width_by_ratio(item.main);
                     clamp_size(wide, item.cross_least, item.cross_most)
                 }
                 false => item.cross,
@@ -329,8 +328,10 @@ impl Flow<'_> {
             let mut place = [start.round(); 2];
             place[1 - main] = (across + aside).round();
             along += item.main + after + between + gap;
-            let by = asks.relative_offset(inside);
-            place = [place[0] + by[0], place[1] + by[1]];
+            if item.is_moved {
+                let by = self.style(child).relative_offset(inside);
+                place = [place[0] + by[0], place[1] + by[1]];
+            }
             self.place_node(child, place, size, item.definite);
         }
     }

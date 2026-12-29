@@ -137,29 +137,30 @@ impl<'a> PixelStyle<'a> {
         self.pair(self.common.size, self.common.size_fractions.into(), whole)
     }
 
-    fn rare_pair(self, side: Side, whole: [f32; 2]) -> [f32; 2] {
-        let Some(rare) = self.rare() else {
+    fn rare_pair(self, across: Side, down: Side, whole: [f32; 2]) -> [f32; 2] {
+        let rare = self.rare().filter(|rare| rare.says_any(across, down));
+        let Some(rare) = rare else {
             return [f32::NAN, f32::NAN];
         };
-        let at = side as usize - Side::MinWidth as usize;
+        let at = across as usize - Side::MinWidth as usize;
         let pair = [rare.lengths[at], rare.lengths[at + 1]];
         self.pair(pair, rare.fractions >> at, whole)
     }
 
     pub(crate) fn least(self, whole: [f32; 2]) -> [f32; 2] {
-        self.rare_pair(Side::MinWidth, whole)
+        self.rare_pair(Side::MinWidth, Side::MinHeight, whole)
     }
 
     pub(crate) fn most(self, whole: [f32; 2]) -> [f32; 2] {
-        self.rare_pair(Side::MaxWidth, whole)
+        self.rare_pair(Side::MaxWidth, Side::MaxHeight, whole)
     }
 
     pub(crate) fn insets_before(self, whole: [f32; 2]) -> [f32; 2] {
-        self.rare_pair(Side::Left, whole)
+        self.rare_pair(Side::Left, Side::Top, whole)
     }
 
     pub(crate) fn insets_after(self, whole: [f32; 2]) -> [f32; 2] {
-        self.rare_pair(Side::Right, whole)
+        self.rare_pair(Side::Right, Side::Bottom, whole)
     }
 
     pub(crate) fn basis(self, whole: f32) -> f32 {
@@ -317,15 +318,13 @@ impl<'a> PixelStyle<'a> {
         }
     }
 
-    #[inline]
-    pub(crate) fn relative_offset(self, whole: [f32; 2]) -> [f32; 2] {
-        if self.rare().is_none() {
-            return [0.0; 2];
-        }
-        self.offset_by_insets(whole)
+    pub(crate) fn has_insets(self) -> bool {
+        let has_any = |rare: &Rare| rare.says_any(Side::Left, Side::Bottom);
+        self.rare().is_some_and(has_any)
     }
 
-    fn offset_by_insets(self, whole: [f32; 2]) -> [f32; 2] {
+    #[inline(never)]
+    pub(crate) fn relative_offset(self, whole: [f32; 2]) -> [f32; 2] {
         let (before, after) = (self.insets_before(whole), self.insets_after(whole));
         [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
