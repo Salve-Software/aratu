@@ -11,10 +11,6 @@ use crate::event::PageEvent;
 use crate::platform;
 use crate::test_browser::TestPage;
 
-#[cfg_attr(
-    not(any(target_vendor = "apple", target_os = "android")),
-    expect(dead_code, reason = "this platform has no web view")
-)]
 pub(crate) enum View {
     OfSystem(platform::WebView),
     OfTest(Rc<TestPage>),
