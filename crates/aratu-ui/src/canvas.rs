@@ -123,6 +123,7 @@ impl Canvas {
                 stencils: vec![Stencil {
                     items: vec![Item::Shape(inside)],
                     kind: StencilKind::Alpha,
+                    is_inverted: false,
                 }],
                 ..group
             },

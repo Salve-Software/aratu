@@ -149,6 +149,16 @@ impl Canvas {
         }
     }
 
+    pub(super) fn cut_out(&mut self, mask: &Mask) {
+        let width = mask.width as usize;
+        let rows = self.rows([mask.left, mask.top], width);
+        for (texels, covers) in rows.zip(mask.texels.chunks_exact(width)) {
+            for (texel, cover) in texels.iter_mut().zip(covers) {
+                *texel = texel.map(|channel| share(channel, 255 - *cover));
+            }
+        }
+    }
+
     fn rows(
         &mut self,
         corner: [i32; 2],

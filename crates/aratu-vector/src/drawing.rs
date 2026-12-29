@@ -31,11 +31,13 @@ pub struct Group {
     pub opacity: f32,
 }
 
-/// Items that tell where a group shows: where they cover, or where they are light.
+/// Items that tell where a group shows: where they cover, or where they are light. An inverted one
+/// shows it everywhere else.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stencil {
     pub items: Vec<Item>,
     pub kind: StencilKind,
+    pub is_inverted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,7 +233,7 @@ impl Group {
             Some(filter) => filter.area_in(map),
             None => bounds_of(&self.items, map),
         };
-        let mut stencils = self.stencils.iter();
+        let mut stencils = self.stencils.iter().filter(|stencil| !stencil.is_inverted);
         stencils.try_fold(intersection(area, painted?)?, |area, stencil| {
             intersection(area, bounds_of(&stencil.items, map)?)
         })

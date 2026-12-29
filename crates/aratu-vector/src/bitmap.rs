@@ -194,6 +194,7 @@ mod tests {
             let stencil = Stencil {
                 items: vec![inside],
                 kind: StencilKind::Alpha,
+                is_inverted: false,
             };
             let group = Group {
                 stencils: vec![stencil],

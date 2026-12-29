@@ -311,6 +311,7 @@ mod tests {
             let stencil = Stencil {
                 items: vec![Item::Shape(self.shape())],
                 kind: StencilKind::Alpha,
+                is_inverted: self.below(3) == 0,
             };
             let shapes = vec![Item::Shape(self.shape()), Item::Shape(self.shape())];
             Item::Group(Group {

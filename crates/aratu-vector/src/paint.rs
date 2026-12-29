@@ -188,7 +188,9 @@ impl<'a> Painter<'a> {
         }
         for stencil in &group.stencils {
             match self.cover(stencil, whole_pixels(area)) {
+                Some(mask) if stencil.is_inverted => layer.cut_out(&mask),
                 Some(mask) => layer.keep(&mask),
+                None if stencil.is_inverted => {}
                 None => layer.clear(),
             }
         }
