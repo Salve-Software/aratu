@@ -1,75 +1,103 @@
 name: Check
 
+# What is merged is checked once more by release.yml, unless a pull request was checked with the same.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
+  # A pull request begins with what was kept of these branches, and never with what another one kept.
+  push:
+    branches: [main, develop]
+    paths: [Cargo.lock, .github/workflows/check.yml]
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 # The oldest Rust that is supported. The lints of a newer one are taken in with it.
 env:
   CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
   RUSTUP_TOOLCHAIN: 1.95.0
 
 jobs:
-  lint:
-    name: Format, structure and lints
-    runs-on: macos-latest
+  version:
+    name: What it makes of the version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      INTO: ${{ github.base_ref }}
+      BETA: ${{ github.base_ref != 'main' && '--beta' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 -B scripts/release.py check "origin/$INTO"
+      - run: python3 -B scripts/release.py next $BETA 2>> "$GITHUB_STEP_SUMMARY" || true
+
+  # Each part has a machine of its own. GitHub has many with Linux and few with macOS, so only what needs one of
+  # those gets it.
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Source, and lints for Linux
+            parts: source lint-linux
+            runner: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
+          - name: Java, and lints for Android
+            parts: java lint-android
+            runner: ubuntu-latest
+            targets: aarch64-linux-android
+          - name: App for Android
+            parts: app-android
+            runner: ubuntu-latest
+            targets: aarch64-linux-android
+          - name: Tests of the engine and the tool
+            parts: test-engine
+            runner: macos-latest
+            targets: aarch64-apple-darwin
+          - name: Tests of the interface
+            parts: test-ui
+            runner: macos-latest
+            targets: aarch64-apple-darwin
+          - name: Tests of the examples
+            parts: test-examples
+            runner: macos-latest
+            targets: aarch64-apple-darwin
+          - name: Tests of pixels, and lints for Apple
+            parts: test-pixels lint-macos lint-ios
+            runner: macos-latest
+            targets: aarch64-apple-ios-sim
+          - name: Apps for Apple
+            parts: app-apple
+            runner: macos-latest
+            targets: aarch64-apple-ios aarch64-apple-ios-sim
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt
-      - run: rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - run: rustup target add ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
-      - run: sh scripts/check.sh --lint
+        with:
+          key: ${{ matrix.parts }}
+          cache-on-failure: true
+      - run: sh scripts/check.sh ${{ matrix.parts }}
 
-  test:
-    name: Tests
-    runs-on: macos-latest
+  # The one that the rules of `main` and `develop` ask for, whatever the others are called.
+  checked:
+    name: Checked
+    needs: [version, part]
+    if: always()
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo test -p aratu-metal --features stills --lib --test quads
-
-  newest:
-    name: Newest Rust
-    runs-on: macos-latest
-    env:
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-
-  damaged:
-    name: Damaged files
-    runs-on: macos-latest
-    env:
-      ARATU_DAMAGED_COPIES: 200000
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --release --workspace damaged
-
-  apps:
-    name: App for ${{ matrix.for }}
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        for: [android, android --store, desktop, ios, ios --store]
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo aratu build ${{ matrix.for }} --package services --profile ship
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "all parts are fine"

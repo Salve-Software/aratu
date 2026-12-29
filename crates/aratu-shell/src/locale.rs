@@ -97,6 +97,11 @@ pub fn languages_of_user() -> Vec<String> {
     system::tags_of_user().unwrap_or_default()
 }
 
+/// Returns the name of the time zone of the user, as `America/Sao_Paulo`. On Windows it is `UTC`.
+pub fn time_zone() -> String {
+    system::time_zone().unwrap_or_else(|| "UTC".into())
+}
+
 /// Reads the clock of the system, in the time zone of the user. Windows gives it in UTC.
 pub fn local_time() -> LocalTime {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -197,6 +202,17 @@ mod tests {
     #[test]
     fn the_languages_of_the_user_have_a_tag_each() {
         assert!(languages_of_user().iter().all(|tag| !tag.is_empty()));
+    }
+
+    #[test]
+    #[cfg(all(unix, not(target_os = "ios")))]
+    fn the_time_zone_is_the_one_that_the_clock_shows() {
+        let offset = |zone: Option<&str>| {
+            let mut date = std::process::Command::new("date");
+            date.arg("+%z").envs(zone.map(|zone| ("TZ", zone)));
+            date.output().expect("each Unix has it").stdout
+        };
+        assert_eq!(offset(Some(&time_zone())), offset(None));
     }
 
     #[test]

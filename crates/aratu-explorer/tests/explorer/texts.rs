@@ -352,6 +352,22 @@ fn what_cannot_be_tapped_now_may_be_pale() {
 }
 
 #[test]
+fn what_is_told_to_be_off_may_be_pale_though_it_is_no_button() {
+    let day = |is_off: bool| {
+        move || {
+            let number = text("16").color(Rgba::hex(0xc3cad1));
+            let day = row()
+                .size(44.0, 44.0)
+                .center()
+                .accessibility_label("16 January");
+            page().child(row().child(day.accessibility_disabled(is_off).child(number)))
+        }
+    };
+    assert_eq!(rules_of(day(true)), []);
+    assert_eq!(rules_of(day(false)), [Rule::UnreadableText]);
+}
+
+#[test]
 fn a_text_that_runs_out_of_a_low_box_is_over_the_next_one() {
     let page_of = |height: Option<f32>| {
         move || {

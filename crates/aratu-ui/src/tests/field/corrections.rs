@@ -6,9 +6,10 @@ use aratu_shell::Keyboard;
 use crate::host::text_input;
 use crate::{Element, mount, signal, text_area, text_input};
 
-const NOT_PLAIN: [Keyboard; 5] = [
+const NOT_PLAIN: [Keyboard; 6] = [
     Keyboard::Number,
     Keyboard::Decimal,
+    Keyboard::SignedNumber,
     Keyboard::Phone,
     Keyboard::Email,
     Keyboard::Url,

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use jni::objects::{JIntArray, JObject, JObjectArray, JString, JValue};
+use jni::objects::{JIntArray, JObject, JValue};
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
 use jni::sys::{jfloat, jint};
@@ -15,6 +15,7 @@ use crate::events::{EditorState, Event};
 use crate::inbox::{Configuration, Inbox};
 use crate::input::Touch;
 use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
+use crate::texts::{text_array, text_of};
 use crate::turns::{self, Guest};
 use crate::window::Window;
 
@@ -45,8 +46,24 @@ impl Bridge {
         self.0.is_on_main_thread
     }
 
-    /// Gives an app its turns on this thread. Returns once the app has ended, or at once on the main
-    /// thread.
+    /// Returns whether the thread is there for the app alone, and ends with it.
+    pub fn has_own_thread(&self) -> bool {
+        turns::seats::has_own_thread(&self.0)
+    }
+
+    /// Keeps whether the app can be seen, and returns whether any of this thread can.
+    pub fn set_in_sight(&self, is_in_sight: bool) -> bool {
+        self.0.set_in_sight(is_in_sight);
+        is_in_sight || turns::is_any_in_sight()
+    }
+
+    /// Gives the app a turn now, on its thread.
+    pub fn give_turn(&self) {
+        turns::give_turn(self.0.number);
+    }
+
+    /// Gives an app its turns on this thread. Returns once the app has ended, or at once if the thread
+    /// is the main one or has several apps.
     pub fn run(&self, app: Box<dyn Guest>) -> std::io::Result<()> {
         turns::run(Arc::clone(&self.0), app)
     }
@@ -98,12 +115,13 @@ impl Bridge {
     }
 
     /// Gives the input method a field to edit, with an `android.text.InputType` and the
-    /// `IME_ACTION_` of `EditorInfo` that its return key does.
+    /// `IME_ACTION_` of `EditorInfo` that its return key does. The app copies and pastes styles itself.
     pub fn start_editing(
         &self,
         state: &EditorState,
         [input_type, action]: [i32; 2],
-        editable: bool,
+        is_editable: bool,
+        has_styles: bool,
     ) {
         let [anchor, cursor] = state.selection;
         self.call(|env, delegate| {
@@ -111,14 +129,15 @@ impl Bridge {
             env.call_method(
                 delegate,
                 jni_str!("startEditing"),
-                jni_sig!("(Ljava/lang/String;IIIIZ)V"),
+                jni_sig!("(Ljava/lang/String;IIIIZZ)V"),
                 &[
                     JValue::Object(&text),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
                     JValue::Int(input_type),
                     JValue::Int(action),
-                    JValue::Bool(editable),
+                    JValue::Bool(is_editable),
+                    JValue::Bool(has_styles),
                 ],
             )?;
             Ok(())
@@ -188,13 +207,8 @@ impl Bridge {
     pub fn update_accessibility(&self, items: &[AccessItem], is_new_screen: bool) {
         self.call(|env, delegate| {
             let numbers = int_array(env, items.iter().flat_map(AccessItem::numbers))?;
-            let count = AccessItem::TEXTS * items.len();
-            let texts = JObjectArray::<JString>::new(env, count, JString::null())?;
-            for (index, text) in items.iter().flat_map(AccessItem::texts).enumerate() {
-                let text = env.new_string(text)?;
-                texts.set_element(env, index, &text)?;
-                env.delete_local_ref(text);
-            }
+            let texts: Vec<_> = items.iter().flat_map(AccessItem::texts).collect();
+            let texts = text_array(env, &texts)?;
             env.call_method(
                 delegate,
                 jni_str!("updateAccessibility"),
@@ -285,10 +299,10 @@ impl Bridge {
         self.send(jni_str!("setCanGoBack"), jni_sig!("(Z)V"), &can_go_back);
     }
 
-    /// Sets the theme of the native views and dialogs made from now on, and the icons of the bars.
-    pub fn set_appearance(&self, is_dark: bool, has_dark_bar_icons: bool) {
-        let appearance = [is_dark, has_dark_bar_icons].map(JValue::Bool);
-        self.send(jni_str!("setAppearance"), jni_sig!("(ZZ)V"), &appearance);
+    /// Sets the theme of the native views and dialogs made from now on, and of the bars.
+    pub fn set_appearance(&self, is_dark: bool) {
+        let is_dark = [JValue::Bool(is_dark)];
+        self.send(jni_str!("setAppearance"), jni_sig!("(Z)V"), &is_dark);
     }
 
     /// Returns the most frames a second that the display can show, or 0 if it is unknown.
@@ -330,10 +344,7 @@ impl Bridge {
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
             )?;
-            let text = env.cast_local::<JString>(value.l()?)?;
-            if !text.is_null() {
-                link = Some(text.try_to_string(env)?);
-            }
+            link = text_of(env, &value.l()?)?;
             Ok(())
         });
         link

@@ -1,33 +1,40 @@
 #!/bin/sh
 # Packs the APK of a test or of a native app of a benchmark, and prints its path. The apps made
 # with Aratu are packed by `cargo aratu build android`.
-#   sh scripts/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <Java file or folder>)...
+#   sh scripts/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <library.aar> | <Java file or folder>)...
 set -eu
 out="$1"
 manifest="$2"
 shift 2
+work="${out%.apk}-parts"
+rm -rf "$work"
+mkdir -p "$work/classes" "$work/lib/arm64-v8a"
+
 java=""
 libraries=""
+jars=""
 for part in "$@"; do
     case "$part" in
         *.so) libraries="$libraries $part" ;;
+        *.aar)
+            unzip -q "$part" -d "$work/aar"
+            libraries="$libraries $(ls "$work"/aar/jni/arm64-v8a/*.so)"
+            jars="$work/aar/classes.jar"
+            ;;
         *) java="$java $part" ;;
     esac
 done
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 tools="$(ls -d "$sdk"/build-tools/* | grep -v rc | sort -V | tail -n 1)"
 android="$(ls -d "$sdk"/platforms/android-* | grep -v beta | sort -V | tail -n 1)/android.jar"
-work="${out%.apk}-parts"
 
-rm -rf "$work"
-mkdir -p "$work/classes" "$work/lib/arm64-v8a"
-if ! javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$android" \
+if ! javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$android${jars:+:$jars}" \
     -d "$work/classes" $(find $java -name '*.java') >"$work/javac.log" 2>&1; then
     cat "$work/javac.log" >&2
     exit 1
 fi
 "$tools/d8" --release --min-api 30 --lib "$android" --output "$work" \
-    $(find "$work/classes" -name '*.class')
+    $jars $(find "$work/classes" -name '*.class')
 "$tools/aapt2" link -o "$work/unaligned.apk" -I "$android" --manifest "$manifest"
 for library in $libraries; do
     cp "$library" "$work/lib/arm64-v8a/"

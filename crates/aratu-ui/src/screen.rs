@@ -6,6 +6,8 @@ use aratu_shell::{
 };
 use aratu_text::FontFamily;
 
+#[cfg(feature = "hosted")]
+use crate::apps::OpenApp;
 use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
     access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, native_views,
@@ -13,8 +15,14 @@ use crate::host::{
 };
 use crate::net::network;
 use crate::root::{Build, NewVersion, Root, take_new_version};
+use crate::tape;
+use crate::tape::calls::Call;
+use crate::tape::{gate, recorder};
 use crate::written::relative;
-use crate::{animation, back, clock, language, link, place, root, saved, task, timer, today};
+use crate::{
+    animation, back, bars, clock, first_frame, language, link, place, root, saved, task, timer,
+    today,
+};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -27,6 +35,8 @@ pub(crate) struct ScreenApp<F> {
     menu: Option<[f32; 4]>,
     revision: u64,
     back: bool,
+    #[cfg(feature = "hosted")]
+    place: Option<OpenApp>,
 }
 
 impl<F> ScreenApp<F> {
@@ -42,6 +52,16 @@ impl<F> ScreenApp<F> {
             menu: None,
             revision: 0,
             back: false,
+            #[cfg(feature = "hosted")]
+            place: None,
+        }
+    }
+
+    #[cfg(feature = "hosted")]
+    pub(crate) fn one_of_several(self, place: OpenApp) -> Self {
+        Self {
+            place: Some(place),
+            ..self
         }
     }
 
@@ -69,6 +89,7 @@ impl<F> ScreenApp<F> {
 
     fn replace_root(&mut self, cx: &mut Cx, version: NewVersion) {
         let Some(root) = &mut self.root else { return };
+        recorder::begin_again(cx, saved::save);
         environment::set_font(version.config.font);
         (version.on_done)(root.replace(cx.scene, version.build));
         cx.set_config(version.config);
@@ -107,9 +128,11 @@ impl<F> ScreenApp<F> {
         for at in calls.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if wishes.needs_frame || animation::needs_frames() {
+        let moves = wishes.needs_frame || animation::needs_frames();
+        if moves || first_frame::is_awaited() {
             cx.request_frame();
         }
+        bars::look(cx.scene, &cx.view, moves, still_at);
     }
 }
 
@@ -135,6 +158,8 @@ fn pass_requests(cx: &mut Cx) {
 
 impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn start(&mut self, cx: &mut Cx) {
+        gate::set_waker(cx.waker());
+        recorder::begin_call(cx, |_| Call::Start);
         rest::set_waker(cx.waker());
         task::set_waker(cx.waker());
         environment::set_font(self.font);
@@ -146,9 +171,11 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             }
             self.lay_out(cx);
         });
+        recorder::end_call(cx.scene);
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
+        recorder::begin_call(cx, |_| Call::Input(text_input::without_secrets(&input)));
         begin_call();
         let now = self.seconds_at(cx.input_time());
         let moves = matches!(
@@ -161,6 +188,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         match input {
             Input::Down { x, y, pointer } => {
+                recorder::note_touch(cx.scene, [x, y]);
                 if gestures::finger_down(cx.scene, pointer, [x, y], now) {
                     cx.show_keyboard();
                 }
@@ -213,9 +241,14 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn traced(&mut self, cx: &mut Cx, pointer: Pointer, points: &[TracePoint]) {
+        recorder::begin_call(cx, |at| {
+            let points = points.iter().map(|point| (point.at, at(point.time)));
+            Call::Traced(pointer, points.collect())
+        });
         begin_call();
         let points = points.iter();
         let points = points.map(|point| (point.at, self.seconds_at(point.time)));
@@ -223,9 +256,11 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         gestures::finger_traced(pointer, points, seen);
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn access(&mut self) -> Vec<Access> {
+        let _call = recorder::note_call(|| Call::Read);
         access::elements()
     }
 
@@ -254,35 +289,61 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn restore_state(&mut self, saved: &[u8]) {
+        let _call = recorder::note_call(|| Call::Restore(saved.to_vec()));
         saved::restore(saved);
     }
 
     fn open_link(&mut self, link: &str) {
+        let _call = recorder::note_call(|| Call::Link(link.to_owned()));
         link::open(link);
     }
 
     fn set_preferences(&mut self, now: Preferences) {
+        let _call = recorder::note_call(|| Call::Prefer(now));
         environment::set_preferences(now);
     }
 
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool) {
+        match &mut self.place {
+            Some(place) if is_current => place.begin_turns(),
+            Some(place) => place.end_turns(),
+            None => {}
+        }
+    }
+
+    #[cfg(feature = "hosted")]
+    fn takes_drag(&mut self, scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+        gestures::takes_drag(scene, at, travel)
+    }
+
     fn end(&mut self, scene: &mut Scene) {
+        #[cfg(feature = "hosted")]
+        environment::tell_what_keeps_values();
         if let Some(root) = self.root.take() {
             root.unmount(scene);
         }
+        timer::run_at_end();
         forget_app();
+        tape::stop();
     }
 
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+        recorder::begin_call(cx, |_| Call::Act(id, action.clone()));
         begin_call();
         baking::unbake();
         access::perform(id, action);
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
+        recorder::begin_call(cx, |_| Call::Frame(tick.delta));
         begin_call();
-        let fired = gestures::fire_long_presses(self.started.elapsed().as_secs_f64());
+        first_frame::begin_frame();
+        let now = self.seconds_at(clock::now());
+        let fired = gestures::fire_long_presses(now);
         if fired && cfg!(target_os = "android") {
             aratu_shell::haptic(Haptic::Heavy);
         }
@@ -291,7 +352,6 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         let seen = cx.seen_at().map(|seen| self.seconds_at(seen));
         let is_ahead = gestures::leads_go_on(seen);
         let animating = (self.on_frame)(tick);
-        let now = self.started.elapsed().as_secs_f64();
         scrolling::advance_inertia(tick.delta.as_secs_f32(), Some(now));
         animation::advance_frame(tick.delta.as_secs_f32());
         self.flush(cx);
@@ -302,6 +362,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         if is_ahead {
             cx.request_frame();
         }
+        recorder::end_call(cx.scene);
         animating
     }
 }
@@ -325,6 +386,8 @@ pub(crate) fn forget_unowned() {
     relative::forget();
     place::forget();
     network::forget();
+    first_frame::reset();
+    bars::forget();
 }
 
 fn begin_call() {

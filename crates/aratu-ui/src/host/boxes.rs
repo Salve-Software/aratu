@@ -161,9 +161,13 @@ pub(super) struct BoxLook {
 }
 
 impl BoxLook {
-    pub(super) fn take_from(element: &mut Element, is_hit: bool) -> Self {
-        let mut decoration = element.decoration.take();
-        let is_material = element.media.as_deref().is_some_and(Media::is_material);
+    pub(super) fn take_from<const IS_PLAIN: bool>(element: &mut Element, is_hit: bool) -> Self {
+        let mut decoration = None;
+        let mut is_material = false;
+        if !IS_PLAIN {
+            decoration = element.decoration.take();
+            is_material = element.media.as_deref().is_some_and(Media::is_material);
+        }
         let gradient = decoration.as_mut().and_then(|spec| spec.gradient.take());
         let gradient = gradient.filter(|_| !is_material);
         let mut fill = element.background.take();

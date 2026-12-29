@@ -5,26 +5,41 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use std::{env, fs, process};
 
 use super::Headless;
 use crate::background;
+use crate::clock;
+use crate::system::{System, system};
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
+pub(crate) type Folder = Arc<OnceLock<PathBuf>>;
+
+enum Copied {
+    Text { plain: String, html: Option<String> },
+    Image(PathBuf),
+}
+
 thread_local! {
-    static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FOLDER: RefCell<Folder> = RefCell::default();
+    static IS_AT_WORK: Cell<bool> = const { Cell::new(false) };
     static LAUNCHES: Cell<u32> = const { Cell::new(0) };
     static IS_PHONE: Cell<bool> = const { Cell::new(false) };
-    static CLIPBOARD: RefCell<Option<String>> = const { RefCell::new(None) };
+    static CLIPBOARD: RefCell<Option<Copied>> = const { RefCell::new(None) };
     static KEPT: RefCell<Vec<Box<dyn Any>>> = const { RefCell::new(Vec::new()) };
     static HAS_SLOW_DISK: Cell<bool> = const { Cell::new(false) };
 }
 
 // The phone that a test opens an app on is one.
 pub(crate) fn is_iphone() -> bool {
-    cfg!(target_os = "ios") || !cfg!(target_os = "android") && IS_PHONE.get()
+    match system() {
+        System::Iphone => true,
+        System::Android => false,
+        System::Desktop => IS_PHONE.get(),
+    }
 }
 
 pub(super) fn set_phone(is_phone: bool) {
@@ -49,6 +64,26 @@ pub fn on_test_phone<T: Default + 'static, R>(f: impl FnOnce(&mut T) -> R) -> R 
     })
 }
 
+/// Returns the folder that stands for the disk, if this thread has an app without a window or works for one.
+pub fn folder_of_test() -> Option<PathBuf> {
+    has_disk_of_test().then(Headless::directory)
+}
+
+fn has_disk_of_test() -> bool {
+    Headless::is_running() || clock::is_ever_of_test() && IS_AT_WORK.get()
+}
+
+pub(crate) fn folder_of_app() -> Option<Folder> {
+    has_disk_of_test().then(|| FOLDER.with_borrow(Arc::clone))
+}
+
+pub(crate) fn set_folder_for_work(folder: Option<Folder>) {
+    if clock::is_ever_of_test() {
+        IS_AT_WORK.set(folder.is_some());
+        FOLDER.set(folder.unwrap_or_default());
+    }
+}
+
 /// Returns whether what a headless app reads from the disk comes later than the first frame.
 pub fn has_slow_disk() -> bool {
     HAS_SLOW_DISK.get()
@@ -61,12 +96,39 @@ pub fn set_slow_disk(is_slow: bool) {
 
 /// Returns the text on the clipboard of the phone of a headless app.
 pub fn test_clipboard() -> Option<String> {
-    CLIPBOARD.with_borrow(Clone::clone)
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Text { plain, .. }) => Some(plain.clone()),
+        _ => None,
+    })
 }
 
-/// Puts a text on the clipboard of the phone of a headless app.
-pub fn set_test_clipboard(text: &str) {
-    CLIPBOARD.set(Some(text.to_owned()));
+/// Returns the text on the clipboard of the phone of a headless app as HTML, if it has styles.
+pub fn test_clipboard_html() -> Option<String> {
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Text { html, .. }) => html.clone(),
+        _ => None,
+    })
+}
+
+/// Puts a text on the clipboard of the phone of a headless app, and the same as HTML if it has styles.
+pub fn set_test_clipboard(text: &str, html: Option<&str>) {
+    CLIPBOARD.set(Some(Copied::Text {
+        plain: text.to_owned(),
+        html: html.map(str::to_owned),
+    }));
+}
+
+/// Returns the file of the image on the clipboard of the phone of a headless app.
+pub fn test_clipboard_image() -> Option<PathBuf> {
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Image(file)) => Some(file.clone()),
+        _ => None,
+    })
+}
+
+/// Puts the image of a file on the clipboard of the phone of a headless app.
+pub fn set_test_clipboard_image(file: PathBuf) {
+    CLIPBOARD.set(Some(Copied::Image(file)));
 }
 
 pub(super) fn begin_new_phone() {
@@ -80,9 +142,9 @@ pub(super) fn count_launch() {
 
 // A database may be on its way to write one more file.
 pub(super) fn wipe() {
-    if let Some(folder) = FOLDER.take() {
+    if let Some(folder) = FOLDER.take().get() {
         background::wait_until_done(LONGEST_WRITE);
-        let is_gone = |_: &i32| fs::remove_dir_all(&folder).is_ok() || !folder.exists();
+        let is_gone = |_: &i32| fs::remove_dir_all(folder).is_ok() || !folder.exists();
         let _is_left_to_the_system = !(0..5).any(|attempt| is_gone(&attempt));
     }
 }
@@ -96,7 +158,7 @@ impl Headless {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
             env::temp_dir().join(format!("aratu-{}-{number}", process::id()))
         };
-        FOLDER.with_borrow_mut(|folder| folder.get_or_insert_with(make).clone())
+        FOLDER.with_borrow(|folder| folder.get_or_init(make).clone())
     }
 }
 

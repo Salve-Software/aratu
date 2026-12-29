@@ -96,6 +96,11 @@ and SwiftShader when the pages are written in place.
 Since version 1.1 Metal and wgpu are told by the same messages (ADR-0060), taken by the thread of the
 app.
 
+## Prior Art
+
+- [How cc works](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/how_cc_works.md): the
+  commit, in which Chromium hands what is new from the thread of the page to the one that draws it.
+
 ## References
 
 - [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md),

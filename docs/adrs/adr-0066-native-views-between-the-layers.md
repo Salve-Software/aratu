@@ -112,6 +112,13 @@ magnifier of selected text are not popups, and stay as the system leaves them in
 
 Android 11 to 14 use other paths in the code, and were not tested: the emulator here has Android 17.
 
+## Prior Art
+
+- [`SurfaceView`](https://developer.android.com/reference/android/view/SurfaceView) of Android: a
+  surface behind the window, which gets a hole that shows it.
+- [Platform views](https://docs.flutter.dev/platform-integration/android/platform-views) in Flutter:
+  its ways to do the same. One of them is an alternative above.
+
 ## References
 
 - [ADR-0033](adr-0033-an-android-shell-of-our-own.md),

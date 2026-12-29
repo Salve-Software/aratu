@@ -79,6 +79,13 @@ latter.
 
 A signal says that the end is in sight, for a button that goes there (ADR-0083).
 
+## Prior Art
+
+- [`safe`](https://drafts.csswg.org/css-align-3/#overflow-values) in CSS: at the end if it fits, and
+  from the start if it does not.
+- [`inverted`](https://reactnative.dev/docs/flatlist#inverted) in React Native: a list turned over
+  by a scale of −1. It is one of the alternatives above.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

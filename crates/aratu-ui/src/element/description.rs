@@ -9,6 +9,7 @@ use aratu_scene::{Radii, Rgba};
 use super::access::AccessSpec;
 use super::content::Content;
 use super::decoration::DecorationSpec;
+use super::edges::Edges;
 use super::fields::FieldSpec;
 use super::handlers::Handlers;
 use super::layout::RareLayout;
@@ -50,6 +51,7 @@ pub struct Description {
     pub(crate) has_restless_child: bool,
     pub(crate) has_floating_child: bool,
     pub(crate) may_raise_children: bool,
+    pub(crate) edges: Edges,
     pub(crate) source: Source,
 }
 
@@ -78,6 +80,7 @@ impl Description {
             has_restless_child: false,
             has_floating_child: false,
             may_raise_children: false,
+            edges: Edges::default(),
             source,
         }
     }
@@ -100,6 +103,7 @@ impl Description {
         self.has_restless_child = false;
         self.has_floating_child = false;
         self.may_raise_children = false;
+        self.edges = Edges::default();
         self.source = source;
     }
 
@@ -149,7 +153,7 @@ mod tests {
         let dressed = row().size(9.0, 9.0).padding(3.0).radius(4.0);
         let dressed = dressed.background(Rgba::WHITE).border(1.0, || Rgba::BLACK);
         let dressed = dressed.shadow(shadow).opacity(0.5).on_tap(|| {}).absolute();
-        let dressed = dressed.child(text("Aratu"));
+        let dressed = dressed.child(text("Aratu")).edge_to_edge();
         let used: *const Description = &raw const *dressed;
         drop(column().child(dressed));
 
@@ -157,6 +161,7 @@ mod tests {
         assert!(std::ptr::eq(used, &raw const *next), "it is used again");
         let new = Description::new(Axis::Horizontal, next.source);
         assert!(next.was_read() && next.layout == new.layout && next.radii == new.radii);
+        assert_eq!(next.edges, new.edges);
         let told = |it: &Description| (it.floats, it.is_over_app, it.has_restless_child);
         assert_eq!(told(&next), told(&new));
         let inside = |it: &Description| (it.inside.paints, it.inside.has_layers, it.inside.moves);

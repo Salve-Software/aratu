@@ -15,6 +15,11 @@ pub trait SharedPixels: Any + Send + Sync {
     /// Copies them as `Image::new` takes them.
     fn copy(&self) -> Vec<u8>;
 
+    /// Reads one of them, as `copy` has them.
+    fn texel(&self, _at: [u32; 2]) -> Option<[u8; 4]> {
+        None
+    }
+
     /// Returns the same pixels with other rows in some regions, one region after the other, unless it
     /// takes a copy of all of them.
     fn with_rows(
@@ -112,6 +117,16 @@ impl Image {
         }
     }
 
+    pub(crate) fn texel(&self, [x, y]: [u32; 2]) -> Option<[u8; 4]> {
+        match &self.pixels {
+            Pixels::Own(pixels) => {
+                let at = (y as usize * self.width as usize + x as usize) * 4;
+                pixels.get(at..at + 4)?.try_into().ok()
+            }
+            Pixels::Shared(pixels) => pixels.texel([x, y]),
+        }
+    }
+
     /// Returns the pixels to keep them, copied only if they are shared with the system.
     #[doc(hidden)]
     pub fn own_pixels(&self) -> Arc<Vec<u8>> {
@@ -178,6 +193,14 @@ impl Image {
             }
         }
         true
+    }
+
+    /// Returns whether another image has the same pixels, not only alike ones.
+    pub fn is_held_elsewhere(&self) -> bool {
+        match &self.pixels {
+            Pixels::Own(pixels) => Arc::strong_count(pixels) > 1,
+            Pixels::Shared(pixels) => Arc::strong_count(pixels) > 1,
+        }
     }
 
     /// Returns where the pixels are, which images that have the same ones tell alike.

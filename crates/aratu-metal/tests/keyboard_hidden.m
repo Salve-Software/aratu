@@ -3,7 +3,7 @@
 #import "app_test.h"
 #import "touches.h"
 
-static const CGFloat PADDING = 8;
+static const CGFloat PADDING = 6;
 static const int PART_OF_SLIDE = 120000;
 static const int SLIDE = 700000;
 

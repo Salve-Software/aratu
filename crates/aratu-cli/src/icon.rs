@@ -98,32 +98,36 @@ impl Pixels {
     }
 
     fn to_png(&self) -> Result<Vec<u8>> {
-        let straight = |[r, g, b, a]: [u8; 4]| {
-            let divide = |channel: u8| match a {
-                0 => 0,
-                _ => (u32::from(channel) * 255 / u32::from(a)).min(255) as u8,
-            };
-            [divide(r), divide(g), divide(b), a]
-        };
-        let is_opaque = self.texels.iter().all(|texel| texel[3] == 255);
-        let channels = if is_opaque { 3 } else { 4 };
-        let texels = self.texels.iter().map(|texel| straight(*texel));
-        let bytes: Vec<u8> = texels
-            .flat_map(|texel| texel.into_iter().take(channels))
-            .collect();
-
-        let mut png = Vec::new();
-        let mut encoder = png::Encoder::new(&mut png, self.side, self.side);
-        encoder.set_color(if is_opaque {
-            png::ColorType::Rgb
-        } else {
-            png::ColorType::Rgba
-        });
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::High);
-        encoder.write_header()?.write_image_data(&bytes)?;
-        Ok(png)
+        to_png(&self.texels, [self.side; 2])
     }
+}
+
+pub(crate) fn to_png(texels: &[[u8; 4]], [width, height]: [u32; 2]) -> Result<Vec<u8>> {
+    let straight = |[r, g, b, a]: [u8; 4]| {
+        let divide = |channel: u8| match a {
+            0 => 0,
+            _ => (u32::from(channel) * 255 / u32::from(a)).min(255) as u8,
+        };
+        [divide(r), divide(g), divide(b), a]
+    };
+    let is_opaque = texels.iter().all(|texel| texel[3] == 255);
+    let channels = if is_opaque { 3 } else { 4 };
+    let texels = texels.iter().map(|texel| straight(*texel));
+    let bytes: Vec<u8> = texels
+        .flat_map(|texel| texel.into_iter().take(channels))
+        .collect();
+
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(if is_opaque {
+        png::ColorType::Rgb
+    } else {
+        png::ColorType::Rgba
+    });
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::High);
+    encoder.write_header()?.write_image_data(&bytes)?;
+    Ok(png)
 }
 
 #[cfg(test)]

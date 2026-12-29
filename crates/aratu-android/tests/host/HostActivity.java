@@ -12,17 +12,24 @@ import android.view.Window;
 import android.widget.Button;
 import android.widget.FrameLayout;
 
+import dev.aratu.AratuActivity;
 import dev.aratu.AratuDelegate;
 
+import java.util.Map;
+
 /**
- * An activity that is not of Aratu, with buttons of its own over the app: one counts, and opens
- * another activity by a long press, and one opens a dialog. It is dark whatever the system is.
+ * An activity that is not of Aratu, with buttons of its own over the app: one counts, shows what the
+ * app answers, and opens another activity by a long press, one opens a dialog, and one the app in the
+ * activity that comes with it. It is dark whatever the system is.
  */
 public final class HostActivity extends Activity {
     private static final int BUTTON_WIDTH_DP = 96;
     private static final int BUTTON_HEIGHT_DP = 40;
+    private static final int PICK = 1;
+    private static final Map<String, Boolean> WISH = Map.of("picks", true);
 
     private final AratuDelegate delegate = new AratuDelegate(this);
+    private Button counter;
     private int taps;
 
     // As an app does that lets its user choose a theme.
@@ -38,18 +45,18 @@ public final class HostActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(null);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        delegate.setValue(WISH);
         delegate.onCreate(state);
         addButton("Dialog", Gravity.START).setOnClickListener(view -> openDialog());
-        addCounter();
-    }
-
-    private void addCounter() {
-        Button button = addButton("Host 0", Gravity.END);
-        button.setOnClickListener(view -> button.setText("Host " + ++taps));
-        button.setOnLongClickListener(view -> {
+        addButton("Pick", Gravity.CENTER_HORIZONTAL).setOnClickListener(
+                view -> startActivityForResult(AratuActivity.intent(this, WISH), PICK));
+        counter = addButton("Host 0", Gravity.END);
+        counter.setOnClickListener(view -> counter.setText("Host " + ++taps));
+        counter.setOnLongClickListener(view -> {
             startActivity(new Intent(this, HostActivity.class));
             return true;
         });
+        delegate.setOnAnswer(answer -> counter.setText("Host " + answer));
     }
 
     private Button addButton(String text, int side) {
@@ -83,6 +90,10 @@ public final class HostActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == PICK) {
+            counter.setText("Picked " + AratuActivity.answerOf(data));
+            return;
+        }
         delegate.onActivityResult(code, result, data);
     }
 

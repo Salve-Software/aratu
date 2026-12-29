@@ -12,15 +12,16 @@ You need stable Rust, 1.95 or newer. For phones you also need
 - iOS: a Mac with Xcode, and `rustup target add aarch64-apple-ios-sim`
 - Android: the SDK with the NDK, a JDK, and `rustup target add aarch64-linux-android`
 
-Aratu is not on crates.io yet. Clone the repository and install its tool from there:
+Then the tool of Aratu, which makes apps, runs them and builds them for the stores:
 
 ```sh
-git clone https://github.com/Salve-Software/aratu
-cargo install --path aratu/crates/aratu-cli
+curl -fsSL https://raw.githubusercontent.com/Salve-Software/aratu/main/scripts/install.sh | sh
 aratu doctor
 ```
 
-`aratu doctor` lists what it found for each platform, and what is missing.
+`aratu doctor` lists what it found for each platform, and what is missing. The page of
+[each version](https://github.com/Salve-Software/aratu/releases) also has the line that builds the tool with
+cargo, and `| sh -s -- 0.2.0-beta.1` takes that beta.
 
 ## 2. Create and run
 
@@ -36,6 +37,19 @@ new code in less than a second. `aratu run ios android` runs it on both phones a
 If the new code does not build, the app goes on with the old one and shows the errors. To know what
 something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,
 its padding and the line of the code that makes it.
+
+All that is done in the app is kept, each time that it opens, and also if it ends in a panic. In another
+terminal, `aratu replay` plays the last session again with the code as it is now, and tells it:
+
+```text
+    5.18 s  submits what is written
+            + "2 to buy", "Bread"
+            - "1 to buy"
+    6.65 s  taps the row "Milk" (src/list.rs:54) at 206, 243
+```
+
+It needs no window and no phone. `--pictures` draws the app after each of these, and `--at 2.5` shows it
+at one moment.
 
 The app is a library, so that phones can load it. `src/lib.rs` has its entry point, and `Cargo.toml`
 its name, identifier and icon. The ready-made components and the disk are features, and `serde` is
@@ -321,6 +335,24 @@ fn nothing_is_wrong_on_any_phone() {
 It is a feature of `aratu` for tests alone, under `[dev-dependencies]` in `Cargo.toml`, so nothing of it
 is in an app that ships. `aratu docs explorer` has the rest.
 
+A session that `aratu run` kept is a test as it is, so a mistake that somebody saw on a phone is one in a
+minute. Copy its file from `target/aratu/sessions`:
+
+```rust
+#[test]
+fn what_somebody_hid_on_a_phone_is_hidden() {
+    let mut replay = Replay::open("tests/hidden.aratu", run);
+    replay.play();
+    assert!(replay.find("Milk").is_none());
+    assert!(replay.find("Bread").is_some());
+}
+```
+
+It has the touches, the answers of the servers, the clock, the language and the files of then. The app may
+have changed since: a finger finds what it touched by what that says, also in another place, and `play`
+fails if it is gone. `replay.go_to(time)` goes to a moment, forward or back, and then `find`, `read` and
+`picture` tell what there is.
+
 `app.needs_frames()` tells whether something that moves needs the app in each frame. What only
 moves, fades or turns does not: the compositor plays it, also while the app is busy.
 
@@ -337,13 +369,15 @@ system it was made on. `app.save_picture("home.png")` just writes it, for you to
 
 ## 11. Build it
 
-| Command                       | Result                                      |
-| ----------------------------- | ------------------------------------------- |
-| `aratu build android`         | an `.apk`, to install on phones             |
-| `aratu build android --store` | an `.aab`, for Google Play                  |
-| `aratu build ios`             | an app for the simulator                    |
-| `aratu build ios --store`     | an `.ipa`, for the App Store and TestFlight |
-| `aratu build desktop`         | an app for the Mac                          |
+| Command                         | Result                                        |
+| ------------------------------- | --------------------------------------------- |
+| `aratu build android`           | an `.apk`, to install on phones               |
+| `aratu build android --store`   | an `.aab`, for Google Play                    |
+| `aratu build android --library` | an `.aar`, for another app to show this one   |
+| `aratu build ios`               | an app for the simulator                      |
+| `aratu build ios --store`       | an `.ipa`, for the App Store and TestFlight   |
+| `aratu build ios --library`     | an `.xcframework`, for another app to show it |
+| `aratu build desktop`           | an app for the Mac                            |
 
 Each prints the path of the result. The stores take only what is signed.
 
@@ -367,6 +401,9 @@ aratu build ios --store
 
 An app that only makes sense upright says so in its `Cargo.toml`, with `orientation = "portrait"` under
 `[package.metadata.aratu]`, or `"landscape"`. On a tablet it turns all the same, as both systems want it.
+
+The screen that a phone shows until the app has drawn one has the color of the theme. For an app with
+another one, or with a logo there, it goes under `[package.metadata.aratu.launch]`: `aratu docs start`.
 
 Apple asks what an app collects, and why it calls some functions of the system. For those of Aratu it
 has the answers. Data that your app sends to you, and functions that your other crates call, go in a
@@ -397,75 +434,11 @@ names back in the report of a crash, and the bundle has them for the reports of 
 aratu symbolicate crash.txt --symbols shopping.symbols
 ```
 
-## 12. An activity of your own
+An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
+own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
-On Android an app runs in `dev.aratu.AratuActivity`, which `aratu build` puts in the manifest. A
-library of Java or Kotlin may need another one, such as those of AndroidX, and an app that exists
-has its own. Such an activity makes an `AratuDelegate`, and passes some calls on to it:
-
-```java
-public final class ShoppingActivity extends ComponentActivity {
-    private final AratuDelegate delegate = new AratuDelegate(this);
-
-    @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(null);
-        delegate.onCreate(state);
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        delegate.onNewIntent(intent);
-    }
-
-    @Override
-    protected void onActivityResult(int code, int result, Intent data) {
-        super.onActivityResult(code, result, data);
-        delegate.onActivityResult(code, result, data);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
-        super.onRequestPermissionsResult(code, names, answers);
-        delegate.onRequestPermissionsResult(code, names, answers);
-    }
-
-    @Override
-    public Object getSystemService(String name) {
-        return delegate.getSystemService(name, super.getSystemService(name));
-    }
-}
-```
-
-The last one is for the menus of native views, such as a `Spinner`: without it they are cut where
-the view ends.
-
-The app draws in the whole window, so the activity sets no content, and its theme has no title. A
-view that it adds after `onCreate` is over the app and gets the touches on it, but is not drawn:
-what has to be seen goes in a window of its own, or in the app with `native`.
-
-The app is dark or light as the system is, or as it chooses, whatever the theme of the activity.
-`delegate.setOnAppearanceChanged` tells the activity which, so that its dialogs go along.
-
-The manifest names the library of the app, without its `lib` and `.so`. The build of the activity
-takes that library from `target/aarch64-linux-android/release`, where `aratu build android` leaves
-it, and the folder `java` of `aratu-android` and of the features in use.
-
-```xml
-<application>
-    <meta-data android:name="dev.aratu.library" android:value="shopping" />
-    <meta-data android:name="dev.aratu.main_thread" android:value="true" />
-```
-
-The second line is for code in Java that calls the app and waits for its answer. The app has a
-thread of its own without it, and is on the main thread with it, where a handler that takes long
-holds the views of the system too. `delegate.setRunsOnMainThread(true)` before `onCreate` does the
-same.
-
-The activity itself has `android:hardwareAccelerated="false"`. The app and its dialogs are drawn by
-the GPU all the same, and with it on every start prepares a renderer of views that nobody uses,
-which takes 4 MB.
+SDKs of others for iPhones, such as those for push notifications, widgets, and what else is in Swift are
+named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
 
 ## Where to look next
 
@@ -487,7 +460,10 @@ which takes 4 MB.
 | have the picture of the next page before it opens   | `preload_image`                                      |                |
 | cut, scale or turn a photo, and write it to a file  | `images`, `background`                               |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
-| draw a chart, a ring or a shape of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
+| show data as lines, bars, a donut or a sparkline    | feature `charts`: `chart`, `donut_chart`, `sparkline` | `samples`      |
+| let somebody write with styles, lists and names     | feature `writing`: `rich_area`, `format_bar`         | `notes`, `samples` |
+| show Markdown or HTML                               | feature `writing`: `rich_text`, `RichText`           | `samples`      |
+| draw a ring, a shape or a chart of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
 | let touches go through a veil or a badge            | `hit_test(HitTest::Nothing)`                         |                |
 | turn a button, or a whole form, off for a while     | `disabled`                                           |                |
@@ -498,7 +474,7 @@ which takes 4 MB.
 | put a panel of your own in place of the keyboard    | `hide_keyboard`, `show_keyboard`                     | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
 | show a shelf of cards, from left to right           | `horizontal`, `paged`                                |                |
-| show a table or a map that scrolls both ways        | `both_ways`, `position_across`                       |                |
+| show a table or a plan that scrolls both ways       | `both_ways`, `position_across`                       |                |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |
 | go to the end of a list, or to its top              | `scroll_to`, `scroll_to_top`                         |                |
@@ -514,6 +490,15 @@ which takes 4 MB.
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
+| ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
+| bring a film or send photos while the app is away   | feature `transfers`: `download`, `upload`            | `samples`      |
+| know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
+| show places on a map, a way or a zone               | feature `maps`: `map`, `pins`, `line`, `area`        | `samples`      |
+| let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
+| share a receipt or a card as a picture              | `images::picture`, `system::share_file`              | `samples`      |
+| add a picture to the photos, or copy it             | `system::save_to_photos`, `system::copy_image`       | `services`     |
+| play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |
+| have addresses open the app, also those of a site   | `links` in `Cargo.toml`, `on_link`                   | `services`     |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
@@ -534,6 +519,7 @@ which takes 4 MB.
 | lay children out by rules of your own               | `arrange`                                            |                |
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
+| have a screen in an app that exists                | `given`, `answer`, and `aratu docs existing-app`     | `notes`        |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
 | animate an element that is changed by hand          | `Node::set_scale` and others, `animate`              |                |
 | make many copies of an element by hand              | `Template`                                           |                |

@@ -104,6 +104,11 @@ impl Mapping {
         Area { across, down }
     }
 
+    pub(crate) fn columns_and_origin(self) -> ([[f64; 2]; 2], [f64; 2]) {
+        let columns = [self.pixels_right, self.pixels_down];
+        (columns.map(|column| column.map(f64::from)), self.origin)
+    }
+
     pub(crate) fn points_per_step(self) -> Option<[[f32; 2]; 2]> {
         let ([a, b], [c, d]) = (self.pixels_right, self.pixels_down);
         let determinant = a * d - b * c;

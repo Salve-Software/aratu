@@ -178,6 +178,13 @@ An icon as large as a screen is a mask in the atlas as large as that, and so is 
 color, up to 2,048 pixels a side. A larger one is stretched from there. What is stretched has soft
 edges until it is drawn anew at its size, where a picture has sharp ones.
 
+## Prior Art
+
+- [SVG 2](https://www.w3.org/TR/SVG2/): what a drawing says, and how it is painted.
+- [`feGaussianBlur`](https://drafts.csswg.org/filter-effects-1/#feGaussianBlurElement): three
+  averages in a row for a normal distribution, as wide as the specification gives them.
+- [resvg](https://github.com/linebender/resvg), the first of the alternatives above.
+
 ## References
 
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),
@@ -187,4 +194,3 @@ edges until it is drawn anew at its size, where a picture has sharp ones.
 - `crates/aratu-vector/src`, `crates/aratu-svg/src`, `crates/aratu-text/src/icons.rs`,
   `crates/aratu-image/src/svg.rs`, `crates/aratu-image/src/coverage.rs`,
   `crates/aratu-ui/src/host/pictures/shapes.rs`, `crates/aratu-metal/src/symbols.rs`
-- [SVG 2](https://www.w3.org/TR/SVG2/)

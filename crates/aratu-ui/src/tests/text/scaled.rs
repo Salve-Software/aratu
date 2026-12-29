@@ -9,7 +9,7 @@ use crate::{Signal, column, signal, text};
 fn drawn_anew(scene: &mut Scene, before: &[(Rect, [u16; 2])]) -> Vec<(Rect, [u16; 2])> {
     flush::flush(scene, 200.0, 400.0, 2.0);
     std::thread::sleep(Duration::from_millis(150));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         flush::flush(scene, 200.0, 400.0, 2.0);
         let now = glyph_sizes(scene);

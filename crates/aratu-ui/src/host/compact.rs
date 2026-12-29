@@ -82,7 +82,7 @@ impl Host {
         self.boxes.changed_styles.retain(|node| *node < nodes);
         self.boxes.changed_decorations.retain(|node| *node < nodes);
         self.pictures.changed.retain(|node| *node < nodes);
-        self.lists.renewed.retain(|node| *node < nodes);
+        self.lists.renewed.retain(|row| row.node < nodes);
         self.labels.recolored.retain(|label| *label < labels);
         self.pending.unculled.retain(|thing| kept(*thing));
         for pane in &mut self.panes.all {

@@ -103,6 +103,11 @@ costs the same.
   once. They found two bugs that one way had as well: what is in a mask was told to have scrolled
   with the content, and a frame told before the layout did not count new insets.
 
+## Prior Art
+
+- [`UIScrollView`](https://developer.apple.com/documentation/uikit/uiscrollview): a view that goes
+  both ways if its content is larger both ways.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),
@@ -110,4 +115,3 @@ costs the same.
   [ADR-0098](adr-0098-lists-from-left-to-right.md)
 - `crates/aratu-ui/src/host/way.rs`, `crates/aratu-ui/src/host/measure.rs`,
   `crates/aratu-layout/src/tests/both_ways.rs`
-- [`UIScrollView`](https://developer.apple.com/documentation/uikit/uiscrollview)

@@ -1,7 +1,10 @@
 //! Web pages as elements, shown by the web view of the system.
-#![expect(
-    unsafe_code,
-    reason = "the web views of the system are Objective-C and Java"
+#![cfg_attr(
+    any(target_vendor = "apple", target_os = "android"),
+    expect(
+        unsafe_code,
+        reason = "the web views of the system are Objective-C and Java"
+    )
 )]
 
 #[cfg(target_os = "android")]
@@ -16,7 +19,10 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Element, ReplySender, Signal, listen, native, reply, signal, untrack};
+use aratu_ui::{
+    Element, ReplySender, Signal, ask_outside, listen_outside, native, now, signal, untrack,
+};
+use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -28,7 +34,7 @@ use unsupported as platform;
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
 
 /// Why a script returned no result.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Error {
     #[error("the page is not on the screen")]
     NotShown,
@@ -37,7 +43,7 @@ pub enum Error {
 }
 
 /// Why a page did not load, as the system says it. Each system has numbers of its own.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{url} did not load: {message}")]
 pub struct LoadError {
     pub url: String,
@@ -52,6 +58,10 @@ enum Source {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "no page is shown there")
+)]
 enum Command {
     Load(Source),
     Back,
@@ -62,7 +72,7 @@ enum Command {
     Evaluate(String, ReplySender<Result<String, Error>>),
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct PageState {
     url: String,
     title: String,
@@ -72,7 +82,7 @@ struct PageState {
     can_go_forward: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 enum PageEvent {
     Changed(PageState),
     Failed(LoadError),
@@ -223,13 +233,14 @@ impl Page {
 
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
-        let events = listen(move |event| match event {
+        let events = listen_outside("web page", move |event| match event {
             PageEvent::Changed(state) => self.update(state),
             PageEvent::Failed(error) => self.load_error.set(Some(error)),
             PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
-            PageEvent::ProcessEnded => self.controller().borrow_mut().restore(Instant::now()),
+            PageEvent::ProcessEnded => self.controller().borrow_mut().restore(now()),
         });
-        native(platform::native_view(self.controller(), events))
+        let view = events.map(|events| platform::native_view(self.controller(), events));
+        native(view.unwrap_or_default())
     }
 
     pub fn load(self, url: impl Into<String>) {
@@ -261,8 +272,10 @@ impl Page {
     /// Runs JavaScript in the page and returns the value of its last expression as JSON. It waits
     /// until the page is on the screen.
     pub fn evaluate(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
-        let (sender, result) = reply();
-        self.execute(Command::Evaluate(wrap_script(script.as_ref()), sender));
+        let script = wrap_script(script.as_ref());
+        let result = ask_outside("script of a web page", |sender| {
+            self.execute(Command::Evaluate(script, sender));
+        });
         async move { result.await.unwrap_or(Err(Error::NotShown)) }
     }
 

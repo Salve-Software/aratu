@@ -8,9 +8,12 @@ mod announcement;
 mod appearance;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[doc(hidden)]
+pub mod around;
 #[cfg(any(target_os = "android", test))]
 mod back_swipe;
 mod bars;
+pub mod clipboard;
 #[cfg(any(
     not(any(target_vendor = "apple", target_os = "android")),
     all(target_os = "macos", feature = "wgpu")
@@ -34,6 +37,7 @@ mod frame_pacer;
 mod frame_timelines;
 mod haptic;
 mod input;
+mod insets;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_animation;
 #[cfg(any(target_os = "android", test))]
@@ -43,9 +47,13 @@ mod native;
 mod network;
 mod preferences;
 mod session;
+#[doc(hidden)]
+pub mod stage;
 mod stats;
 #[cfg(any(target_os = "android", test))]
 mod surroundings;
+#[cfg(any(target_vendor = "apple", target_os = "android", test))]
+mod tab_bars;
 pub mod trace;
 #[cfg(any(target_os = "android", test))]
 mod view_placement;
@@ -58,8 +66,17 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
-pub use announcement::announce;
+#[cfg(all(target_os = "android", feature = "hosted"))]
+#[doc(hidden)]
+pub use android::open_in_activity;
+pub use announcement::{announce, is_screen_reader_on};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use appearance::replace_chosen_appearance;
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
+#[cfg(all(target_os = "ios", feature = "hosted"))]
+#[doc(hidden)]
+pub use apple::hosted::open_view;
 #[doc(hidden)]
 #[cfg(target_os = "android")]
 pub use aratu_android::{locale as written, on_run};
@@ -67,13 +84,16 @@ pub use aratu_fonts::FontFamily;
 #[doc(hidden)]
 #[cfg(target_vendor = "apple")]
 pub use aratu_metal::locale as written;
-pub use bars::set_bars_hidden;
+pub use bars::{BarIcons, set_bar_icons, set_bars_hidden};
 pub use haptic::{Haptic, haptic};
 pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
-    ReturnKey, TextInput, TracePoint,
+    ReturnKey, StyledInput, TextInput, TracePoint,
 };
-pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};
+pub use insets::Insets;
+pub use locale::{
+    LocalTime, Locale, languages_of_user, local_time, locale, time_zone, utc_offset_at,
+};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
 pub use preferences::Preferences;
@@ -180,85 +200,6 @@ impl Config {
     }
 }
 
-/// Distances from the edges of a rectangle, in points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Insets {
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub left: f32,
-}
-
-impl Insets {
-    const ZERO: Self = Self::all(0.0);
-
-    pub const fn all(value: f32) -> Self {
-        Self {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
-        }
-    }
-
-    pub const fn horizontal(value: f32) -> Self {
-        Self {
-            left: value,
-            right: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn vertical(value: f32) -> Self {
-        Self {
-            top: value,
-            bottom: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn top(value: f32) -> Self {
-        Self {
-            top: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn right(value: f32) -> Self {
-        Self {
-            right: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn bottom(value: f32) -> Self {
-        Self {
-            bottom: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn left(value: f32) -> Self {
-        Self {
-            left: value,
-            ..Self::ZERO
-        }
-    }
-}
-
-impl std::ops::Add for Insets {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self {
-            top: self.top + other.top,
-            right: self.right + other.right,
-            bottom: self.bottom + other.bottom,
-            left: self.left + other.left,
-        }
-    }
-}
-
 /// Whether the app is active, visible without the focus, or hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppState {
@@ -308,20 +249,30 @@ pub enum Role {
     Text,
     Header,
     Button,
+    Link,
+    Tab,
     Image,
     TextField,
     Scroll,
     NativeView(u32),
 }
 
+impl Role {
+    /// Returns whether it is there to be tapped, as a button, a link and a tab are.
+    pub fn takes_taps(self) -> bool {
+        matches!(self, Self::Button | Self::Link | Self::Tab)
+    }
+}
+
 /// An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what
-/// scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
+/// scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
     pub row: u64,
     pub frame: [f32; 4],
     pub role: Role,
+    pub role_name: &'static str,
     pub label: String,
     pub value: String,
     pub hint: String,
@@ -381,12 +332,13 @@ impl AccessScroll {
 /// Returns the innermost scroll element that can scroll in a direction, from an element outward.
 pub fn scroller_around(
     read: &[Access],
-    at: usize,
+    id: u64,
     across: Option<bool>,
     on: bool,
 ) -> Option<&Access> {
+    let first = read.iter().find(|one| one.id == id);
     let outward = |around: &&Access| around.scroller.map(|at| &read[at]);
-    std::iter::successors(read.get(at), outward).find(|around| {
+    std::iter::successors(first, outward).find(|around| {
         let goes = |scroll: AccessScroll| {
             across.is_none_or(|across| across == scroll.horizontal)
                 && scroll.can_scroll(scroll.goes_forward(across, on))
@@ -441,6 +393,14 @@ impl Cx<'_> {
     /// Returns when what is drawn now will be on the screen, or `None` where nobody tells.
     pub fn seen_at(&self) -> Option<Instant> {
         self.seen_at
+    }
+
+    #[doc(hidden)]
+    pub fn times(&self) -> stage::Times {
+        stage::Times {
+            input: self.input_time,
+            seen: self.seen_at,
+        }
     }
 
     pub fn request_frame(&mut self) {
@@ -598,6 +558,19 @@ pub trait App {
         let _ = now;
     }
 
+    /// Called as the turns of the app on this thread begin, and as they end before those of another app.
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool) {
+        let _ = is_current;
+    }
+
+    /// Returns whether a drag from a point moves something here, and so nothing that is around the app.
+    #[cfg(feature = "hosted")]
+    fn takes_drag(&mut self, scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+        let _ = (scene, at, travel);
+        false
+    }
+
     /// Called last, on a system where another app may start on this thread.
     fn end(&mut self, scene: &mut Scene) {
         let _ = scene;
@@ -646,23 +619,6 @@ pub enum Error {
     #[cfg(target_os = "android")]
     #[error("the thread that draws stopped")]
     Painter,
-}
-
-/// The system clipboard, for plain text.
-pub mod clipboard {
-    pub fn read() -> Option<String> {
-        #[cfg(target_vendor = "apple")]
-        return aratu_metal::pasteboard::read();
-        #[cfg(not(target_vendor = "apple"))]
-        None
-    }
-
-    pub fn write(text: &str) {
-        #[cfg(target_vendor = "apple")]
-        aratu_metal::pasteboard::write(text);
-        #[cfg(not(target_vendor = "apple"))]
-        let _ = text;
-    }
 }
 
 /// Returns the text functions of the platform.

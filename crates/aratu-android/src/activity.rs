@@ -1,7 +1,7 @@
 //! Calls to the activity and its delegate from any thread, and closures that Java calls back.
 
 use std::cell::OnceCell;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JValue};
@@ -11,7 +11,8 @@ use jni::sys::jlong;
 use jni::vm::AttachConfig;
 use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str};
 
-use crate::inbox::Inbox;
+use crate::context;
+use crate::inbox::{Inbox, acting_for};
 use crate::turns::raw_env;
 
 const LOCAL_REFERENCES: usize = 16;
@@ -55,14 +56,15 @@ pub fn load_class<'local>(
     LoaderContext::FromObject(activity).load_class(env, name, true)
 }
 
-pub(crate) struct NativeClass {
+/// A class of the app that calls functions of Rust. It is looked up once, by its name with dots.
+pub struct NativeClass {
     name: &'static JNIStr,
     natives: fn() -> &'static [NativeMethod<'static>],
     loaded: OnceLock<Global<JClass<'static>>>,
 }
 
 impl NativeClass {
-    pub(crate) const fn new(
+    pub const fn new(
         name: &'static JNIStr,
         natives: fn() -> &'static [NativeMethod<'static>],
     ) -> Self {
@@ -73,30 +75,46 @@ impl NativeClass {
         }
     }
 
-    pub(crate) fn with<T>(
+    /// Calls `f` with the class and the activity. Returns `None` if there is no activity or `f` fails.
+    pub fn with<T>(
         &self,
         f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
     ) -> Option<T> {
         with_activity(|env, activity| {
-            let class = if let Some(class) = self.loaded.get() {
-                class
-            } else {
-                let class = self.load(env, activity)?;
-                self.loaded.get_or_init(|| class)
-            };
-            f(env, class.as_ref(), activity)
+            let class = self.class(env, &LoaderContext::FromObject(activity))?;
+            f(env, class, activity)
         })
     }
 
-    fn load(
+    /// Calls `f` with the class and the context of the app, also where there is no activity. Returns `None` if `f`
+    /// fails.
+    pub fn with_context<T>(
+        &self,
+        f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
+    ) -> Option<T> {
+        let process = context::of_process()?;
+        context::with_context(|env, context| {
+            let class = self.class(env, &LoaderContext::Loader(&process.loader))?;
+            f(env, class, context)
+        })
+    }
+
+    fn class(
         &self,
         env: &mut Env,
-        activity: &JObject,
-    ) -> jni::errors::Result<Global<JClass<'static>>> {
-        let class = load_class(env, activity, self.name)?;
-        // SAFETY: `native_method!` checks each signature, and the class declares these methods.
-        unsafe { env.register_native_methods(&class, (self.natives)())? };
-        env.new_global_ref(class)
+        loader: &LoaderContext,
+    ) -> jni::errors::Result<&JClass<'static>> {
+        if let Some(class) = self.loaded.get() {
+            return Ok(class.as_ref());
+        }
+        let class = loader.load_class(env, self.name, true)?;
+        let natives = (self.natives)();
+        if !natives.is_empty() {
+            // SAFETY: `native_method!` checks each signature, and the class declares these methods.
+            unsafe { env.register_native_methods(&class, natives)? };
+        }
+        let class = env.new_global_ref(class)?;
+        Ok(self.loaded.get_or_init(|| class).as_ref())
     }
 }
 
@@ -106,9 +124,20 @@ pub fn run_on_main_thread(
     task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) {
     if is_main_thread() {
-        return run_at_once(task);
+        run_at_once(Box::new(task));
+    } else {
+        post(Box::new(task));
     }
-    with_delegate(|env, delegate| {
+}
+
+fn post(task: Task) {
+    let Some(inbox) = Inbox::of_this_thread_or_in_front() else {
+        return;
+    };
+    let app = Arc::clone(&inbox);
+    let task: Task = Box::new(|env, activity| acting_for(Some(app), || task(env, activity)));
+    let _ = attached(|env| {
+        let delegate: &JObject = &inbox.delegate;
         let address = [JValue::Long(leak(task))];
         env.call_method(delegate, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
         Ok(())
@@ -121,7 +150,7 @@ fn is_main_thread() -> bool {
 }
 
 // What it throws goes on to the Java code beneath, as from a method of its own.
-fn run_at_once(task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
+fn run_at_once(task: Task) {
     let (Some(inbox), Some(env)) = (Inbox::of_this_thread_or_in_front(), raw_env()) else {
         return;
     };
@@ -160,6 +189,18 @@ pub fn set_bars_hidden(is_hidden: bool) {
     });
 }
 
+/// Has the icons of the status bar and of the buttons at the bottom be light or dark, or as the appearance of
+/// the app has them.
+pub fn set_bar_icons(are_light: [Option<bool>; 2]) {
+    let number =
+        |are_light: Option<bool>| are_light.map_or(0, |are_light| if are_light { 1 } else { 2 });
+    with_delegate(|env, delegate| {
+        let icons = are_light.map(|icons| JValue::Int(number(icons)));
+        env.call_method(delegate, jni_str!("setBarIcons"), jni_sig!("(II)V"), &icons)?;
+        Ok(())
+    });
+}
+
 /// Has TalkBack say a text.
 pub fn announce(text: &str) {
     with_delegate(|env, delegate| {
@@ -174,21 +215,34 @@ pub fn announce(text: &str) {
     });
 }
 
+/// Returns whether a finger explores the screen and hears what is under it, as with TalkBack.
+pub fn is_explored_by_touch() -> bool {
+    let is_explored = with_delegate(|env, delegate| {
+        let name = jni_str!("isExploredByTouch");
+        env.call_method(delegate, name, jni_sig!("()Z"), &[])?.z()
+    });
+    is_explored.unwrap_or(false)
+}
+
 /// Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that
 /// calls it. Only for the main thread, where the classes of the app can be found.
 pub fn callback<'local>(
     env: &mut Env<'local>,
     f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) -> jni::errors::Result<JObject<'local>> {
+    consumer(env, Box::new(f))
+}
+
+fn consumer<'local>(env: &mut Env<'local>, f: Task) -> jni::errors::Result<JObject<'local>> {
     let class = env.find_class(jni_str!("dev/aratu/NativeCallback"))?;
+    let app = Inbox::of_this_thread_or_in_front().map(|inbox| inbox.number);
+    let f: Task =
+        Box::new(move |env, value| acting_for(app.and_then(Inbox::numbered), || f(env, value)));
     env.new_object(class, jni_sig!("(J)V"), &[JValue::Long(leak(f))])
 }
 
-fn leak(
-    task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
-) -> jlong {
-    let task: Box<Task> = Box::new(Box::new(task));
-    Box::into_raw(task).expose_provenance() as jlong
+fn leak(task: Task) -> jlong {
+    Box::into_raw(Box::new(task)).expose_provenance() as jlong
 }
 
 pub(crate) fn run_task(

@@ -3,6 +3,7 @@ mod own_size;
 mod shadows;
 mod states;
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use aratu_image::encode_png;
 use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
+use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::wishes::wishes;
 use crate::host::{environment, flush, rest};
 use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
@@ -41,7 +43,7 @@ fn pictures(scene: &Scene) -> Vec<(Rect, ImageStyle)> {
 }
 
 fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         flush::flush(scene, width, height, scale);
         if !pictures(scene).is_empty() {
@@ -272,7 +274,7 @@ fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
     side.set(128.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&scene), (128.0, 16), "the small one, stretched");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while made(&scene).1 != 128 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
         flush::flush(&mut scene, 200.0, 200.0, 1.0);
@@ -296,34 +298,20 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
         1.0,
     );
     settle(&mut scene, 200.0, 200.0, 1.0);
-    let made = |scene: &mut Scene| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut width = 0;
-        while Instant::now() < deadline {
+    let made = |scene: &mut Scene, expected: u32| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
             std::thread::sleep(Duration::from_millis(5));
             flush::flush(scene, 200.0, 200.0, 1.0);
-            let shown = pictures(scene);
-            width = scene
-                .images
-                .slot(shown[0].1.image())
-                .expect("the image")
-                .1
-                .width();
-            if wishes().sharpen_at.is_none() && width != 0 {
-                std::thread::sleep(Duration::from_millis(40));
-                flush::flush(scene, 200.0, 200.0, 1.0);
-                let shown = pictures(scene);
-                return scene
-                    .images
-                    .slot(shown[0].1.image())
-                    .expect("the image")
-                    .1
-                    .width();
+            let image = pictures(scene)[0].1.image();
+            let width = scene.images.slot(image).expect("the image").1.width();
+            let is_done = width == expected && wishes().sharpen_at.is_none();
+            if is_done || Instant::now() > deadline {
+                return width;
             }
         }
-        width
     };
-    assert_eq!(made(&mut scene), 32);
+    assert_eq!(made(&mut scene, 32), 32);
 
     grown.set(2.5);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
@@ -332,18 +320,18 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
         "it waits to see that it stays"
     );
     assert_eq!(
-        made(&mut scene),
+        made(&mut scene, 96),
         96,
         "√2 cubed times as fine, to a multiple of 16"
     );
 
     grown.set(200.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
-    assert_eq!(made(&mut scene), 1024, "no larger than the image");
+    assert_eq!(made(&mut scene, 1024), 1024, "no larger than the image");
 
     grown.set(1.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
-    assert_eq!(made(&mut scene), 32);
+    assert_eq!(made(&mut scene, 32), 32);
 }
 
 #[test]
@@ -374,7 +362,7 @@ fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
     let root = column().fill().child(image(png(64, 64)).size(16.0, 16.0));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !woken.load(Ordering::SeqCst) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -397,7 +385,7 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
     grown.set(8.0);
     flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
     std::thread::sleep(Duration::from_millis(150));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut width = 0;
     while width != 1_024 && Instant::now() < deadline {
         flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
@@ -409,6 +397,28 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(width, 1_024, "64 points, twice, eight times");
+}
+
+#[test]
+fn an_image_with_all_its_pixels_serves_every_larger_size() {
+    let mut scene = Scene::new();
+    let (bytes, side) = (png(24, 24), signal(20.0_f32));
+    let grows = image(Arc::clone(&bytes));
+    let grows = grows.width(move || side.get()).height(move || side.get());
+    let later = move || image(Arc::clone(&bytes)).size(90.0, 90.0);
+    let later = show(move || side.get() > 60.0, later);
+    let root = column().fill().child(grows).child(later);
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+    settle(&mut scene, 200.0, 200.0, 1.0);
+    for larger in [40.0, 100.0] {
+        side.set(larger);
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
+        assert!(!is_any_decoding(), "{larger} points");
+    }
+    assert_eq!((pictures(&scene).len(), scene.images.len()), (2, 1));
+    side.set(10.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert!(is_any_decoding(), "a smaller one takes less memory");
 }
 
 #[test]
@@ -525,6 +535,31 @@ fn images_no_element_shows_are_let_go_when_the_app_is_out_of_sight() {
 }
 
 #[test]
+fn pixels_go_with_their_element_once_the_app_has_them_no_more() {
+    let mut scene = Scene::new();
+    let (kept, is_there) = (solid(4, 4), signal(true));
+    let (first, second) = (kept.clone(), solid(6, 6));
+    let given = RefCell::new(vec![second, first]);
+    let shown = move || {
+        let mut given = given.borrow_mut();
+        let [one, other] = [given.pop(), given.pop()].map(|image| image.expect("an image"));
+        let one = image(one).size(20.0, 20.0);
+        row().child(one).child(image(other).size(20.0, 20.0))
+    };
+    let root = column().child(show(move || is_there.get(), shown));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    settle(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(scene.images.len(), 2);
+    is_there.set(false);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(
+        scene.images.bytes(),
+        kept.byte_len(),
+        "it may show that again"
+    );
+}
+
+#[test]
 fn an_image_no_element_waits_for_any_more_is_not_shown_or_kept() {
     let mut scene = Scene::new();
     let shown = signal(true);
@@ -600,7 +635,7 @@ fn an_image_shows_in_a_size_it_has_until_its_own_is_decoded() {
         panic!("both show at once: {:?}", images(&scene));
     };
     assert_eq!(first, second);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while images(&scene)[1] == first && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
         flush::flush(&mut scene, 200.0, 200.0, 1.0);

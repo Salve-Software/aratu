@@ -27,6 +27,7 @@ pub struct Page {
 #[track_caller]
 pub fn page<Kind>(title: impl IntoText<Kind>) -> Page {
     let content = scroll()
+        .padding(PADDING)
         .gap(PADDING)
         .keyboard_dismiss(KeyboardDismiss::Interactive);
     Page {
@@ -130,7 +131,7 @@ impl From<Page> for Element {
             area.child(content).content_insets_within(covered)
         } else {
             let content = page.content.flex(1.0);
-            area.child(content.padding_edges(move || Insets::all(PADDING) + covered()))
+            area.child(content.padding_bottom(move || PADDING + covered().bottom))
         };
         let footer = page.footer.map(|footer| {
             let below = || (safe_area().bottom + ROOM_OVER_WHAT_COVERS).max(PADDING);

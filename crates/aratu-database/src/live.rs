@@ -175,7 +175,7 @@ pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
     let later = listen(move |answer| live.take(answer));
 
     let sql: Arc<str> = sql.into();
-    let (watcher, awaited) = (database.clone(), Arc::clone(&first));
+    let (watcher, awaited, last) = (database.clone(), Arc::clone(&first), later.clone());
     effect(move || {
         let (awaited, later) = (Arc::clone(&awaited), later.clone());
         let deliver = move |answer| {
@@ -195,7 +195,7 @@ pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
     let watcher = database.clone();
     on_cleanup(move || watcher.send(move |worker| worker.remove_live(id)));
 
-    if let Some(answer) = first.wait() {
+    if let Some(answer) = first.wait(|answer| last.send(answer)) {
         live.take(answer);
     }
     live

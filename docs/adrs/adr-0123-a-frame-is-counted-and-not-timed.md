@@ -49,6 +49,11 @@ in a test that fails. It says what to write in its place.
 - A test that runs with `--release` gets zeros, and a limit in it holds without a word.
 - Which frame had the most to do goes by the three weights above, which were taken on one computer.
 
+## Prior Art
+
+- [Measuring and Reducing CPU Usage in SQLite](https://www.sqlite.org/cpu.html): what the program
+  does is counted, since the count is the same in each run and the time is not.
+
 ## References
 
 - ADR-0118 (agents), ADR-0121 (what a test can do), ADR-0012 (`list`)

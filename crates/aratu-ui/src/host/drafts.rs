@@ -6,7 +6,7 @@ pub(super) mod state;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_layout::{Arrange, Style};
+use aratu_layout::{Arrange, Joins, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 
 use super::bindings::{Binding, ColorOf, Pose};
@@ -18,6 +18,8 @@ use super::moving::Moving;
 use super::nodes::NodeRef;
 use super::panes::BoxTransform;
 use super::{HOST, Host, with};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::element::Element;
 use crate::element::access::AccessSpec;
 use crate::element::content::Content;
@@ -28,7 +30,7 @@ use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
 use crate::element::motion::{MotionSpec, ScaleProp};
 use crate::element::props::Prop;
-use crate::rich::Span;
+use crate::rich::Parts;
 use crate::work;
 use state::{DraftState, Marks};
 
@@ -39,18 +41,31 @@ thread_local! {
     static ABANDONED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&ABANDONED, Vec::new());
+}
+
 #[derive(Default)]
 pub(crate) struct Children {
     ends: Option<[u32; 2]>,
 }
 
+#[derive(Default)]
 pub(crate) struct PushedNode {
     pub(crate) may_cover: bool,
+    pub(crate) may_join: bool,
 }
 
 impl Children {
     pub(crate) fn is_empty(&self) -> bool {
         self.ends.is_none()
+    }
+
+    pub(crate) fn end_in_no_row(&self) -> bool {
+        self.ends.is_none_or(|[_, last]| {
+            with(|host| host.nodes.tree.joins(last as usize)) == Joins::Neighbors
+        })
     }
 
     pub(crate) fn take_ends(&mut self) -> Option<[usize; 2]> {
@@ -95,10 +110,11 @@ impl Children {
 
     pub(crate) fn push_node(&mut self, node: NodeRef) -> PushedNode {
         let ends = self.ends;
-        let mut pushed = PushedNode { may_cover: false };
+        let mut pushed = PushedNode::default();
         let with_node = with(|host| {
             let node = host.promise(node)?;
-            pushed.may_cover = host.nodes.tree.may_cover(node);
+            let tree = &host.nodes.tree;
+            (pushed.may_cover, pushed.may_join) = (tree.may_cover(node), tree.may_join(node));
             let Some([first, last]) = ends else {
                 return Some([node as u32; 2]);
             };
@@ -144,7 +160,7 @@ pub(super) struct RareParts {
     pub(super) show: Option<Box<ShowSpec>>,
     pub(super) each: Option<EachSpec>,
     pub(super) field: Option<Box<FieldSpec>>,
-    pub(super) spans: Option<Box<Prop<Vec<Span>>>>,
+    pub(super) parts: Option<Box<Parts>>,
 }
 
 impl RareParts {
@@ -164,7 +180,7 @@ impl RareParts {
     }
 
     pub(super) fn copied(&self) -> Result<Self, &'static str> {
-        if self.field.is_some() || self.spans.is_some() {
+        if self.field.is_some() || self.parts.is_some() {
             return Err("what is written in or has spans");
         }
         if self.show.is_some() || self.each.is_some() || self.is_over_app {
@@ -416,14 +432,14 @@ impl Drafts {
         show.map(|show| show.is_hidden = is_hidden).is_some()
     }
 
-    pub(super) fn with_spans(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn with_parts(&self) -> impl Iterator<Item = usize> + '_ {
         let rare = self.rare.iter();
-        let with_spans = rare.filter(|(_, rare)| rare.spans.is_some());
-        with_spans.map(|(node, _)| node)
+        let with_parts = rare.filter(|(_, rare)| rare.parts.is_some());
+        with_parts.map(|(node, _)| node)
     }
 
-    pub(super) fn take_spans(&mut self, node: usize) -> Option<Box<Prop<Vec<Span>>>> {
-        self.rare.get_mut(node)?.spans.take()
+    pub(super) fn take_parts(&mut self, node: usize) -> Option<Box<Parts>> {
+        self.rare.get_mut(node)?.parts.take()
     }
 
     pub(super) fn clips(&self, node: usize) -> bool {
@@ -536,16 +552,43 @@ impl Host {
     ) {
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
-        if let Some(rules) = element.take_rules() {
-            self.nodes.tree.arrange(node, Some(rules));
+        if element.rare_layout.is_some() {
+            self.write_rare_layout(node, element);
         }
         if !is_text && let Some(ends) = element.children.take_ends() {
             let tree = &mut self.nodes.tree;
             tree.adopt(node, ends);
             (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
+        if element.edges.may_join() {
+            self.lie_as_said(node, element);
+        }
         let has_box = self.read_own(node, element, field);
         self.drafts.wait(node, has_box, element.has_floating_child);
+    }
+
+    #[inline(never)]
+    fn write_rare_layout(&mut self, node: usize, element: &mut Element) {
+        if let Some(rules) = element.take_rules() {
+            self.nodes.tree.arrange(node, Some(rules));
+        }
+        self.keep_padding_as_said(node, element);
+    }
+
+    pub(super) fn keep_padding_as_said(&mut self, node: usize, element: &Element) {
+        if element.keeps_padding() {
+            self.nodes.tree.keep_padding(node);
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn lie_as_said(&mut self, node: usize, element: &Element) {
+        let tree = &mut self.nodes.tree;
+        if element.edges.go_by_children() && element.shows_only_children() {
+            tree.join_as_children(node);
+        } else {
+            tree.join(node, element.edges.joins());
+        }
     }
 
     // What an element says of itself, apart from its layout and its children. What few of them say
@@ -556,16 +599,31 @@ impl Host {
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) -> bool {
-        let is_hit = field.is_some() || element.needs_hit_area();
-        let floats = element.floats && !element.is_over_app;
+        if field.is_none() && element.is_plain() {
+            self.read::<true>(node, element, None)
+        } else {
+            self.read::<false>(node, element, field)
+        }
+    }
+
+    // Most elements are plain, so what they have none of is not asked of them.
+    fn read<const IS_PLAIN: bool>(
+        &mut self,
+        node: usize,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> bool {
+        let is_field = !IS_PLAIN && field.is_some();
+        let floats = !IS_PLAIN && element.floats && !element.is_over_app;
         let floating = floats.then(|| element.content());
-        let only_fades = floating.is_none() && element.only_fades();
+        let only_fades = !IS_PLAIN && !floats && element.only_fades();
+        let has_properties = || element.decoration.is_some() || element.has_rare_properties();
         self.nodes.sources[node] = element.source;
         work::note_element(element.source);
-        self.nodes.noted[node] =
-            field.is_some() || element.decoration.is_some() || element.has_rare_properties();
-        let is_plain = field.is_none() && element.is_plain();
-        let look = BoxLook::take_from(element, is_hit);
+        self.nodes.noted[node] = !IS_PLAIN && (is_field || has_properties());
+        let is_handled = !IS_PLAIN && (is_field || element.is_handled());
+        let is_hit = is_handled || element.has_parts();
+        let look = BoxLook::take_from::<IS_PLAIN>(element, is_hit);
         self.boxes.styles[node] = look.style;
         let drafts = &mut self.drafts;
         let gradient = look.gradient.map(|read| Binding::Gradient(node, read));
@@ -591,8 +649,8 @@ impl Host {
             drafts.bind(node, hidden.map(|read| Binding::Hidden(node, read)));
         }
         let text = element.text.take();
-        let spans = text.and_then(|text| self.shape_label(node, text));
-        if !is_plain || spans.is_some() {
+        let parts = text.and_then(|text| self.shape_label(node, text));
+        if !IS_PLAIN || parts.is_some() {
             let rare = RareParts {
                 is_over_app: element.is_over_app,
                 floating,
@@ -607,7 +665,7 @@ impl Host {
                 show: element.show.take(),
                 each: element.each.take(),
                 field,
-                spans,
+                parts,
             };
             self.give_rare(node, rare);
         }

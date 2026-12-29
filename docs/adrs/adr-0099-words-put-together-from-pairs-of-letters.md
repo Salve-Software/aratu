@@ -73,6 +73,12 @@ MacBook M4, `--release`, San Francisco:
 - A size and weight of a font with new words takes 9 KB more.
 - Times as 12:30 in San Francisco, digits of the same width, and ligatures are shaped as before.
 
+## Prior Art
+
+- [`GSUB`](https://learn.microsoft.com/en-us/typography/opentype/spec/gsub) and
+  [`GPOS`](https://learn.microsoft.com/en-us/typography/opentype/spec/gpos), in the specification of
+  OpenType: the rules that a letter has to be free of.
+
 ## References
 
 - [ADR-0059](adr-0059-one-text-engine-over-harfrust.md),

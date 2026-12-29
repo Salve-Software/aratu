@@ -4,6 +4,7 @@ mod carried;
 mod content;
 mod covered;
 mod described_again;
+mod direction;
 mod following;
 mod overlays;
 mod random;

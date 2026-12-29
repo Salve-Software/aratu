@@ -117,6 +117,13 @@ On the second, a `repeat` that goes on and that only a canvas or an effect reads
   tell nothing yet: an app there runs as if nobody had set anything.
 - **Seen on no phone yet.** Both are compiled, and tests set what the shell would say.
 
+## Prior Art
+
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/): 1.4.6, 1.4.11 and 2.3.3.
+- [Media Queries 5](https://drafts.csswg.org/mediaqueries-5/#mf-user-preferences):
+  `prefers-reduced-motion`, `prefers-contrast` and `prefers-reduced-transparency`, after which the
+  functions are named.
+
 ## References
 
 - [ADR-0034](adr-0034-animations-baked-into-the-scene.md),
@@ -124,6 +131,5 @@ On the second, a `repeat` that goes on and that only a canvas or an effect reads
   [ADR-0051](adr-0051-text-as-large-as-the-user-asks.md),
   [ADR-0094](adr-0094-materials-of-the-system-behind-elements.md),
   [ADR-0105](adr-0105-screens-that-change-in-other-ways.md)
-- [WCAG 2.2](https://www.w3.org/TR/WCAG22/): 1.4.6, 1.4.11 and 2.3.3
 - `crates/aratu-shell/src/preferences.rs`, `crates/aratu-ui/src/animation/less.rs`,
   `crates/aratu-ui/src/host/less_motion.rs`, `crates/aratu-components/src/theme/contrast.rs`

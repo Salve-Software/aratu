@@ -1,8 +1,9 @@
 # Checks, lints and formatting
 
 ```sh
-sh scripts/check.sh           # everything: format, structure, lints on each platform, tests
-sh scripts/check.sh --lint    # everything but the tests
+sh scripts/check.sh               # everything: format, structure, lints on each platform, tests
+sh scripts/check.sh --lint        # everything but the tests
+sh scripts/check.sh test-engine   # a part of it, as the CI runs them side by side: the script lists them
 ```
 
 **Run it before each commit that touches code.** The goal is zero errors and zero warnings, on
@@ -26,8 +27,9 @@ They are in `[workspace.lints]` in the root `Cargo.toml`, and **every crate inhe
   often than wrong code.
 - **`unsafe_code = "deny"`.** The crates that call a system expect it once, at the top of `lib.rs`:
   `#![expect(unsafe_code, reason = "Vulkan is a C API")]`. They are `aratu-metal` (ADR-0005),
-  `aratu-android` (ADR-0030), `aratu-vulkan` (ADR-0039) and `aratu-web`. `aratu-fonts` expects it on
-  the function that maps a file (ADR-0059). Any other crate needs an ADR.
+  `aratu-android` (ADR-0030), `aratu-vulkan` (ADR-0039), `aratu-web`, those for the services of a
+  phone (ADR-0069) and `aratu-media` (ADR-0134). `aratu-fonts` expects it on the function that maps
+  a file (ADR-0059). Any other crate needs an ADR.
 - **`undocumented_unsafe_blocks` and `unsafe_op_in_unsafe_fn`** are denied: each block has its
   `// SAFETY:` (`comments.md`).
 - **`unreachable_pub`**: what another crate cannot reach is not `pub`.

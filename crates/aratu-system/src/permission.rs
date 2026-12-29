@@ -4,13 +4,15 @@ use std::cell::Cell;
 use std::thread::LocalKey;
 
 use aratu_ui::{
-    AppState, Headless, ReplySender, Signal, app_state, effect, reply, signal, unowned,
+    AppState, Headless, ReplySender, Signal, app_state, ask_outside, effect, fact_of_now, signal,
+    unowned,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{platform, test_phone};
 
 /// Whether the user lets the app use a service.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Permission {
     /// The system asks the user on the next request.
     #[default]
@@ -56,10 +58,10 @@ impl ServicePermission {
         if let Some(signal) = self.signal.get() {
             return signal;
         }
-        if Headless::is_running() {
+        if Headless::is_asked() {
             return test_phone::permission_of(self);
         }
-        let current = unowned(|| signal(Permission::Undecided));
+        let current = unowned(|| signal(ask(self.read)));
         self.signal.set(Some(current));
         follow_settings(current, self.read);
         current
@@ -71,11 +73,18 @@ impl ServicePermission {
     }
 }
 
+fn ask(read: fn() -> Permission) -> Permission {
+    fact_of_now("permission", read)
+}
+
 fn follow_settings(current: Signal<Permission>, read: fn() -> Permission) {
+    let mut was_away = false;
     unowned(|| {
         effect(move || {
-            if app_state() == AppState::Active {
-                current.set(read());
+            if app_state() != AppState::Active {
+                was_away = true;
+            } else if std::mem::take(&mut was_away) {
+                current.set(ask(read));
             }
         });
     });
@@ -86,13 +95,11 @@ fn follow_settings(current: Signal<Permission>, read: fn() -> Permission) {
 pub async fn request_permission(service: &'static LocalKey<ServicePermission>) -> Permission {
     let (signal, read, request) =
         service.with(|service| (service.signal(), service.read, service.request));
-    let answer = if Headless::is_running() {
+    let answer = if Headless::is_asked() {
         test_phone::ask(signal.get_untracked())
     } else {
-        let (sender, answered) = reply();
-        request(sender);
-        answered.await;
-        read()
+        ask_outside("permission", request).await;
+        ask(read)
     };
     signal.set(answer);
     answer

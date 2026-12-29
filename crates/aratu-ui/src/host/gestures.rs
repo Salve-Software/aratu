@@ -6,6 +6,8 @@ pub(crate) mod inner_drags;
 mod lead;
 pub(crate) mod listeners;
 pub(crate) mod pans;
+#[cfg(feature = "hosted")]
+mod taken;
 pub(crate) mod targets;
 pub(crate) mod touched;
 pub(crate) mod touches;
@@ -42,6 +44,7 @@ pub(crate) struct Finger {
     pub(super) at: [f32; 2],
     pub(super) hit: Option<usize>,
     down_at: f64,
+    taps: u32,
     selects: bool,
     holder: Option<Holder>,
     listeners: Vec<NodeRef>,
@@ -57,6 +60,7 @@ impl Finger {
             at,
             hit: None,
             down_at: now,
+            taps: 1,
             selects: false,
             holder: None,
             listeners: Vec::new(),
@@ -211,6 +215,11 @@ pub(crate) fn is_taken(pointer: Pointer) -> bool {
     })
 }
 
+#[cfg(feature = "hosted")]
+pub(crate) fn takes_drag(scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+    read(|host| host.takes_drag(scene, at, travel))
+}
+
 pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> LiftOutcome {
     if place_heard(pointer, at) {
         tell_listeners(pointer, TouchPhase::Ended, now);
@@ -338,6 +347,7 @@ impl Host {
     fn add_finger(&mut self, scene: &Scene, mut finger: Finger) -> bool {
         let is_another = |other: &Finger| other.pointer != finger.pointer;
         self.pointers.fingers.retain(is_another);
+        finger.taps = self.count_of_press(finger.at, finger.down_at);
         finger.selects = finger.pointer != Pointer::Mouse && self.grab_handle(finger.at);
         if !finger.selects {
             finger.hit = self.node_at(scene, finger.at[0], finger.at[1]);
@@ -456,7 +466,7 @@ impl Host {
         };
         let twice = aim
             .double_tap
-            .filter(|target| count == 2 && self.is_there(*target));
+            .filter(|target| count.is_multiple_of(2) && self.is_there(*target));
         TapOutcome {
             lifted: LiftOutcome {
                 is_scrolling: ended.is_scrolling,

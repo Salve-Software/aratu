@@ -67,6 +67,14 @@ binary of ARM64 machine code.
 
 ---
 
+## Prior Art
+
+- [Leveraging Rust and the GPU to render user interfaces at 120
+  FPS](https://zed.dev/blog/videogame), by Zed: an editor, and the framework of its interface, both
+  in Rust. It is the same choice, for the desktop.
+
+---
+
 ## References
 
 - `docs/ROADMAP.md`

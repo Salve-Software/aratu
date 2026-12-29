@@ -12,11 +12,15 @@ use cargo_metadata::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::Platform;
 use crate::command::run;
 use crate::languages::{Languages, Said};
+use crate::launch::{self, Launch};
+use crate::output::warn;
+use crate::web_links::{self, WebLink};
+use crate::{Platform, background_audio, rough_location};
 
 const FRAMEWORK: &str = "aratu";
+const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const NAME: &str = "name";
 
 #[derive(Default, Deserialize)]
@@ -27,8 +31,11 @@ struct Settings {
     identifier: Option<String>,
     icon: Option<PathBuf>,
     orientation: Orientation,
+    launch: launch::Settings,
     links: BTreeSet<String>,
     opens: BTreeSet<String>,
+    background_audio: bool,
+    location: LocationAccuracy,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -47,8 +54,14 @@ struct AndroidSettings {
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct IosSettings {
     identifier: Option<String>,
+    framework: Option<String>,
     info: Map<String, Value>,
+    objc: Option<PathBuf>,
     privacy: Option<PathBuf>,
+    frameworks: Vec<PathBuf>,
+    extensions: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+    entitlements: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -58,6 +71,14 @@ pub(crate) enum Orientation {
     Any,
     Portrait,
     Landscape,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum LocationAccuracy {
+    #[default]
+    Exact,
+    Rough,
 }
 
 // Each store takes some that the other refuses.
@@ -88,6 +109,41 @@ impl Identifiers {
     }
 }
 
+// What an app for iPhones has in it that others made, or that is not in Rust.
+#[derive(Default)]
+pub(crate) struct Embedded {
+    pub(crate) frameworks: Vec<PathBuf>,
+    pub(crate) extensions: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) entitlements: Vec<PathBuf>,
+}
+
+impl Embedded {
+    pub(crate) fn is_empty(&self) -> bool {
+        let all = [
+            &self.frameworks,
+            &self.extensions,
+            &self.files,
+            &self.entitlements,
+        ];
+        all.iter().all(|paths| paths.is_empty())
+    }
+
+    fn add(&mut self, package: &Path, settings: &IosSettings) {
+        let lists = [
+            (&mut self.frameworks, &settings.frameworks),
+            (&mut self.extensions, &settings.extensions),
+            (&mut self.files, &settings.files),
+        ];
+        for (all, of_package) in lists {
+            all.extend(of_package.iter().map(|path| package.join(path)));
+        }
+        let entitlements = settings.entitlements.iter();
+        self.entitlements
+            .extend(entitlements.map(|file| package.join(file)));
+    }
+}
+
 pub(crate) struct Project {
     pub(crate) id: PackageId,
     pub(crate) package: String,
@@ -97,7 +153,9 @@ pub(crate) struct Project {
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) orientation: Orientation,
+    pub(crate) launch: Launch,
     pub(crate) links: BTreeSet<String>,
+    pub(crate) web_links: BTreeSet<WebLink>,
     pub(crate) opens: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
@@ -107,18 +165,25 @@ pub(crate) struct Project {
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
+    pub(crate) framework: String,
+    pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
     pub(crate) privacy: Vec<PathBuf>,
+    pub(crate) embedded: Embedded,
 }
 
 impl Project {
     pub(crate) fn load(package: Option<&str>) -> Result<Self> {
         let metadata = MetadataCommand::new().exec()?;
+        if let Some(advice) = version_in(&metadata).and_then(|of_app| fit(&of_app, OF_TOOL)) {
+            warn("Versions", advice);
+        }
         let app = match package {
             Some(name) => find_member(&metadata, name)?,
             None => current_app(&metadata)?,
         };
         let settings = settings_of(app)?;
+        let (links, web_links) = web_links::split(settings.links.clone())?;
         let mut languages = Languages::new(settings.languages.clone())?;
         let name = (settings.name.clone()).unwrap_or_else(|| title_of(&app.name).into());
         let mut project = Self {
@@ -130,7 +195,9 @@ impl Project {
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             orientation: settings.orientation,
-            links: settings.links,
+            launch: Launch::default(),
+            links,
+            web_links,
             opens: BTreeSet::new(),
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
@@ -140,8 +207,11 @@ impl Project {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
+            objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
+            embedded: Embedded::default(),
         };
         let used = used_by(&app.name)?;
         for package in with_dependencies(&metadata, app).into_iter().rev() {
@@ -149,13 +219,21 @@ impl Project {
                 project.add(package)?;
             }
         }
+        if settings.background_audio {
+            background_audio::allow(&mut project)?;
+        }
+        if settings.location == LocationAccuracy::Rough {
+            rough_location::ask_for_no_more(&mut project)?;
+        }
         project.languages.add_all(&mut project.ios_info)?;
+        project.launch = Launch::new(settings.launch, directory_of(app), &project.dependencies);
         Ok(project)
     }
 
     fn add(&mut self, package: &Package) -> Result<()> {
         let directory = directory_of(package);
         let settings = settings_of(package)?;
+        self.embedded.add(directory, &settings.ios);
         self.dependencies.insert(package.name.to_string());
         self.folders_of_packages
             .extend(directory.parent().map(Into::into));
@@ -164,6 +242,8 @@ impl Project {
         self.ios_info.extend(settings.ios.info);
         let privacy = settings.ios.privacy.map(|file| directory.join(file));
         self.privacy.extend(privacy);
+        let objc = settings.ios.objc.map(|objc| directory.join(objc));
+        self.objc.extend(objc);
         let java = settings.android.java.map(|java| directory.join(java));
         self.java.extend(java);
         let resources = settings.android.resources;
@@ -185,15 +265,40 @@ impl Project {
         self.package.replace('-', "_")
     }
 
+    pub(crate) fn library_directory(&self) -> PathBuf {
+        self.target_directory.join("library")
+    }
+
     pub(crate) fn build_number(&self) -> u64 {
         let version = &self.version;
         version.major * 1_000_000 + version.minor * 1_000 + version.patch
+    }
+
+    // What the files of a bundle say of the app.
+    pub(crate) fn stamp(&self) -> String {
+        format!("{} {}", self.identifiers.apple, self.version)
     }
 
     // Not the usual directory, so that these builds do not wait for those of an editor.
     pub(crate) fn development_directory(&self) -> PathBuf {
         self.target_directory.join("aratu")
     }
+}
+
+fn version_in(metadata: &Metadata) -> Option<String> {
+    let mut packages = metadata.packages.iter();
+    let framework = packages.find(|package| package.name == FRAMEWORK)?;
+    Some(framework.version.to_string())
+}
+
+// The tool and the framework speak to each other, and are only tried in the same version.
+fn fit(of_app: &str, of_tool: &str) -> Option<String> {
+    (of_app != of_tool).then(|| {
+        format!(
+            "the app has Aratu {of_app}, and this tool is {of_tool}: name the tag `v{of_tool}` in \
+             `Cargo.toml`, or install the tool of {of_app}"
+        )
+    })
 }
 
 fn directory_of(package: &Package) -> &Path {
@@ -286,6 +391,7 @@ fn used_by(package: &str) -> Result<HashSet<(String, String)>> {
     let mut tree = Command::new("cargo");
     tree.args(["tree", "--package", package, "--edges", "normal"]);
     tree.args(["--target", "all", "--prefix", "none", "--format", "{p}"]);
+    tree.args(["--color", "never"]);
     Ok(packages_in(&run(&mut tree)?))
 }
 
@@ -325,6 +431,10 @@ pub(crate) fn title_of(package: &str) -> String {
         first.chain(letters).collect::<String>()
     });
     capitalized.collect::<Vec<_>>().join(" ")
+}
+
+fn module_of(package: &str) -> String {
+    title_of(package).replace(' ', "")
 }
 
 pub(crate) fn default_identifier(package: &str) -> String {
@@ -403,7 +513,9 @@ pub(crate) mod tests {
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,
             orientation: Orientation::Any,
+            launch: Launch::default(),
             links: BTreeSet::new(),
+            web_links: BTreeSet::new(),
             opens: BTreeSet::new(),
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
@@ -413,14 +525,18 @@ pub(crate) mod tests {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            framework: module_of(package),
+            objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
+            embedded: Embedded::default(),
         }
     }
 
     #[test]
     fn a_package_has_a_title_and_an_identifier() {
         assert_eq!(title_of("shopping-list"), "Shopping List");
+        assert_eq!(module_of("shopping-list"), "ShoppingList");
         assert_eq!(title_of("água_viva"), "Água Viva");
         assert_eq!(
             default_identifier("shopping-list"),
@@ -484,6 +600,14 @@ pub(crate) mod tests {
         let used = packages_in(tree);
         assert_eq!(used.len(), 3);
         assert!(used.contains(&("serde".into(), "v1.0.230".into())));
+    }
+
+    #[test]
+    fn a_tool_of_another_version_is_told() {
+        assert_eq!(fit("0.1.0", "0.1.0"), None);
+        let advice = fit("0.1.0", "0.2.0-beta.1").expect("they are not the same");
+        assert!(advice.contains("the tag `v0.2.0-beta.1`"), "{advice}");
+        assert!(advice.contains("the tool of 0.1.0"), "{advice}");
     }
 
     #[test]

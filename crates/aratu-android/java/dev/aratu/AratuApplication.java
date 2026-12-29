@@ -23,6 +23,11 @@ public final class AratuApplication extends Application {
         new Thread(() -> loadUnlessInBackground(context), "aratu-prewarm").start();
     }
 
+    /** Loads the native library for work without an activity, as that of a job. */
+    public static void load(Context context) {
+        AppManifest.loadLibrary(context);
+    }
+
     private static void loadUnlessInBackground(Context context) {
         RunningAppProcessInfo process = new RunningAppProcessInfo();
         ActivityManager.getMyMemoryState(process);

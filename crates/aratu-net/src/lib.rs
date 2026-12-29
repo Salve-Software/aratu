@@ -16,10 +16,11 @@ pub use form::{Pair, encoded};
 pub use receive::{Callback, Receive, collect, save};
 pub use request::{Method, Request};
 pub use response::{Headers, Response};
+use serde::{Deserialize, Serialize};
 
 /// Why no response arrived. An HTTP error status is a response, and an error where `Response::ok` is
 /// asked for.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Error {
     #[error("invalid URL: {0:?}")]
     InvalidUrl(String),

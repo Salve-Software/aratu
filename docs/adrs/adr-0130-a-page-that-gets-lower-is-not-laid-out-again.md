@@ -77,6 +77,12 @@ a page in a `scroll`:
 - What an app does for each height, as a page that pads its own content by the keyboard, is laid out
   as before.
 
+## Prior Art
+
+- [Inside Flutter](https://docs.flutter.dev/resources/inside-flutter): a layout that stops at a
+  child that gets the constraints it had. Here it also stops where only the height is another one,
+  and nothing in the box goes by it.
+
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),

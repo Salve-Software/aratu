@@ -108,6 +108,22 @@ follows the branch of the `if` that actually ran.
 
 ---
 
+## Prior Art
+
+- [Super Charging Fine-Grained Reactive
+  Performance](https://dev.to/modderme123/super-charging-fine-grained-reactive-performance-47ph), by
+  Milo: the algorithm of Reactively, which marks what is dirty and what is to be checked on the way
+  down, and updates on the way up. It is the one used here.
+- [Solid](https://github.com/solidjs/solid): a component whose function runs once, and properties
+  that follow the signals they read.
+- [The life cycle of a signal](https://book.leptos.dev/appendix_life_cycle.html), in the book of
+  Leptos: signals that are `Copy`, as handles into an arena, and owners that dispose of what was
+  made under them.
+- [Signal Boosting](https://preactjs.com/blog/signal-boosting/), by Joachim Viide: each dependency
+  as a node of two linked lists, which the next run takes again if it reads the same.
+
+---
+
 ## References
 
 - `crates/aratu-reactive/`, `crates/aratu-ui/src/host.rs`

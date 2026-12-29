@@ -392,7 +392,12 @@ mod tests {
         fs::write(app.join(".cargo/config.toml"), settings).expect("the settings of cargo");
         let target = Workspace::at(&app).expect("an app").target;
         let of_the_tests = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
-        assert_eq!(target, of_the_tests.unwrap_or(folder.0.join("shared")));
+        let shared = folder.0.join("shared");
+        fs::create_dir_all(&shared).expect("a folder");
+        let expected = of_the_tests.unwrap_or(shared);
+        let [target, expected] =
+            [target, expected].map(|path| path.canonicalize().expect("a folder"));
+        assert_eq!(target, expected);
     }
 
     #[test]

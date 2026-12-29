@@ -79,6 +79,36 @@ pub fn a_picture_shows_only_its_source<S: TestBackend>() {
     }
 }
 
+pub fn pictures_side_by_side_leave_nothing_between_them<S: TestBackend>() {
+    let Some(mut stage) = S::open(96, 96, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let red = [255, 0, 0, 255].repeat(64);
+    let image = Image::new(8, 8, red).expect("8 x 8 texels");
+    let image = scene.images.insert(S::place(image));
+    let layer = scene.push_layer();
+    for (across, down) in (-4..8).flat_map(|down| (-4..8).map(move |across| (across, down))) {
+        let [x, y] = [across, down].map(|tiles| tiles as f32 * 24.0);
+        let tile = Rect::new(x, y, 24.0, 24.0);
+        scene[layer].pictures.insert(tile, whole(image));
+    }
+    for (by, turn) in [
+        (1.3, 0.0),
+        (0.77, 0.0),
+        (1.19, 0.31),
+        (0.83, 1.1),
+        (2.6, 0.02),
+    ] {
+        scene[layer].set_transform(Transform::around([48.3, 47.1], by, turn));
+        stage.sync(&mut scene);
+        let shot = stage.screenshot(Rgba::BLACK);
+        for (x, y) in (0..96).flat_map(|y| (0..96).map(move |x| (x, y))) {
+            assert_eq!(shot.at(x, y), RED, "({x}, {y}), {by} times, by {turn}");
+        }
+    }
+}
+
 pub fn a_rounded_picture_leaves_its_corners_clear<S: TestBackend>() {
     let Some(mut stage) = S::open(48, 48, 1.0) else {
         return;

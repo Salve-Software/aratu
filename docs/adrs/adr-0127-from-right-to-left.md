@@ -76,8 +76,9 @@ not. The spinner turns clockwise in each language, and hours are at the left of 
 ### Positive
 
 - An app is right in Arabic without a line written for it. The shopping example has one test for it.
-- The random trees of the tests are mirrored in one of three, turn around in the middle, and have
-  elements that run their own way. Another test lays 60 random screens over their own mirror image.
+- The random screens and walks of the tests are mirrored in one of three, half of the random trees
+  have elements that run their own way, and all of them turn around in the middle. Another test lays
+  60 random screens over their own mirror image.
 - An app from left to right pays nothing: a frame that scrolls takes as many instructions as before,
   give or take 0.2%, and mounting an element 0.2% fewer. The first version took 1.5% more for that
   frame, and 3% for one with a new row. Since then `Host::place` is compiled twice, once without the
@@ -94,18 +95,23 @@ not. The spinner turns clockwise in each language, and hours are at the left of 
 - A native view gets its direction from the system, which is that of the app but where the app has none
   of the languages of its user.
 
+## Prior Art
+
+- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm.
+- [`I18nManager`](https://reactnative.dev/docs/i18nmanager) of React Native: `left` is `right` by
+  itself in the styles of a mirrored app, as here.
+- [`EdgeInsetsDirectional`](https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html)
+  of Flutter, with
+  [its stepper changed to it](https://flutter.googlesource.com/mirrors/flutter/+/ea8da05f25492ef49c1550b87b06a319bfe58f62%5E%21),
+  and
+  [`absoluteOffset`](https://developer.android.com/reference/kotlin/androidx/compose/foundation/layout/absoluteOffset.modifier)
+  of Compose, beside its `offset`: names for each way, which is the first of the alternatives above.
+- On SwiftUI: [the swipe back](https://developer.apple.com/forums/thread/704049) and
+  [the swiped row](https://developer.apple.com/forums/thread/845319).
+
 ## References
 
 - ADR-0059: one text engine over HarfRust
 - ADR-0098: lists from left to right
 - ADR-0126: the words of an app
-- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm
-- [`EdgeInsetsDirectional`](https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html), and
-  [the stepper of Flutter changed to it](https://flutter.googlesource.com/mirrors/flutter/+/ea8da05f25492ef49c1550b87b06a319bfe58f62%5E%21)
-- [`absoluteOffset`](https://developer.android.com/reference/kotlin/androidx/compose/foundation/layout/absoluteOffset.modifier)
-  of Compose, beside its `offset`
-- [`I18nManager`](https://reactnative.dev/docs/i18nmanager) of React Native, whose
-  `doLeftAndRightSwapInRTL` is true
-- On SwiftUI: [the swipe back](https://developer.apple.com/forums/thread/704049) and
-  [the swiped row](https://developer.apple.com/forums/thread/845319)
 - `crates/aratu-ui/src/host/mirror.rs`, `crates/aratu-ui/src/tests/mirrored.rs`

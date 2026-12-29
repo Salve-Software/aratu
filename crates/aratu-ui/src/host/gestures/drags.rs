@@ -14,12 +14,19 @@ use crate::host::gestures::handlers::GestureHandlers;
 use crate::host::less_motion::is_asked;
 use crate::host::nodes::NodeRef;
 use crate::host::way::BOTH_AXES;
+use crate::system::{System, system};
 
 pub(crate) const SLOP: f32 = 10.0;
 pub(crate) const VELOCITY_WINDOW: f64 = 0.1;
-// That of `ViewConfiguration` on Android, and the one measured in a `UIScrollView` of iOS 27.
-const MIN_FLING_SPEED: f32 = if cfg!(target_os = "ios") { 250.0 } else { 50.0 };
 const MIN_PAGE_FLING_SPEED: f32 = 300.0;
+
+// That of `ViewConfiguration` on Android, and the one measured in a `UIScrollView` of iOS 27.
+fn least_speed_of_a_fling() -> f32 {
+    match system() {
+        System::Iphone => 250.0,
+        System::Android | System::Desktop => 50.0,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DragTarget {
@@ -166,12 +173,12 @@ impl Host {
         (pane.is_some() || pans).then(|| Drag::new(hit, pane, at, now))
     }
 
-    fn can_follow(&self, pane: usize, axis: Axis, finger: f32) -> bool {
+    pub(super) fn can_follow(&self, pane: usize, axis: Axis, finger: f32) -> bool {
         let way = self.panes[pane].way_along(axis);
         way.is_some_and(|way| way.can_follow(finger))
     }
 
-    fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
+    pub(super) fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
         let (from, to) = (self.to_pane(pane, [0.0; 2]), self.to_pane(pane, travel));
         [to[0] - from[0], to[1] - from[1]]
     }
@@ -403,7 +410,7 @@ impl Host {
                 let left = way.travel.clamp(to) - way.scrolled;
                 way.momentum.toward(left as f32, speed)
             }
-            false => whole >= MIN_FLING_SPEED && way.momentum.start(speed, whole),
+            false => whole >= least_speed_of_a_fling() && way.momentum.start(speed, whole),
         };
         if goes_on {
             way.released_at = Some(now);

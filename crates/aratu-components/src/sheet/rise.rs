@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use aratu_ui::{
     InnerDrag, Pan, PanPhase, Signal, Spring, effect, hide_keyboard, signal, spring, spring_from,
-    stop_animation, system_bars, untrack, window_safe_area, window_size,
+    stop_animation, untrack, window_safe_area, window_size,
 };
 
+use super::keyboard_height;
 use super::look::SheetLook;
 use super::places::Places;
 use super::shape::Shape;
@@ -32,10 +33,6 @@ pub(super) struct Rise {
     opens_at_first: bool,
     aim: Cell<Option<usize>>,
     held: Cell<Option<f32>>,
-}
-
-fn keyboard_height() -> f32 {
-    (window_safe_area().bottom - system_bars().bottom).max(0.0)
 }
 
 impl Rise {

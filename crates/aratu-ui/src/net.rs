@@ -14,17 +14,22 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 pub use aratu_net::websocket::Message;
-use aratu_net::{Callback, Receive, RequestHandle, collect, save};
+#[doc(hidden)]
+pub use aratu_net::{Body, BodyPart, Receive, RequestHandle};
+use aratu_net::{Callback, collect, save};
 pub use aratu_net::{Content, Error, Method, Request, Response, Result, encoded};
 use aratu_reactive::Signal;
 #[doc(hidden)]
-pub use server::{ask_responder, has_responder, take_asked};
+pub use aratu_shell::http;
+#[doc(hidden)]
+pub use server::{ask_responder, has_responder, take_asked, take_asked_and_awaited};
 pub use server::{delay_answers, reach_servers, respond_after, respond_once, respond_with};
 pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};
 
-use crate::{WorkGuard, reply, work_guard};
+use crate::{WorkGuard, reply, tape, work_guard};
 use retry::{Retry, WaitForNetwork};
+use server::Pace;
 use upload::Upload;
 
 struct Awaited {
@@ -56,13 +61,28 @@ impl Receive for Awaited {
     }
 }
 
-// Only tests write what this asks first, so the linker leaves their server out of an app.
 pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    send_at(Pace::AtOnce, request, receiver)
+}
+
+/// Sends a request for a crate that shows how much of the answer is there, which the server of a test brings
+/// bit by bit.
+#[doc(hidden)]
+pub fn transfer(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    send_at(Pace::BitByBit, request, receiver)
+}
+
+fn send_at(pace: Pace, request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    let send = |request, receiver| send_to_server(request, receiver, pace);
+    tape::server::ask(request, receiver, send)
+}
+
+fn send_to_server(request: Request, receiver: Box<dyn Receive>, pace: Pace) -> RequestHandle {
     if !server::is_asked() {
         let guard = work_guard();
         return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));
     }
-    server::send(request, receiver)
+    server::send(request, receiver, pace)
 }
 
 struct Asked {

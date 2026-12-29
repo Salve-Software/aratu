@@ -8,12 +8,28 @@ use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, We
 
 use super::props::{IntoProp, IntoText, Prop, PropBox};
 use super::{Element, flex};
-use crate::rich::Span;
+use crate::rich::Parts;
 
 pub(crate) enum TextContent {
     Text(Prop<String>),
     Icon(Box<Prop<Icon>>),
-    Spans(Box<Prop<Vec<Span>>>),
+    Parts(Box<Parts>),
+}
+
+// In thousandths: a text that is described and one that is mounted have two bytes left for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MaxTextScale(u16);
+
+impl MaxTextScale {
+    const NONE: Self = Self(u16::MAX);
+
+    fn new(scale: f32) -> Self {
+        Self((scale * 1_000.0).round() as u16)
+    }
+
+    pub(crate) fn limit(self, scale: f32) -> f32 {
+        scale.min(f32::from(self.0) / 1_000.0)
+    }
 }
 
 pub(crate) struct TextSpec {
@@ -26,6 +42,7 @@ pub(crate) struct TextSpec {
     pub(crate) italic: bool,
     pub(crate) align: TextAlign,
     pub(crate) max_lines: Option<NonZeroU32>,
+    pub(crate) max_scale: MaxTextScale,
     pub(crate) typeface: Option<Box<TypefaceSpec>>,
 }
 
@@ -46,6 +63,10 @@ pub(crate) struct TypefaceSpec {
 }
 
 impl TextSpec {
+    pub(crate) fn has_parts(&self) -> bool {
+        matches!(self.content, TextContent::Parts(_))
+    }
+
     // With the sizes as written, before the scale that the user chose.
     pub(crate) fn style(&self) -> TextStyle {
         let face = self.typeface.as_deref();
@@ -101,6 +122,7 @@ pub(crate) fn text_element(content: TextContent, size: f32) -> Element {
         italic: false,
         align: TextAlign::Start,
         max_lines: None,
+        max_scale: MaxTextScale::NONE,
         typeface: None,
     });
     element
@@ -114,6 +136,20 @@ impl Element {
 
     pub fn font_size(self, pixels: f32) -> Self {
         self.with_text("font_size", |text| text.size = pixels)
+    }
+
+    /// Limits how much a text or an icon grows for a user who asks the system for large text, in a place
+    /// that does not grow with it: 1.3 is a third more at most, and 1 as it is written.
+    pub fn max_text_scale(self, scale: f32) -> Self {
+        debug_assert!(
+            scale >= 1.0,
+            "`max_text_scale({scale})` would have the element made at {} smaller than it is written, \
+             which is 1",
+            self.source
+        );
+        self.with_text("max_text_scale", |text| {
+            text.max_scale = MaxTextScale::new(scale);
+        })
     }
 
     pub fn color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {

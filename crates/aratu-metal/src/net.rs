@@ -1,5 +1,7 @@
 //! HTTP requests and WebSockets through `NSURLSession`.
 
+#[cfg(target_os = "ios")]
+pub mod background;
 mod body;
 pub mod monitor;
 mod redirect;
@@ -204,7 +206,8 @@ fn session() -> &'static NSURLSession {
     })
 }
 
-fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
+/// Returns a request of the system without its body, if it has a valid address.
+pub fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     let url = NSURL::URLWithString(&NSString::from_str(&request.url))?;
     url.host()?;
     let url_request = NSMutableURLRequest::requestWithURL(&url);
@@ -217,7 +220,8 @@ fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     Some(url_request)
 }
 
-fn head_of(response: &NSHTTPURLResponse) -> Response {
+/// Returns what the system knows of an answer, which is all but its body.
+pub fn head_of(response: &NSHTTPURLResponse) -> Response {
     let url = response.URL().and_then(|url| url.absoluteString());
     let (names, values) = response.allHeaderFields().to_vecs();
     let headers = names.iter().zip(&values).filter_map(|(name, value)| {
@@ -232,7 +236,8 @@ fn head_of(response: &NSHTTPURLResponse) -> Response {
     }
 }
 
-fn to_error(error: &NSError) -> Error {
+/// Returns why a request failed.
+pub fn to_error(error: &NSError) -> Error {
     match error.code() {
         -1_002 | -1_000 => Error::InvalidUrl(error.localizedDescription().to_string()),
         -1_001 => Error::TimedOut,

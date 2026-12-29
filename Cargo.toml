@@ -4,7 +4,7 @@ members = ["crates/*", "examples/*", "bench/rivals/*"]
 exclude = ["bench/build"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.0-dev"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -15,7 +15,9 @@ publish = false
 aratu = { path = "crates/aratu" }
 aratu-android = { path = "crates/aratu-android" }
 aratu-auth = { path = "crates/aratu-auth" }
+aratu-biometrics = { path = "crates/aratu-biometrics" }
 aratu-camera = { path = "crates/aratu-camera" }
+aratu-charts = { path = "crates/aratu-charts" }
 aratu-components = { path = "crates/aratu-components" }
 aratu-damage = { path = "crates/aratu-damage" }
 aratu-database = { path = "crates/aratu-database" }
@@ -24,9 +26,13 @@ aratu-dylib = { path = "crates/aratu-dylib" }
 aratu-explorer = { path = "crates/aratu-explorer" }
 aratu-fonts = { path = "crates/aratu-fonts" }
 aratu-scene = { path = "crates/aratu-scene" }
+aratu-geo = { path = "crates/aratu-geo" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
+aratu-location = { path = "crates/aratu-location" }
 aratu-macros = { path = "crates/aratu-macros" }
+aratu-maps = { path = "crates/aratu-maps" }
+aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-net = { path = "crates/aratu-net" }
 aratu-notifications = { path = "crates/aratu-notifications" }
@@ -38,11 +44,13 @@ aratu-surfaces = { path = "crates/aratu-surfaces" }
 aratu-svg = { path = "crates/aratu-svg" }
 aratu-system = { path = "crates/aratu-system" }
 aratu-text = { path = "crates/aratu-text" }
+aratu-transfers = { path = "crates/aratu-transfers" }
 aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-web = { path = "crates/aratu-web" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
+aratu-writing = { path = "crates/aratu-writing" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
 crc32fast = "1.5"
@@ -62,9 +70,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSArray", "NSAttributedString", "NSBundle", "NSCalendar", "NSData", "NSDate",
     "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage",
     "NSLocale", "NSNotification", "NSNumberFormatter", "NSObjCRuntime", "NSPathUtilities", "NSRange",
-    "NSRelativeDateTimeFormatter", "NSRunLoop",
-    "NSSet", "NSString", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession",
-    "NSValue", "block2", "objc2-core-foundation",
+    "NSOperation", "NSRelativeDateTimeFormatter", "NSRunLoop",
+    "NSSet", "NSString", "NSTimeZone", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse",
+    "NSURLSession", "NSValue", "block2", "objc2-core-foundation",
 ] }
 objc2-io-surface = { version = "0.3", default-features = false, features = [
     "std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation",
@@ -157,6 +165,12 @@ zerofrom-derive = { opt-level = 0 }
 [profile.release]
 lto = "thin"
 
+# For an app that is only to be packed, as in a check. It is neither small nor fast.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+lto = "off"
+
 [profile.ship]
 inherits = "release"
 lto = "fat"
@@ -167,10 +181,37 @@ strip = true
 [profile.ship.package.aratu-android]
 opt-level = "s"
 
+[profile.ship.package.aratu-auth]
+opt-level = "s"
+
+[profile.ship.package.aratu-biometrics]
+opt-level = "s"
+
+[profile.ship.package.aratu-camera]
+opt-level = "s"
+
+[profile.ship.package.aratu-location]
+opt-level = "s"
+
+[profile.ship.package.aratu-media]
+opt-level = "s"
+
+[profile.ship.package.aratu-notifications]
+opt-level = "s"
+
 [profile.ship.package.aratu-shell]
 opt-level = "s"
 
 [profile.ship.package.aratu-svg]
+opt-level = "s"
+
+[profile.ship.package.aratu-system]
+opt-level = "s"
+
+[profile.ship.package.aratu-transfers]
+opt-level = "s"
+
+[profile.ship.package.aratu-web]
 opt-level = "s"
 
 [profile.ship.package.jni]

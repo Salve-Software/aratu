@@ -88,6 +88,12 @@ out from the touches, as it does the progress.
 - Elements that two screens share do not fly along a look. An app that wants that gives `None`
   there.
 
+## Prior Art
+
+- [`BackEvent`](https://developer.android.com/reference/android/window/BackEvent) and
+  [Predictive back](https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back):
+  what Android tells of the gesture, and the looks that its own screens have.
+
 ## References
 
 - [ADR-0032](adr-0032-screens-stacked-by-one-position.md),
@@ -96,4 +102,3 @@ out from the touches, as it does the progress.
   [ADR-0105](adr-0105-screens-that-change-in-other-ways.md)
 - `crates/aratu-ui/src/stack/back_look.rs`, `crates/aratu-ui/src/stack/back_gesture.rs`,
   `crates/aratu-surfaces/tests/surfaces/shrinking.rs`
-- [`BackEvent`](https://developer.android.com/reference/android/window/BackEvent)

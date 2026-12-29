@@ -8,6 +8,8 @@ use aratu_shell::BackPreview;
 
 use crate::IntoProp;
 use crate::host::rest;
+#[cfg(feature = "hosted")]
+use crate::{apps::Kept, around};
 
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
 
@@ -79,6 +81,11 @@ fn take_handler(id: u64) -> Option<Rc<BackHandler>> {
     })
 }
 
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&HANDLERS, (0, Vec::new()));
+}
+
 pub(crate) fn reset() {
     let gone = HANDLERS.with_borrow_mut(|(_, ways)| std::mem::take(ways));
     drop(gone);
@@ -120,9 +127,14 @@ pub(crate) fn preview(step: BackPreview) {
 /// Goes back as the gesture and the button of the system do: by the last `on_back` that is open, or
 /// to the screen below in a `stack`. Returns `false` if there is nowhere to go.
 pub fn go_back() -> bool {
-    let way = active_handler();
-    if let Some(way) = &way {
+    if let Some(way) = active_handler() {
         (way.on_back)();
+        return true;
     }
-    way.is_some()
+    #[cfg(feature = "hosted")]
+    if around::can_leave() {
+        around::leave();
+        return true;
+    }
+    false
 }

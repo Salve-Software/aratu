@@ -1,7 +1,7 @@
 //! Runs an app on this computer.
 
 use std::env;
-use std::net::SocketAddr;
+use std::ffi::OsString;
 use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result};
@@ -16,7 +16,11 @@ const LIBRARY_PATH: &str = if cfg!(target_os = "macos") {
     "LD_LIBRARY_PATH"
 };
 
-pub(crate) fn launch(toolchain: &Toolchain, built: &Built, tool: SocketAddr) -> Result<Child> {
+pub(crate) fn launch(
+    toolchain: &Toolchain,
+    built: &Built,
+    environment: &[(&str, OsString)],
+) -> Result<Child> {
     let mut directories = vec![toolchain.standard_library_directory()?];
     let framework = built
         .framework
@@ -27,7 +31,7 @@ pub(crate) fn launch(toolchain: &Toolchain, built: &Built, tool: SocketAddr) -> 
     directories.extend(env::split_paths(&before));
     Command::new(&built.file)
         .env(LIBRARY_PATH, env::join_paths(directories)?)
-        .env(aratu_dev::ADDRESS_VARIABLE, tool.to_string())
+        .envs(environment.iter().cloned())
         .stdin(Stdio::null())
         .spawn()
         .context("cannot open the app")

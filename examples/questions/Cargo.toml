@@ -13,6 +13,14 @@ name = "Aratu Questions"
 identifier = "dev.aratu.questions"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#f1f5f9"
+dark-background = "#0f172a"
+
+[[bin]]
+name = "questions"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

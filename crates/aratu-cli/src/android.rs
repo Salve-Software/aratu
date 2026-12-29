@@ -1,9 +1,11 @@
-//! Android: the toolchain of cargo, the APK and the bundle.
+//! Android: the toolchain of cargo, the APK, the bundle, and the library for another app.
 
+mod aar;
 mod apk;
 mod bundle;
 pub(crate) mod device;
 mod languages;
+mod launch;
 mod manifest;
 mod package;
 mod resources;
@@ -23,7 +25,9 @@ use crate::{Destination, order, sqlite, symbols};
 
 use package::Contents;
 use sdk::{Sdk, tool};
+use signing::Key;
 
+const FEATURE_OF_A_LIBRARY: &str = "aratu/hosted";
 const MIN_SDK: u32 = 30;
 const TARGET_SDK: u32 = 36;
 // It is ten times as large as the code, and all of it would be installed.
@@ -46,7 +50,7 @@ fn linker(sdk: &Sdk, target: &str) -> Result<PathBuf> {
     Ok(tool(&sdk.compilers()?, &format!("{target}{MIN_SDK}-clang")))
 }
 
-pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
+fn toolchain(target: &'static str) -> Result<Toolchain> {
     let sdk = Sdk::find()?;
     let (compilers, clang) = (sdk.compilers()?, linker(&sdk, target)?);
     let variable = target.replace('-', "_");
@@ -67,13 +71,25 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
             "-Wl,--icf=all".into(),
             "-Wl,--build-id=sha1".into(),
         ],
+        ..Toolchain::default()
     })
+}
+
+pub(crate) fn development_toolchain(target: &'static str, project: &Project) -> Result<Toolchain> {
+    let mut toolchain = toolchain(target)?;
+    if project.dependencies.contains(sqlite::PACKAGE) {
+        sqlite::show_to_the_app(&mut toolchain, target, linker(&Sdk::find()?, target)?)?;
+    }
+    Ok(toolchain)
 }
 
 pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
     let sdk = Sdk::find()?;
     let mut toolchain = toolchain(ARM)?;
     order::link_in_order(&mut toolchain, ARM, linker(&sdk, ARM)?)?;
+    if to == Destination::AnotherApp {
+        toolchain.features.push(FEATURE_OF_A_LIBRARY);
+    }
     let library = toolchain.build_for_release(project, Output::Library, profile)?;
     package::check_entry(&library)?;
     let directory = library.parent().unwrap_or(Path::new("."));
@@ -86,6 +102,14 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
     match to {
         Destination::Devices => apk::pack(project, &sdk, &contents, directory),
         Destination::Store => bundle::pack(project, &sdk, &contents, &[names], directory),
+        Destination::AnotherApp => aar::pack(project, &sdk, &contents, directory),
+    }
+}
+
+pub(crate) fn fingerprint() -> Result<(String, bool)> {
+    match Key::upload()? {
+        Some(key) => Ok((key.fingerprint()?, true)),
+        None => Ok((Key::debug()?.fingerprint()?, false)),
     }
 }
 

@@ -9,8 +9,8 @@
         android:label="Aratu in another activity"
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="false">
-        <meta-data android:name="dev.aratu.library" android:value="hosted" />
-        <meta-data android:name="dev.aratu.main_thread" android:value="true" />
+        <meta-data android:name="dev.aratu.library" android:value="{library}" />
+        <meta-data android:name="dev.aratu.main_thread" android:value="{on_main_thread}" />
         <activity
             android:name=".HostActivity"
             android:exported="true"
@@ -22,5 +22,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="dev.aratu.AratuActivity"
+            android:exported="false"
+            android:hardwareAccelerated="false"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|density|colorMode|uiMode|fontScale|fontWeightAdjustment" />
     </application>
 </manifest>

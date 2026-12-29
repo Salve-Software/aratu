@@ -37,12 +37,14 @@ import java.util.function.Consumer;
  */
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
-    private static final long STACK_BYTES = 2 << 20;
+    private static final int LIGHT_ICONS = 1;
+    private static final int DARK_ICONS = 2;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
 
     private final Activity activity;
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests;
+    private final Around around = new Around();
     private boolean runsOnMainThread;
     private Consumer<Boolean> onAppearanceChanged = isDark -> {};
     private Native app;
@@ -56,6 +58,9 @@ public final class AratuDelegate {
     private AccessView accessView;
     private Loupe loupe;
     private BackGesture backGesture;
+    private boolean isDark;
+    private int topIcons;
+    private int bottomIcons;
 
     public AratuDelegate(Activity activity) {
         this.activity = activity;
@@ -88,6 +93,19 @@ public final class AratuDelegate {
     }
 
     /**
+     * Gives the app a value, which it reads with {@code given}: a String, a Number, a Boolean, or a
+     * List or a Map of these. Before {@link #onCreate} it has it as it opens, and it follows a new one.
+     */
+    public void setValue(Object value) {
+        around.give(value);
+    }
+
+    /** Hears on the main thread what the app tells with {@code answer}, of the same types. */
+    public void setOnAnswer(Consumer<Object> onAnswer) {
+        around.setOnAnswer(onAnswer);
+    }
+
+    /**
      * Returns what an activity answers {@code getSystemService} with, from the answer of its
      * {@code super}. Menus of native views then open over the window, and are not cut by the view.
      */
@@ -108,6 +126,9 @@ public final class AratuDelegate {
         synchronized (DELEGATES) {
             DELEGATES.put(activity, this);
         }
+        if (state != null) {
+            requests.restore(state);
+        }
         setDevelopmentEnvironment(activity.getIntent());
         AppManifest.loadLibrary(activity);
         runsOnMainThread |= AppManifest.asksForMainThread(activity);
@@ -121,7 +142,7 @@ public final class AratuDelegate {
         preferences = new UserPreferences(activity, asyncHandler, this::reportConfiguration);
         reportConfiguration();
         if (!runsOnMainThread) {
-            new Thread(null, this::runWithLooper, "aratu-app", STACK_BYTES).start();
+            AppThread.run(app);
         }
         takeWindow();
         addViews();
@@ -144,11 +165,6 @@ public final class AratuDelegate {
         preferences.close();
     }
 
-    private void runWithLooper() {
-        Looper.prepare();
-        app.run();
-    }
-
     void restartReplacedApp() {
         if (app.wasReplaced()) {
             editor.stop();
@@ -161,8 +177,12 @@ public final class AratuDelegate {
         }
     }
 
-    void appEnded() {
+    void close() {
         activity.runOnUiThread(activity::finish);
+    }
+
+    boolean isOverAnother() {
+        return !activity.isTaskRoot();
     }
 
     private void addViews() {
@@ -252,6 +272,19 @@ public final class AratuDelegate {
         requests.startForResult(intent, onResult);
     }
 
+    /**
+     * Starts an activity whose result is not lost if the system ends the process meanwhile. The next
+     * process gives it to a new object of the class, with the argument.
+     */
+    public void startForResult(Intent intent, Consumer<Intent> onResult,
+            Class<? extends LateResult> late, String argument) {
+        requests.startForResult(intent, onResult, late, argument);
+    }
+
+    void saveRequests(Bundle state) {
+        requests.save(state);
+    }
+
     /** Asks for the permissions that are missing, and tells whether all of them are given. */
     public void requestPermissions(String[] names, Consumer<Boolean> onAnswer) {
         requests.requestPermissions(names, onAnswer);
@@ -273,9 +306,11 @@ public final class AratuDelegate {
     }
 
     void startEditing(String text, int anchor, int cursor, int inputType, int action,
-            boolean editable) {
-        activity.runOnUiThread(
-                () -> editor.start(text, anchor, cursor, inputType, action, editable));
+            boolean editable, boolean hasStyles) {
+        activity.runOnUiThread(() -> {
+            editor.setHasStyles(hasStyles);
+            editor.start(text, anchor, cursor, inputType, action, editable);
+        });
     }
 
     void stopEditing() {
@@ -322,6 +357,19 @@ public final class AratuDelegate {
         activity.runOnUiThread(() -> accessView.update(data, texts, isNewScreen));
     }
 
+    String givenValue() {
+        return around.given();
+    }
+
+    void followValue(Consumer<Object> onGiven) {
+        around.follow(onGiven);
+    }
+
+    boolean answer(String json) {
+        Consumer<Object> onAnswer = around.onAnswer();
+        return onAnswer != null && asyncHandler.post(() -> onAnswer.accept(Around.read(json)));
+    }
+
     void performHaptic(int constant) {
         activity.runOnUiThread(
                 () -> activity.getWindow().getDecorView().performHapticFeedback(constant));
@@ -330,6 +378,10 @@ public final class AratuDelegate {
     void announce(String text) {
         activity.runOnUiThread(
                 () -> activity.getWindow().getDecorView().announceForAccessibility(text));
+    }
+
+    boolean isExploredByTouch() {
+        return accessView.isExploredByTouch();
     }
 
     void setBarsHidden(boolean areHidden) {
@@ -360,17 +412,42 @@ public final class AratuDelegate {
     }
 
     // A web view reads whether the theme is dark when it gets the configuration.
-    void setAppearance(boolean isDark, boolean hasDarkBarIcons) {
+    void setAppearance(boolean isDark) {
         asyncHandler.post(() -> {
             onAppearanceChanged.accept(isDark);
             nativeViews.dispatchConfiguration();
-            WindowInsetsController bars = activity.getWindow().getInsetsController();
-            int darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (bars != null) {
-                bars.setSystemBarsAppearance(hasDarkBarIcons ? darkIcons : 0, darkIcons);
-            }
+            this.isDark = isDark;
+            updateBarIcons();
         });
+    }
+
+    void setBarIcons(int top, int bottom) {
+        activity.runOnUiThread(() -> {
+            topIcons = top;
+            bottomIcons = bottom;
+            updateBarIcons();
+        });
+    }
+
+    private void updateBarIcons() {
+        WindowInsetsController bars = activity.getWindow().getInsetsController();
+        if (bars != null) {
+            int status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int buttons = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance((areDark(topIcons) ? status : 0)
+                    | (areDark(bottomIcons) ? buttons : 0), status | buttons);
+        }
+    }
+
+    private boolean areDark(int icons) {
+        switch (icons) {
+            case LIGHT_ICONS:
+                return false;
+            case DARK_ICONS:
+                return true;
+            default:
+                return !isDark;
+        }
     }
 
     void setCanGoBack(boolean canGoBack) {

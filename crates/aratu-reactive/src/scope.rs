@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::effect::Effect;
 use crate::runtime;
 use crate::runtime::nodes::{Kind, NodeId};
+use crate::signal::Signal;
 
 /// Owns everything created inside it; disposing it disposes signals, memos and effects.
 #[derive(Clone, Copy)]
@@ -29,6 +30,12 @@ impl Scope {
 
     pub fn dispose(self) {
         runtime::dispose(self.id);
+    }
+
+    /// Whether the signal was made in the scope, or in one inside of it.
+    #[doc(hidden)]
+    pub fn holds<T: 'static>(self, signal: Signal<T>) -> bool {
+        runtime::is_inside(NodeId::from_bits(signal.id()), self.id)
     }
 
     /// Disposes the scope without a call of `on_cleanup`, as nothing is called when a process ends.

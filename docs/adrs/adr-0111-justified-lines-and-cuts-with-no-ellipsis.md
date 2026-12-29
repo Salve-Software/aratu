@@ -68,6 +68,11 @@ against 4,701.
 The random texts that check that every caret is found again, with words of three scripts and both
 directions, now justify half of them.
 
+## Prior Art
+
+- [`text-align: justify`](https://drafts.csswg.org/css-text-3/#valdef-text-align-justify) in CSS:
+  lines that fill the box, but for the last one.
+
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md),

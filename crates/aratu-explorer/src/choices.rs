@@ -133,7 +133,7 @@ impl Chooser<'_> {
     fn add_links(&mut self) {
         let ids: BTreeSet<u64> = self.screen.elements.iter().map(|it| it.id).collect();
         for access in &self.screen.read {
-            if access.role == Role::Button && !ids.contains(&access.id) {
+            if access.role.takes_taps() && !ids.contains(&access.id) {
                 self.add(Kind::Tap, 0, NOWHERE, [Step::Tap(self.target(access))]);
             }
         }

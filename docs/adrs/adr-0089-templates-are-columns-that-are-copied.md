@@ -61,6 +61,12 @@ Medians of 200 turns, MacBook M4, no window:
 - The random test of ADR-0088 makes a third of its elements from templates, and compares them with
   the same ones described.
 
+## Prior Art
+
+- [The compiler of Solid](https://github.com/ryansolid/dom-expressions/tree/main/packages/babel-plugin-jsx-dom-expressions):
+  what a component has that never changes is a template, which each copy clones.
+- [`template`](https://html.spec.whatwg.org/multipage/scripting.html#the-template-element) in HTML.
+
 ## References
 
 - [ADR-0052](adr-0052-slots-given-back-once-a-screen-left.md),

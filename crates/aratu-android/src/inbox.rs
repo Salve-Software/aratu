@@ -1,7 +1,7 @@
 //! What an activity and its app share: the events that wait for the app, and the window.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -61,7 +61,8 @@ pub(crate) struct Inbox {
     pub(crate) delegate: Global<JObject<'static>>,
     pub(crate) bell: Arc<Bell>,
     pub(crate) is_on_main_thread: bool,
-    number: i64,
+    pub(crate) number: i64,
+    is_in_sight: AtomicBool,
     news: Mutex<News>,
     state_saved: Condvar,
 }
@@ -70,6 +71,14 @@ static OPEN: Mutex<Vec<Arc<Inbox>>> = Mutex::new(Vec::new());
 
 thread_local! {
     static OWN: RefCell<Option<Arc<Inbox>>> = const { RefCell::new(None) };
+    static ACTS_FOR: RefCell<Option<Arc<Inbox>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn acting_for<R>(app: Option<Arc<Inbox>>, act: impl FnOnce() -> R) -> R {
+    let around = ACTS_FOR.replace(app);
+    let done = act();
+    ACTS_FOR.set(around);
+    done
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -91,6 +100,7 @@ impl Inbox {
             bell: Arc::new(Bell::new()?),
             is_on_main_thread,
             number,
+            is_in_sight: AtomicBool::new(false),
             news: Mutex::new(News {
                 saved_state,
                 ..News::default()
@@ -111,7 +121,9 @@ impl Inbox {
     }
 
     pub(crate) fn of_this_thread_or_in_front() -> Option<Arc<Self>> {
-        Self::of_this_thread().or_else(|| lock(&OPEN).last().cloned())
+        let own = ACTS_FOR.with_borrow(Clone::clone);
+        own.or_else(Self::of_this_thread)
+            .or_else(|| lock(&OPEN).last().cloned())
     }
 
     pub(crate) fn run_app(
@@ -119,15 +131,28 @@ impl Inbox {
         env: &mut Env,
         run: impl FnOnce(),
     ) -> jni::errors::Result<()> {
-        turns::replace_app();
-        self.expect_app();
-        OWN.set(Some(Arc::clone(self)));
-        run();
-        if turns::is_running() {
+        turns::seats::open_app(|| {
+            self.expect_app();
+            self.make_own();
+            run();
+        });
+        if turns::is_of_this_thread(self) {
             Ok(())
         } else {
             self.app_ended(env)
         }
+    }
+
+    pub(crate) fn make_own(self: &Arc<Self>) {
+        OWN.set(Some(Arc::clone(self)));
+    }
+
+    pub(crate) fn is_in_sight(&self) -> bool {
+        self.is_in_sight.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_in_sight(&self, is_in_sight: bool) {
+        self.is_in_sight.store(is_in_sight, Ordering::Relaxed);
     }
 
     fn expect_app(&self) {
@@ -150,10 +175,11 @@ impl Inbox {
 
     pub(crate) fn app_ended(&self, env: &mut Env) -> jni::errors::Result<()> {
         self.forget_app(false);
-        env.call_method(&self.delegate, jni_str!("appEnded"), jni_sig!("()V"), &[])?;
+        env.call_method(&self.delegate, jni_str!("close"), jni_sig!("()V"), &[])?;
         Ok(())
     }
 
+    #[cfg(not(feature = "hosted"))]
     pub(crate) fn app_was_replaced(&self) {
         self.forget_app(true);
     }

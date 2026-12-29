@@ -1,4 +1,8 @@
-//! A calendar to choose a day from.
+//! A calendar to choose a day from, or to show something for each day.
+
+mod bands;
+mod day;
+pub(crate) mod look;
 
 use std::f32::consts::FRAC_PI_2;
 use std::ops::RangeInclusive;
@@ -13,9 +17,11 @@ use aratu_ui::{
 use crate::button::{icon_button, show_press};
 use crate::grab::grab;
 use crate::icons;
-use crate::text::capped_size;
 use crate::theme;
 use crate::wheel::wheel;
+use bands::bands;
+use day::{Day, looked_day};
+use look::DayLook;
 
 const CELL_HEIGHT: f32 = 42.0;
 const MARK_SIZE: f32 = 38.0;
@@ -30,26 +36,80 @@ const MOTION: Spring = Spring::new(3.0, 1.0);
 /// A calendar that is being described. It becomes an element when it is given to a parent.
 #[must_use]
 pub struct Calendar {
-    selected: Signal<Option<Date>>,
+    days: Days,
+    month: Option<Signal<Date>>,
+}
+
+type LookOf = Rc<dyn Fn(Date) -> DayLook>;
+
+#[derive(Clone)]
+struct Days {
+    selected: Option<Signal<Option<Date>>>,
     range: RangeInclusive<Date>,
+    looks: Option<LookOf>,
+}
+
+impl Days {
+    fn row_height(&self) -> f32 {
+        if self.looks.is_some() {
+            day::ROW_HEIGHT
+        } else {
+            CELL_HEIGHT
+        }
+    }
+
+    fn gap(&self) -> f32 {
+        if self.looks.is_some() { 8.0 } else { 4.0 }
+    }
 }
 
 /// A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its
 /// name chooses another one or another year.
 pub fn calendar(selected: Signal<Option<Date>>) -> Calendar {
     let around = selected.get_untracked().unwrap_or_else(Date::today);
-    let months = YEARS_AROUND * 12;
-    Calendar {
-        selected,
-        range: around.add_months(-months)..=around.add_months(months),
-    }
+    Calendar::around(around, Some(selected))
+}
+
+/// A month that only shows something for each day, such as how much was done on it: what `looks` returns, which is
+/// called again when a signal changes that it read. No day is chosen in it.
+pub fn calendar_view(looks: impl Fn(Date) -> DayLook + 'static) -> Calendar {
+    Calendar::around(untrack(Date::today), None).looks(looks)
 }
 
 impl Calendar {
+    fn around(day: Date, selected: Option<Signal<Option<Date>>>) -> Self {
+        let months = YEARS_AROUND * 12;
+        let days = Days {
+            selected,
+            range: day.add_months(-months)..=day.add_months(months),
+            looks: None,
+        };
+        Self { days, month: None }
+    }
+
     /// Allows only the days of a range.
     pub fn range(mut self, range: RangeInclusive<Date>) -> Self {
-        self.range = range;
+        self.days.range = range;
         self
+    }
+
+    /// Shows more on each day of the range than its number, as `calendar_view` does: what is booked, what a day costs.
+    pub fn looks(mut self, looks: impl Fn(Date) -> DayLook + 'static) -> Self {
+        self.days.looks = Some(Rc::new(looks));
+        self
+    }
+
+    /// Binds the month that is shown to a signal of a day in it, both ways, as to load what it shows.
+    pub fn month(mut self, month: Signal<Date>) -> Self {
+        self.month = Some(month);
+        self
+    }
+}
+
+fn choose(selected: Signal<Option<Date>>, date: Date) {
+    if selected.get_untracked() != Some(date) {
+        haptic(Haptic::Selection);
+        selected.set(Some(date));
     }
 }
 
@@ -62,8 +122,7 @@ struct Pages {
 }
 
 impl Pages {
-    fn new(selected: Signal<Option<Date>>, range: RangeInclusive<Date>) -> Self {
-        let day = selected.get_untracked().unwrap_or_else(Date::today);
+    fn new(day: Date, range: RangeInclusive<Date>) -> Self {
         let day = day.clamp(*range.start(), *range.end());
         Self {
             origin: month_index(day),
@@ -112,6 +171,28 @@ impl Pages {
         });
     }
 
+    // A month that is not in the range becomes the nearest one, also in the signal.
+    fn share(&self, month: Signal<Date>) {
+        let pages = self.clone();
+        effect(move || {
+            let page = month_index(month.get()) - pages.origin;
+            if page != pages.target.get_untracked() {
+                pages.show(page);
+            }
+            let shown = pages.target.get_untracked();
+            if page != shown {
+                month.set(month_at(pages.origin + shown));
+            }
+        });
+        let pages = self.clone();
+        effect(move || {
+            let shown = pages.origin + pages.target.get();
+            if month_index(month.get_untracked()) != shown {
+                month.set(month_at(shown));
+            }
+        });
+    }
+
     fn show(&self, page: i32) {
         let by = page - self.target.get_untracked();
         if by.abs() <= 1 {
@@ -155,25 +236,35 @@ impl Pages {
 impl From<Calendar> for Element {
     #[track_caller]
     fn from(calendar: Calendar) -> Self {
-        let Calendar { selected, range } = calendar;
+        let Calendar { days, month } = calendar;
         let locale = Rc::new(locale());
-        let pages = Pages::new(selected, range);
-        pages.follow(selected);
+        let shown = month.map(Signal::get_untracked);
+        let shown = shown.or_else(|| days.selected?.get_untracked());
+        let pages = Pages::new(
+            shown.unwrap_or_else(|| untrack(Date::today)),
+            days.range.clone(),
+        );
+        if let Some(selected) = days.selected {
+            pages.follow(selected);
+        }
+        if let Some(month) = month {
+            pages.share(month);
+        }
         let is_choosing_month = signal(false);
         let header = header(&pages, is_choosing_month);
-        let shown = move || (is_choosing_month.get(), capped_size(12.0, MOST_GROWTH));
-        let page = move |(is_choosing, letters)| {
+        let page = move |is_choosing| {
             if is_choosing {
-                month_and_year(&pages, &locale)
+                let height = days.row_height() * WEEKS as f32 + days.gap() + 16.0;
+                month_and_year(&pages, &locale).height(height)
             } else {
-                month_pages(selected, &pages, &locale, letters)
+                month_pages(&days, &pages, &locale)
             }
         };
         column()
             .shrink(0.0)
             .gap(4.0)
             .child(header)
-            .child(one_of(shown, page))
+            .child(one_of(is_choosing_month, page))
     }
 }
 
@@ -213,6 +304,7 @@ fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
         .child(
             text(name)
                 .font_size(17.0)
+                .max_text_scale(MOST_GROWTH)
                 .weight(Weight::SEMIBOLD)
                 .color(theme::text)
                 .max_lines(2),
@@ -232,18 +324,14 @@ fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
         .child(turn(icons::RIGHT, Phrase::NextMonth, 1))
 }
 
-fn month_pages(
-    selected: Signal<Option<Date>>,
-    pages: &Pages,
-    locale: &Rc<Locale>,
-    letters: f32,
-) -> Element {
+fn month_pages(days: &Days, pages: &Pages, locale: &Rc<Locale>) -> Element {
     let first = usize::from(locale.first_weekday);
     let weekdays = (0..7).map(|at| {
         text(locale.weekdays[(first + at) % 7].clone())
             .flex(1.0)
             .text_align(TextAlign::Center)
-            .font_size(letters)
+            .font_size(12.0)
+            .max_text_scale(MOST_GROWTH)
             .weight(Weight::SEMIBOLD)
             .color(theme::muted_text)
             .max_lines(1)
@@ -253,23 +341,19 @@ fn month_pages(
         let position = position.get();
         (position.floor() as i32, position.ceil() as i32)
     });
-    let (range, first_weekday) = (pages.range.clone(), locale.first_weekday);
+    let height = days.row_height() * WEEKS as f32;
+    let gap = days.gap();
+    let (days, first_weekday) = (days.clone(), locale.first_weekday);
     let today = memo(Date::today);
     let page = move |(page, today): (i32, Date)| {
-        month_page(
-            month_at(origin + page),
-            today,
-            selected,
-            &range,
-            first_weekday,
-        )
-        .absolute()
-        .inset(0.0)
-        .slide(move || [page as f32 - position.get(), 0.0])
+        month_page(month_at(origin + page), today, &days, first_weekday)
+            .absolute()
+            .inset(0.0)
+            .slide(move || [page as f32 - position.get(), 0.0])
     };
     let days = column()
         .clip()
-        .height(CELL_HEIGHT * WEEKS as f32)
+        .height(height)
         .shrink(0.0)
         .on_pan(PanAxis::Horizontal, pages.clone().drag())
         .each_value(
@@ -280,20 +364,28 @@ fn month_pages(
             page,
         );
     column()
-        .gap(4.0)
+        .gap(gap)
         .child(row().children(weekdays))
         .child(days)
 }
 
-fn month_page(
-    first: Date,
-    today: Date,
-    selected: Signal<Option<Date>>,
-    range: &RangeInclusive<Date>,
-    first_weekday: u8,
-) -> Element {
+fn month_page(first: Date, today: Date, days: &Days, first_weekday: u8) -> Element {
     let blanks = usize::from((first.weekday() + 7 - first_weekday) % 7);
     let count = (first.add_months(1).days_since_epoch() - first.days_since_epoch()) as usize;
+    let looks = days.looks.as_ref().map(|looks| {
+        let look_of = |at| {
+            let (day, looks) = (first.add_days(at as i32), Rc::clone(looks));
+            let is_allowed = days.range.contains(&day);
+            memo(move || {
+                if is_allowed {
+                    looks(day)
+                } else {
+                    DayLook::plain()
+                }
+            })
+        };
+        (0..count).map(look_of).collect::<Vec<_>>()
+    });
     let weeks = (0..WEEKS).map(|week| {
         let cells = (0..7).map(|weekday| {
             let at = week * 7 + weekday;
@@ -301,21 +393,35 @@ fn month_page(
                 return row().flex(1.0);
             }
             let date = first.add_days((at - blanks) as i32);
-            let cell = day_cell(date, date == today, range.contains(&date), selected);
-            cell.accessibility_label(date.written("EEEE d MMMM y"))
+            let day = Day {
+                date,
+                is_today: date == today,
+                is_allowed: days.range.contains(&date),
+            };
+            let cell = match (&looks, days.selected) {
+                (Some(looks), selected) => looked_day(day, looks[at - blanks], selected),
+                (None, selected) => day_cell(day, selected),
+            };
+            cell.accessibility_label(move || date.written("EEEE d MMMM y"))
         });
-        row().height(CELL_HEIGHT).children(cells)
+        row().height(days.row_height()).children(cells)
     });
-    column().children(weeks)
+    let page = column().children(weeks);
+    match &looks {
+        Some(looks) => column()
+            .child(bands(blanks, looks.clone()).absolute().inset(0.0))
+            .child(page.relative()),
+        None => page,
+    }
 }
 
-fn day_cell(
-    date: Date,
-    is_today: bool,
-    is_allowed: bool,
-    selected: Signal<Option<Date>>,
-) -> Element {
-    let is_selected = move || selected.get() == Some(date);
+fn day_cell(day: Day, selected: Option<Signal<Option<Date>>>) -> Element {
+    let Day {
+        date,
+        is_today,
+        is_allowed,
+    } = day;
+    let is_selected = move || selected.is_some_and(|selected| selected.get() == Some(date));
     let color = move || {
         let shown = theme::shown();
         let colors = shown.colors;
@@ -345,6 +451,7 @@ fn day_cell(
     };
     let number = text(number(date.day(), 0))
         .font_size(16.0)
+        .max_text_scale(MOST_GROWTH)
         .weight(weight)
         .color(color);
     let circle = row()
@@ -355,9 +462,8 @@ fn day_cell(
         .background(mark)
         .child(number);
     let choose = move || {
-        if is_allowed && selected.get_untracked() != Some(date) {
-            haptic(Haptic::Selection);
-            selected.set(Some(date));
+        if let Some(selected) = selected.filter(|_| is_allowed) {
+            choose(selected, date);
         }
     };
     row()
@@ -398,10 +504,7 @@ fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
         .gap(8.0)
         .child(column().flex(1.0).child(months.label(Phrase::Month.text())))
         .child(column().flex(1.0).child(years.label(Phrase::Year.text())));
-    column()
-        .height(CELL_HEIGHT * WEEKS as f32 + 20.0)
-        .justify(Justify::Center)
-        .child(wheels)
+    column().justify(Justify::Center).child(wheels)
 }
 
 #[cfg(test)]

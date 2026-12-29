@@ -5,7 +5,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{
     NSArray, NSCalendar, NSCalendarIdentifierGregorian, NSDateComponents, NSDateFormatter,
     NSFormattingContext, NSLocale, NSNumber, NSNumberFormatter, NSNumberFormatterStyle,
-    NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle, NSString,
+    NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle, NSString, NSTimeZone,
 };
 
 const MONDAY: usize = 2;
@@ -13,6 +13,13 @@ const MONDAY: usize = 2;
 /// Returns the tags of the languages that the user reads, the first one first.
 pub fn tags_of_user() -> Option<Vec<String>> {
     Some(texts(&NSLocale::preferredLanguages()))
+}
+
+/// Returns the name of the time zone of the user. Foundation has the first one that it read until it is told
+/// to forget it.
+pub fn time_zone() -> Option<String> {
+    NSTimeZone::resetSystemTimeZone();
+    Some(NSTimeZone::systemTimeZone().name().to_string())
 }
 
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where

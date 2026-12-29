@@ -110,7 +110,8 @@ fn a_reader_finds_a_link_in_its_text_and_activates_it() {
         ["See the chart and the list", "the chart", "the list"]
     );
     let elements = app.elements();
-    assert_eq!(elements[1].role, Role::Button);
+    let links = elements[1..].iter().map(|link| (link.role, link.role_name));
+    assert!(links.eq([(Role::Link, "Link"); 2]));
     let ids: Vec<u64> = elements.iter().map(|element| element.id).collect();
     assert!(ids[0] != ids[1] && ids[1] != ids[2]);
     let [[x, .., width, _], [next, ..]] = [elements[1].frame, elements[2].frame];
@@ -186,6 +187,98 @@ fn a_text_written_in_the_place_of_one_with_a_link_has_none() {
     assert_eq!(app.read(), ["Go home"]);
     app.tap_at(50.0, 10.0);
     assert_eq!(taps.get(), 0);
+}
+
+#[test]
+fn a_span_keeps_its_color_where_it_comes_after_that_of_the_text() {
+    let ink = signal(BLUE);
+    let mut app = app(400.0, move || {
+        rich(|| vec![span("ab").color(RED), span("cd")]).color(move || ink.get())
+    });
+    let colors = |app: &Headless| {
+        let letters = letters(app.scene()).into_iter();
+        letters.map(|(_, color)| color).collect::<Vec<_>>()
+    };
+    assert_eq!(colors(&app), [RED, RED, BLUE, BLUE]);
+    ink.set(Rgba::BLACK);
+    app.advance(0.01);
+    assert_eq!(colors(&app), [RED, RED, Rgba::BLACK, Rgba::BLACK]);
+}
+
+#[test]
+fn a_span_follows_the_colors_that_it_is_told() {
+    let (ink, ground) = (signal(BLUE), signal(RED));
+    let parts = move || {
+        let word = span("cd").color(move || ink.get()).background(ground);
+        vec![span("ab").color(ink), word, span("ef").color(BLUE)]
+    };
+    for is_told_anew in [false, true] {
+        let mut app = app(400.0, move || {
+            if is_told_anew {
+                rich(parts)
+            } else {
+                rich(parts())
+            }
+        });
+        let inks = |app: &Headless| {
+            letters(app.scene())
+                .iter()
+                .map(|(_, ink)| *ink)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(inks(&app), [BLUE; 6]);
+        let behind = grounds(app.scene());
+        assert_eq!(behind.len(), 1);
+        ink.set(RED);
+        ground.set(BLUE);
+        app.advance(0.01);
+        assert_eq!(inks(&app), [RED, RED, RED, RED, BLUE, BLUE]);
+        assert_eq!(grounds(app.scene()), []);
+        ink.set(BLUE);
+        ground.set(RED);
+        app.advance(0.01);
+        assert_eq!(inks(&app), [BLUE; 6]);
+        assert_eq!(grounds(app.scene()), behind);
+    }
+}
+
+fn grounds(scene: &Scene) -> Vec<Rect> {
+    let layers = scene.layers().iter();
+    let quads = layers.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let shown = quads.filter(|(rect, style)| rect.w > 0.0 && style.fill == RED);
+    shown.map(|(rect, _)| *rect).collect()
+}
+
+#[test]
+fn a_color_behind_a_word_is_where_its_letters_are() {
+    let (word, is_found) = (signal("the".to_owned()), signal(true));
+    let mut app = app(400.0, move || {
+        rich(move || {
+            let word = span(word.get());
+            let word = if is_found.get() {
+                word.background(RED)
+            } else {
+                word
+            };
+            vec![span("Read "), word, span(" terms")]
+        })
+    });
+    let past_the_letters = |app: &Headless, count: usize| {
+        let letters = letters(app.scene());
+        let (first, last) = (letters[4].0, letters[3 + count].0);
+        let [ground] = grounds(app.scene())[..] else {
+            panic!("one ground");
+        };
+        let sides = [first.x - ground.x, ground.x + ground.w - last.x - last.w];
+        sides.map(|side| (0.5..5.0).contains(&side))
+    };
+    assert_eq!(past_the_letters(&app, 3), [true; 2]);
+    word.set("all of the".to_owned());
+    app.advance(0.01);
+    assert_eq!(past_the_letters(&app, 8), [true; 2]);
+    is_found.set(false);
+    app.advance(0.01);
+    assert_eq!(grounds(app.scene()), []);
 }
 
 #[test]

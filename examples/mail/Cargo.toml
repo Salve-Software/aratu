@@ -13,6 +13,13 @@ name = "Aratu Mail"
 identifier = "dev.aratu.mail"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#ffffff"
+
+[[bin]]
+name = "mail"
+test = false
+
 [dependencies]
 aratu.workspace = true
 serde.workspace = true

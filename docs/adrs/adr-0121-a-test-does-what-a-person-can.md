@@ -92,6 +92,13 @@ close an app of 100 cards in `Headless` takes 606,279 and 608,527, as it ends ta
 - Whoever writes the next answer of a service has to keep it free of `.await`, which nothing checks.
 - A photo of a test is copied, as on a phone, so an app may delete what it gets.
 
+## Prior Art
+
+- [Actionability](https://playwright.dev/docs/actionability) in Playwright: what is clicked has to
+  be visible, to stand still, and not to be under something else.
+- [Guiding principles](https://testing-library.com/docs/guiding-principles) of Testing Library: a
+  test says more the more it is like the use of the app.
+
 ## References
 
 - ADR-0047 (what an app keeps), ADR-0065 (servers), ADR-0069 (services), ADR-0118 (agents)

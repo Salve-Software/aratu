@@ -7,9 +7,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
-use aratu::components::{
-    Theme, body, button, caption, card, heading, list_row, nav_bar, separator, toast,
-};
+use aratu::components::{Theme, body, button, caption, card, heading, list_row, nav_bar, toast};
 use aratu::{
     Align, Config, Element, Error, Insets, Signal, Stack, column, horizontal_scroll,
     provide_safe_area, row, safe_area, scroll, show, signal, stack, system,
@@ -80,13 +78,13 @@ fn page(bar: impl Into<Element>, content: Element) -> Element {
 fn gallery(screens: Stack<Screen>) -> Element {
     let row_to = move |name: &'static str, screen: fn(String) -> Screen| {
         let open = move || screens.push(screen(name.into()));
-        list_row(name).chevron().on_tap(open).into()
+        list_row(name).chevron().on_tap(open)
     };
     let groups = samples::GROUPS.iter().map(|(name, samples)| {
         let rows = samples
             .iter()
             .map(|sample| row_to(sample.name, Screen::Sample));
-        group(name, rows)
+        group(name, card().children(rows))
     });
     let whole = [
         row_to("A form", |_| Screen::Form),
@@ -95,22 +93,15 @@ fn gallery(screens: Stack<Screen>) -> Element {
     let content = column()
         .gap(20.0)
         .children(groups.collect::<Vec<_>>())
-        .child(group("Screens made of them", whole.into_iter()));
+        .child(group("Screens made of them", card().children(whole)));
     page(nav_bar("Components"), content)
 }
 
-fn group(name: &'static str, rows: impl Iterator<Item = Element>) -> Element {
+fn group(name: &'static str, content: impl Into<Element>) -> Element {
     column()
         .gap(8.0)
         .child(caption(name).padding_edges(Insets::horizontal(4.0)))
-        .child(divided(rows))
-}
-
-fn divided(rows: impl Iterator<Item = Element>) -> Element {
-    let lines = rows
-        .enumerate()
-        .flat_map(|(at, row)| [(at > 0).then(separator), Some(row)]);
-    card().padding(0.0).gap(0.0).children(lines.flatten())
+        .child(content)
 }
 
 fn sample_screen(screens: Stack<Screen>, sample: Sample, message: Message) -> Element {
@@ -135,7 +126,7 @@ fn sample_screen(screens: Stack<Screen>, sample: Sample, message: Message) -> El
     let content = column()
         .gap(16.0)
         .child(body(sample.summary))
-        .child(card().child(live))
+        .child(live)
         .child(above_code)
         .child(card().child(code.left_to_right()));
     page(back_bar(screens, sample.name), content)

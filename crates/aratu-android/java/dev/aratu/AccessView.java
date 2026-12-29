@@ -70,6 +70,11 @@ final class AccessView extends View {
         app.accessibilityChanged(accessibility.isEnabled());
     }
 
+    // Any thread may ask.
+    boolean isExploredByTouch() {
+        return accessibility.isTouchExplorationEnabled();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         accessibility.removeAccessibilityStateChangeListener(listener);

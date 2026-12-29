@@ -106,7 +106,7 @@ pub(super) fn place_thumb(
     thumb.follow((pane, way), clock::now());
     let place = thumb.placement((pane, way), (viewport, is_mirrored), scale);
     let layer = &mut scene[thumb.layer];
-    if layer.track().is_none() || layer.placement() != place {
+    if layer.track_by(clock::now).is_none() || layer.placement() != place {
         layer.place(place);
     }
     let rect = thumb_of(pane, way, viewport).at(0.0, 0.0);

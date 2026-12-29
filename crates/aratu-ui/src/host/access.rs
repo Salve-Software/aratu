@@ -11,6 +11,7 @@ use super::fields::field::Field;
 use super::flush::intersection;
 use super::focus_ring::FocusRing;
 use super::gestures::handlers::{NamedAction, call, tap};
+use super::kept::{Hooks, hooks};
 use super::links::{LinkRef, id_of_part, part_from_id, tap_link};
 use super::nodes::NodeRef;
 use super::panes::Pane;
@@ -21,7 +22,11 @@ use super::{Host, keeping_rest, read, with};
 use crate::clock;
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
+use crate::headless::device::on_test_phone;
+use crate::phrases::Phrase;
 use crate::rich::OBJECT;
+use crate::system::{System, system};
+use crate::tape::fact;
 
 #[derive(Clone, Copy)]
 pub(super) struct AccessContext {
@@ -38,7 +43,15 @@ pub(super) struct AccessContext {
 const PAGE_FRACTION: f32 = 0.85;
 
 fn is_control(role: Role) -> bool {
-    matches!(role, Role::Button | Role::TextField | Role::NativeView(_))
+    role.takes_taps() || matches!(role, Role::TextField | Role::NativeView(_))
+}
+
+fn name_of(role: Role) -> &'static str {
+    match role {
+        Role::Link => Phrase::Link.text(),
+        Role::Tab => Phrase::Tab.text(),
+        _ => "",
+    }
 }
 
 impl AccessContext {
@@ -121,9 +134,10 @@ thread_local! {
 // VoiceOver goes on to what is below the edge of a list by itself, and TalkBack asks for a page.
 fn reads_ahead() -> bool {
     #[cfg(test)]
-    return READS_AHEAD.get();
-    #[cfg(not(test))]
-    cfg!(target_os = "ios")
+    if READS_AHEAD.get() {
+        return true;
+    }
+    system() == System::Iphone
 }
 
 #[derive(Default)]
@@ -192,7 +206,7 @@ impl Host {
         {
             elements.extend(self.labeled_element(node, role, visible, context));
             elements.extend(self.link_elements(node, visible, context));
-            if role != Role::Button || self.handlers.steps.contains_key(&node) {
+            if !role.takes_taps() || self.handlers.steps.contains_key(&node) {
                 return;
             }
             context.is_in_control = true;
@@ -259,12 +273,19 @@ impl Host {
         }
     }
 
-    fn element(&self, node: usize, role: Role, visible: Rect, context: AccessContext) -> Access {
+    pub(super) fn element(
+        &self,
+        node: usize,
+        role: Role,
+        visible: Rect,
+        context: AccessContext,
+    ) -> Access {
         Access {
             id: self.node_ref(node).id(),
             row: context.row,
             frame: [visible.x, visible.y, visible.w, visible.h],
             role,
+            role_name: name_of(role),
             label: String::new(),
             value: String::new(),
             hint: String::new(),
@@ -323,12 +344,19 @@ impl Host {
     fn link_elements(&self, node: usize, visible: Rect, context: AccessContext) -> Vec<Access> {
         let field = self.fields.by_node.get(&node);
         let words = field.map_or(node, |field| field.words);
+        let kept = self.kept.hooks.and_then(|hooks| {
+            let nodes = [node, words];
+            (hooks.elements)(self, nodes, visible, context)
+        });
+        if let Some(elements) = kept {
+            return elements;
+        }
         let elements = self.links_of(words).filter_map(|(link, frame, text)| {
             let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
                 id: id_of_part(link.text, link.number),
                 label: text.replace(OBJECT, ""),
-                ..self.element(node, Role::Button, visible, context)
+                ..self.element(node, Role::Link, visible, context)
             })
         });
         elements.collect()
@@ -485,7 +513,7 @@ impl Host {
         }
     }
 
-    fn given_name(&self, node: usize) -> Option<String> {
+    pub(super) fn given_name(&self, node: usize) -> Option<String> {
         let label = self.accessibility.specs.get(&node)?.label.as_ref()?;
         Some(match label {
             Prop::Fixed(label) => label.clone(),
@@ -506,7 +534,7 @@ impl Host {
         !is_hidden && is_seen && !self.masks.holds(node)
     }
 
-    fn inner_text(&self, node: usize) -> String {
+    pub(super) fn inner_text(&self, node: usize) -> String {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {
@@ -595,10 +623,13 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
     match action {
         AccessAction::Activate => {
             if let Some(number) = part {
-                tap_link(LinkRef {
-                    text: target,
-                    number,
-                });
+                let is_told = |hooks: &Hooks| (hooks.tap_told)(target, number);
+                if !hooks().is_some_and(is_told) {
+                    tap_link(LinkRef {
+                        text: target,
+                        number,
+                    });
+                }
             } else if with(|host| host.activate(target)) {
                 tap(target);
             }
@@ -663,6 +694,25 @@ pub fn announce(text: impl Into<String>) {
     } else {
         aratu_shell::announce(&text);
     }
+}
+
+#[derive(Default)]
+struct ScreenReader {
+    is_on: bool,
+}
+
+/// Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to
+/// what goes away by itself. A `toast` with a button stays longer then.
+pub fn is_screen_reader_on() -> bool {
+    if clock::is_of_test() {
+        on_test_phone(|reader: &mut ScreenReader| reader.is_on)
+    } else {
+        fact(|| "screen reader".into(), aratu_shell::is_screen_reader_on)
+    }
+}
+
+pub(crate) fn set_screen_reader_in_test(is_on: bool) {
+    on_test_phone(|reader: &mut ScreenReader| reader.is_on = is_on);
 }
 
 pub(crate) fn disabled_changed() {

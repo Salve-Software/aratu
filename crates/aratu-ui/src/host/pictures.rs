@@ -2,6 +2,7 @@
 
 pub(crate) mod ahead;
 pub(crate) mod decoded;
+mod downloads;
 mod fitting;
 pub(crate) mod loading;
 mod moving;
@@ -9,6 +10,7 @@ mod shades;
 mod shapes;
 mod shelves;
 pub(crate) mod states;
+pub(crate) mod taped;
 
 use std::rc::Rc;
 
@@ -41,6 +43,7 @@ pub(super) struct ShownImage {
     source: ImageSource,
     fit: Fit,
     pixels_per_point: f32,
+    is_kept_loaded: bool,
     tint: Option<Rgba>,
     layer: LayerId,
     pane: usize,
@@ -149,6 +152,10 @@ impl Pictures {
         self.decoded.are_awaited() || self.decoded.is_a_frame_late()
     }
 
+    pub(super) fn forget_given_back(&mut self, scene: &mut Scene) {
+        self.decoded.forget_given_back(scene);
+    }
+
     pub(super) fn was_shown(&self, node: usize) -> bool {
         let shown = self
             .of_node
@@ -177,6 +184,7 @@ impl Host {
             source,
             fit: spec.fit,
             pixels_per_point: spec.pixels_per_point,
+            is_kept_loaded: spec.is_kept_loaded,
             tint: first_color(node, ColorOf::Tint, spec.tint, bindings),
             layer,
             pane,
@@ -221,6 +229,7 @@ impl Host {
         if let Some(shown) = shown {
             (shown.fit, shown.tint, shown.told) = (spec.fit, tint, told);
             shown.pixels_per_point = spec.pixels_per_point;
+            shown.is_kept_loaded = spec.is_kept_loaded;
             self.pictures.changed.push(node);
         }
     }
@@ -336,13 +345,16 @@ impl Host {
             density = density.min(LONGEST_SHAPE / frame.w.max(frame.h).max(1.0));
         }
         shown.density = density;
-        let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
-        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
+        let is_wanted = (near || shown.is_kept_loaded) && frame.w > 0.0 && frame.h > 0.0;
+        let mut wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
+        if shown.key != wanted {
+            wanted = wanted.map(|key| self.pictures.decoded.with_all_pixels_or(scene, key));
+        }
         let is_asked_again = shown.told.as_mut().is_some_and(ToldState::take_question);
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
-            let mut stays = None;
+            let (mut stays, mut leaves) = (None, None);
             for key in [now, last].into_iter().flatten() {
                 let is_same = wanted
                     .as_ref()
@@ -350,6 +362,8 @@ impl Host {
                 let decoded = &mut self.pictures.decoded;
                 if stays.is_none() && is_same && decoded.is_ready(&key) {
                     stays = Some(key);
+                } else if is_same && decoded.is_asked_for(&key) {
+                    leaves = Some(key);
                 } else {
                     decoded.release(scene, &key, node);
                 }
@@ -361,6 +375,9 @@ impl Host {
                     let other = decoded.other_size_of(key, scene);
                     stays = other.filter(|other| decoded.join(scene, other, node));
                 }
+            }
+            if let Some(key) = leaves {
+                self.pictures.decoded.release(scene, &key, node);
             }
             if let Some(shown) = self.pictures.shown[index].as_mut() {
                 (shown.key, shown.last) = (wanted, stays);

@@ -65,7 +65,8 @@ fn lost_words(before: &Screen, after: &Screen) -> Option<(Finding, String)> {
                 format!(
                     "what was written in {name} is gone after the system ended the app out of sight"
                 ),
-                "keep it: `saved(\"draft\", String::new())` in place of `signal(String::new())`",
+                "keep it: `saved(\"draft\", String::new())` in place of `signal(String::new())`, or for a \
+                 `rich_area` `Editor::of(saved(\"draft\", RichText::new()))`",
             );
             (finding, access.value.clone())
         })

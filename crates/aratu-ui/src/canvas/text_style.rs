@@ -7,6 +7,7 @@ use aratu_text::{Align as TextAlign, FontFamily, Weight};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     size: f32,
+    max_text_scale: f32,
     family: Option<&'static FontFamily>,
     weight: Weight,
     is_italic: bool,
@@ -32,6 +33,7 @@ impl TextStyle {
     pub const fn new(size: f32) -> Self {
         Self {
             size,
+            max_text_scale: f32::INFINITY,
             family: None,
             weight: Weight::REGULAR,
             is_italic: false,
@@ -44,6 +46,17 @@ impl TextStyle {
             max_lines: None,
             has_ellipsis: true,
         }
+    }
+
+    /// Limits how much the text grows for a user who asks the system for large text, in a drawing that
+    /// does not grow with it: 1.3 is a third more at most, and 1 as it is written.
+    pub const fn max_text_scale(mut self, scale: f32) -> Self {
+        debug_assert!(
+            scale >= 1.0,
+            "a text is written at a scale of 1, and no bound makes it smaller"
+        );
+        self.max_text_scale = scale;
+        self
     }
 
     /// Sets the font family. The system's fonts are used for the characters it lacks.
@@ -117,6 +130,7 @@ impl TextStyle {
     }
 
     pub(super) fn scaled(&self, by: f32) -> aratu_text::TextStyle {
+        let by = by.min(self.max_text_scale);
         aratu_text::TextStyle {
             family: self.family,
             line_height: self.line_height.map(|height| height * by),

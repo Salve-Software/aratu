@@ -23,6 +23,13 @@ pub fn set_appearance(choice: Option<Appearance>) {
     aratu_metal::appkit::update_appearance();
 }
 
+/// Puts the choice of one of several apps in the place of that of another, which it returns.
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub fn replace_chosen_appearance(choice: Option<Appearance>) -> Option<Appearance> {
+    CHOSEN.replace(choice)
+}
+
 #[doc(hidden)]
 pub fn chosen_appearance() -> Option<Appearance> {
     CHOSEN.get()

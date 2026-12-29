@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
-use super::{OLDEST_IOS, System, icon, languages, privacy};
+use super::sdks::{Sdks, copy};
+use super::{OLDEST_IOS, System, assets, extension, languages, privacy, signing};
+use crate::cache::files_in;
 use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -37,16 +39,41 @@ pub(crate) fn create(
         .context("the executable has a name")?;
     fs::copy(executable, executables.join(name))?;
     let mut info = information(project, &name.to_string_lossy(), system)?;
-    if let Some(source) = &project.icon {
-        let work = directory.join(format!("{}-icon", project.package));
-        icon::add_to_bundle(source, system, &work, &resources, &mut info)?;
-    }
+    let work = directory.join(format!("{}-assets", project.package));
+    assets::add_to_bundle(project, system, &work, &resources, &mut info)?;
     Value::Dictionary(info).to_file_xml(contents.join("Info.plist"))?;
     fs::create_dir_all(&resources)?;
     let told = privacy::manifest(&project.privacy)?;
     Value::Dictionary(told).to_file_xml(resources.join(privacy::FILE))?;
     languages::write(project, &resources)?;
+    if system.is_ios() {
+        let sdks = Sdks::prepare(project, system)?;
+        sdks.add_to(&bundle)?;
+        extension::add_all(project, system, &sdks, &bundle)?;
+        add_files(&project.embedded.files, &bundle)?;
+    }
+    if system == System::Simulator {
+        signing::sign_by_name(&bundle)?;
+    }
     Ok(bundle)
+}
+
+fn add_files(files: &[PathBuf], bundle: &Path) -> Result<()> {
+    for file in files {
+        let text = || {
+            format!(
+                "{} is in `files` of [package.metadata.aratu.ios]",
+                file.display()
+            )
+        };
+        let place = bundle.join(file.file_name().with_context(text)?);
+        if file.is_dir() {
+            copy(&files_in(file)?, file, &place)?;
+        } else {
+            fs::copy(file, place).with_context(text)?;
+        }
+    }
+    Ok(())
 }
 
 fn information(project: &Project, executable: &str, system: System) -> Result<Dictionary> {
@@ -82,6 +109,31 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
         }
     }
     Ok(info)
+}
+
+pub(super) fn information_of_a_framework(
+    project: &Project,
+    system: System,
+    name: &str,
+    identifier: &str,
+) -> Dictionary {
+    let mut info = Dictionary::new();
+    for (key, value) in [
+        ("CFBundleDevelopmentRegion", "en"),
+        ("CFBundleExecutable", name),
+        ("CFBundleIdentifier", identifier),
+        ("CFBundleInfoDictionaryVersion", "6.0"),
+        ("CFBundleName", name),
+        ("CFBundlePackageType", "FMWK"),
+        ("CFBundleShortVersionString", &project.version.to_string()),
+        ("CFBundleVersion", &project.build_number().to_string()),
+        ("MinimumOSVersion", OLDEST_IOS),
+    ] {
+        info.insert(key.into(), value.into());
+    }
+    let platforms = Value::Array(vec![system.platform().into()]);
+    info.insert("CFBundleSupportedPlatforms".into(), platforms);
+    info
 }
 
 fn ways_of_a_phone(orientation: Orientation) -> Option<Value> {

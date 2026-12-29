@@ -8,6 +8,8 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 
 use super::{VIEW, editor};
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
@@ -20,6 +22,12 @@ thread_local! {
     static STAGE: Cell<Stage> = const { Cell::new(Stage::Shown) };
     static IS_QUIET: Cell<bool> = const { Cell::new(false) };
     static NOTHING: OnceCell<Retained<AnyObject>> = const { OnceCell::new() };
+}
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&STAGE, Stage::Shown);
+    kept.cell(&IS_QUIET, false);
 }
 
 /// Hides the keyboard, and the field goes on being edited. Must run on the main thread.

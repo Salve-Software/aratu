@@ -5,10 +5,12 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+#[cfg(hosted)]
+use objc2_foundation::NSArray;
 
 use super::drags::{is_scroll_view, native_views_at};
 use super::view::{AratuView, EdgeInsets};
-use super::{Responder, ScrollView, VIEW, View};
+use super::{Responder, ScrollView, VIEW, View, app_of};
 use crate::host::notify_host;
 
 const FLEXIBLE_WIDTH_AND_HEIGHT: usize = 1 << 1 | 1 << 4;
@@ -30,7 +32,9 @@ define_class!(
 
         #[unsafe(method(scrollViewShouldScrollToTop:))]
         fn should_scroll_to_top(&self, _: &AnyObject) -> bool {
-            if !scroll_native_view() {
+            if let Some(_turn) = app_of(self).begin_turn()
+                && !scroll_native_view()
+            {
                 notify_host(|host| host.status_bar_tapped());
             }
             false
@@ -62,6 +66,51 @@ fn scroll_native_view() -> bool {
         let _: () = msg_send![&*view, setContentOffset: top, animated: true];
     }
     true
+}
+
+// UIKit tells nobody of a tap if there are two scroll views on the screen that would hear it. This one
+// does as long as the view is what the window shows, and nothing around it scrolls.
+#[cfg(hosted)]
+pub(super) fn share_taps(view: &AratuView) {
+    let hears = fills_window(view) && !scrolls_with_something(view);
+    // SAFETY: `UIView` has `subviews`, and a scroll view the setter.
+    unsafe {
+        let subviews: Retained<NSArray<AnyObject>> = msg_send![view, subviews];
+        for bar in subviews.iter().flat_map(Retained::downcast::<StatusBar>) {
+            let _: () = msg_send![&*bar, setScrollsToTop: hears];
+        }
+    }
+}
+
+#[cfg(hosted)]
+fn fills_window(view: &AratuView) -> bool {
+    // SAFETY: `UIView` has these methods, and its window may be nil.
+    let (place, window): (CGRect, CGRect) = unsafe {
+        let window: Option<Retained<View>> = msg_send![view, window];
+        let Some(window) = window else { return false };
+        let bounds: CGRect = msg_send![view, bounds];
+        (
+            msg_send![view, convertRect: bounds, toView: &*window],
+            msg_send![&*window, bounds],
+        )
+    };
+    let middle = window.size.height / 2.0;
+    let has_middle = place.origin.y <= middle && place.origin.y + place.size.height > middle;
+    place.size.width >= window.size.width && has_middle
+}
+
+#[cfg(hosted)]
+fn scrolls_with_something(view: &AratuView) -> bool {
+    let superview = |view: &Retained<View>| -> Option<Retained<View>> {
+        // SAFETY: `UIView` has `superview`, which may be nil.
+        unsafe { msg_send![&**view, superview] }
+    };
+    // SAFETY: a `UIScrollView` has the getter.
+    let hears = |view: &View| -> bool { unsafe { msg_send![view, scrollsToTop] } };
+    // SAFETY: as above.
+    let first: Option<Retained<View>> = unsafe { msg_send![view, superview] };
+    let mut around = std::iter::successors(first, superview);
+    around.any(|view| is_scroll_view(&view) && hears(&view))
 }
 
 pub(super) fn listen_to_status_bar(view: &AratuView) {

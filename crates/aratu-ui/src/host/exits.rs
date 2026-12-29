@@ -77,6 +77,7 @@ impl Host {
     ) {
         let frame = self.nodes.frames[node];
         let seen = frame.w > 0.0 && frame.h > 0.0 && self.is_in_sight(node, frame);
+        let seen = seen && !self.is_of_another_item(container);
         let passage = self.exits.transitions.remove(&node);
         let Some(passage) = passage.filter(|passage| seen && !passage.leaves_at_once) else {
             self.remove_around_held(scene, node);

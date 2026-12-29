@@ -4,6 +4,7 @@ mod avatar;
 mod badge;
 mod button;
 mod calendar;
+mod calendar_view;
 mod card;
 mod checkbox;
 mod context_menu;
@@ -14,8 +15,10 @@ mod floating;
 mod icon;
 mod icon_button;
 mod list_row;
+mod looks;
 mod menu;
 mod nav_bar;
+mod number_field;
 mod progress_bar;
 mod radio_group;
 mod refresh;
@@ -147,6 +150,18 @@ const DATES: &[Sample] = &[
         calendar::sample,
     ),
     sample(
+        "Calendar of what was done",
+        "A month that shows something for each day, and in which none is chosen.",
+        include_str!("samples/calendar_view.rs"),
+        calendar_view::sample,
+    ),
+    sample(
+        "Calendar with prices",
+        "What each day costs, what is booked, and the nights that were chosen.",
+        include_str!("samples/looks.rs"),
+        looks::sample,
+    ),
+    sample(
         "Time picker",
         "An hour and its minutes, in 12 or 24 hours as the user has them.",
         include_str!("samples/time_picker.rs"),
@@ -172,6 +187,12 @@ const WORDS: &[Sample] = &[
         "A line to write, with a name, a hint and what is wrong with it.",
         include_str!("samples/text_field.rs"),
         text_field::sample,
+    ),
+    sample(
+        "Number field",
+        "A number in a range. It tells what is wrong with it, and has the comma of its user.",
+        include_str!("samples/number_field.rs"),
+        number_field::sample,
     ),
     sample(
         "Search field",

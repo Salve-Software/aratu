@@ -111,6 +111,15 @@ of random changes a tree is as a new one without kept answers: 3.6 million trees
 and 16,000 are with each test. 6,000 random stories of nodes, one in six of them with rules, look as
 what is described at once.
 
+## Prior Art
+
+- [`Layout`](https://developer.apple.com/documentation/swiftui/layout) in SwiftUI: one function for
+  the size, and one that puts the children.
+- [`MeasurePolicy`](https://developer.android.com/reference/kotlin/androidx/compose/ui/layout/MeasurePolicy)
+  in Compose, and
+  [`MeasureSpec`](https://developer.android.com/reference/android/view/View.MeasureSpec) of Android,
+  with its `EXACTLY`, `AT_MOST` and `UNSPECIFIED`.
+
 ## References
 
 - [ADR-0054](adr-0054-a-layout-engine-in-columns.md),
@@ -118,4 +127,3 @@ what is described at once.
 - `crates/aratu-layout/src/arrange.rs`, `crates/aratu-layout/src/flow/arranged.rs`,
   `crates/aratu-layout/src/rules.rs`
 - `crates/aratu-layout/src/tests/arranged/`, `crates/aratu-ui/src/tests/arrange.rs`
-- SwiftUI: `Layout`; Compose: `MeasurePolicy`; Android: `View.MeasureSpec`

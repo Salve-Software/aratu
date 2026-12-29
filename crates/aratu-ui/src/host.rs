@@ -1,6 +1,7 @@
 //! The mounted screen, in columns indexed by node.
 
 pub(crate) mod access;
+pub(crate) mod another_item;
 pub(crate) mod baking;
 mod bindings;
 mod box_stretch;
@@ -24,7 +25,6 @@ pub(crate) mod environment;
 mod exits;
 pub(crate) mod fields;
 mod flights;
-#[cfg(any(target_os = "android", test))]
 mod fling;
 mod floats;
 pub(crate) mod flush;
@@ -34,6 +34,7 @@ pub(crate) mod glide;
 pub(crate) mod handles;
 pub(crate) mod indicator;
 pub(crate) mod inspector;
+pub(crate) mod kept;
 pub(crate) mod keyboard;
 mod keyed_rows;
 pub(crate) mod labels;
@@ -71,10 +72,12 @@ mod rows;
 pub(crate) mod scrolling;
 mod shadows;
 mod shared_elements;
+pub(crate) mod sight;
 pub(crate) mod sketches;
 pub(crate) mod templates;
 #[cfg(test)]
 pub(crate) mod testing;
+pub(crate) mod text_grounds;
 pub(crate) mod text_input;
 mod travel;
 mod way;
@@ -95,6 +98,7 @@ use floats::Floats;
 use flush::PendingWork;
 use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
+use kept::KeptTexts;
 use labels::Labels;
 use look_ahead::LookAhead;
 use masks::Masks;
@@ -107,6 +111,9 @@ use pictures::Pictures;
 use rest::Rest;
 use rows::Lists;
 use shared_elements::SharedElements;
+
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 
 // In this order in memory: one instruction reads a byte of the first 4,096, and other parts need two.
 #[derive(Default)]
@@ -137,10 +144,18 @@ pub(crate) struct Host {
     handlers: GestureHandlers,
     edits: Edits,
     labels: Labels,
+    kept: KeptTexts,
 }
 
 thread_local! {
     static HOST: RefCell<Host> = RefCell::new(Host::default());
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept, first_generation: u32) {
+    let mut own = Host::default();
+    own.nodes.floor = first_generation;
+    kept.ref_cell(&HOST, own);
 }
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {

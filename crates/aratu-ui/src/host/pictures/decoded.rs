@@ -1,6 +1,7 @@
 //! The images that elements show, decoded once for each size that they are shown at, and kept for a
 //! while after the last of those elements left.
 
+use std::hash::BuildHasher;
 use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,13 +11,15 @@ use aratu_image::{Coverage, Decoder, Fit, Form, Made, Middle, Shade, Shading, Si
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
 use aratu_shell::Waker;
 use aratu_text::Weight;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::ShownImage;
-use super::loading::{Asked, Loaded};
+use super::downloads::Asked;
+use super::loading::Loaded;
 use super::moving::Moving;
 use super::shapes::Shape;
 use super::shelves::{MOST_KEPT, Place, Shelves};
+use super::taped::Taped;
 use crate::element::media::{ImageSource, ImageState};
 use crate::host::sketches::scale_in;
 use crate::host::{Host, read};
@@ -72,7 +75,10 @@ pub(super) struct DecodedImages {
     pub(super) next_request: u64,
     pub(super) moving: Vec<Moving>,
     shelves: Shelves,
+    whole: FxHashMap<u64, ImageKey>,
+    given_back: Vec<ImageKey>,
     pub(super) decoder: Option<Decoder>,
+    pub(super) taped: Taped,
 }
 
 fn in_steps(length: f32, density: f32) -> u32 {
@@ -104,6 +110,12 @@ fn origin_of(source: &ImageSource, size: [f32; 2], density: f32) -> Origin {
         ImageSource::Drawing(sketch) => {
             Origin::Canvas(sketch.id, scale_in(size, density).to_bits())
         }
+    }
+}
+
+impl Origin {
+    fn number(&self) -> u64 {
+        FxBuildHasher.hash_one(self)
     }
 }
 
@@ -206,6 +218,27 @@ impl DecodedImages {
         largest.map(|(_, other)| other.clone())
     }
 
+    pub(super) fn with_all_pixels_or(&self, scene: &Scene, wanted: ImageKey) -> ImageKey {
+        let (Form::Colors(size), None) = (&wanted.form, &wanted.shading) else {
+            return wanted;
+        };
+        let whole = self.whole.get(&wanted.origin.number());
+        let has_all = |key: &&ImageKey| {
+            let is_same = key.has_origin_of(&wanted);
+            let entry = self.entries.get(*key).filter(|_| is_same);
+            let image = entry.and_then(|entry| entry.image(scene));
+            let own = image.map(|image| (image.width(), image.height()));
+            own.is_some_and(|(width, height)| size.of(width, height) == (width, height))
+        };
+        whole.filter(has_all).cloned().unwrap_or(wanted)
+    }
+
+    pub(super) fn is_asked_for(&self, key: &ImageKey) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|entry| entry.asked.is_some())
+    }
+
     pub(super) fn are_awaited(&self) -> bool {
         !self.requests.is_empty()
     }
@@ -254,6 +287,9 @@ impl DecodedImages {
         let entry = self.entries.get_mut(&key).expect("an image");
         if let LoadState::Ready(texels) = &entry.state {
             let bytes = texels.bytes(scene) + to_move;
+            if !entry.is_made_here {
+                self.given_back.push(key.clone());
+            }
             entry.place = Some(self.shelves.keep(key, bytes));
             self.keep_at_most(scene, MOST_KEPT);
         } else {
@@ -261,7 +297,14 @@ impl DecodedImages {
         }
     }
 
-    pub(super) fn load_ahead(&mut self, key: ImageKey, source: ImageSource, waker: Option<&Waker>) {
+    pub(super) fn load_ahead(
+        &mut self,
+        scene: &Scene,
+        key: ImageKey,
+        source: ImageSource,
+        waker: Option<&Waker>,
+    ) {
+        let key = self.with_all_pixels_or(scene, key);
         if !self.entries.contains_key(&key) {
             let loaded = self.ask(&key, source, waker);
             self.entries.insert(key, CachedImage::new(loaded, 0));
@@ -283,8 +326,30 @@ impl DecodedImages {
         }
     }
 
+    // Nobody can show again what the app gave once it has it no more.
+    pub(super) fn forget_given_back(&mut self, scene: &mut Scene) {
+        for key in std::mem::take(&mut self.given_back) {
+            let entry = self.entries.get_mut(&key).filter(|entry| entry.users == 0);
+            let is_held = |entry: &CachedImage| {
+                let image = entry.image(scene);
+                image.is_some_and(Image::is_held_elsewhere)
+            };
+            let Some(entry) = entry.filter(|entry| !is_held(entry)) else {
+                continue;
+            };
+            if let Some(place) = entry.place.take() {
+                self.shelves.take(place);
+            }
+            self.forget(scene, &key);
+        }
+    }
+
     fn forget(&mut self, scene: &mut Scene, key: &ImageKey) {
         self.moving.retain(|moving| !moving.is_of(key));
+        let number = key.origin.number();
+        if self.whole.get(&number) == Some(key) {
+            self.whole.remove(&number);
+        }
         let entry = self.entries.remove(key);
         if let Some(LoadState::Ready(Texels::Image(id))) = entry.map(|entry| entry.state) {
             scene.images.remove(id);
@@ -455,10 +520,10 @@ impl Host {
 
     // Once in a flush: images that come one by one would take a pass each, until it gives up.
     pub(crate) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
-        let Some(decoder) = &self.pictures.decoded.decoder else {
+        if self.pictures.decoded.decoder.is_none() {
             return false;
-        };
-        let finished: Vec<_> = decoder.finished().collect();
+        }
+        let finished = self.pictures.decoded.take_finished();
         if finished.is_empty() {
             return false;
         }
@@ -488,6 +553,9 @@ impl Host {
             if let Some(moves) = decoded.moves {
                 Moving::begin(&mut images.moving, key.clone(), moves);
             }
+            if decoded.is_whole && key.shading.is_none() {
+                images.whole.insert(key.origin.number(), key.clone());
+            }
             if entry.users == 0 {
                 images.put_away(scene, key);
                 continue;
@@ -510,6 +578,10 @@ impl Host {
         }
         true
     }
+}
+
+pub(crate) fn is_any_awaited() -> bool {
+    read(|host| host.pictures.are_awaited())
 }
 
 pub(crate) fn is_any_decoding() -> bool {

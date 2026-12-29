@@ -14,7 +14,8 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 ## layout
 
 As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
-wide as it is. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
+wide as it is. What has to cover the padding of its column, as a photo at the top of a card, is
+`.edge_to_edge()`. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
 keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
 words over a picture, labels that wrap and a button that stays at the bottom.
 
@@ -22,9 +23,10 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 
 `title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
 Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
-rest. The usual icons are there, as `icon(icons::STAR)`, and `components` lists them. Another one is
-an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its text, by
-`include_str!` or written there. `icons::STAR.filled()` is the star that was given.
+rest. Only what has no room to grow, such as an icon in a bar of your own, gets a bound, with
+`.max_text_scale(1.4)`. The usual icons are there, as `icon(icons::STAR)`, and `components` lists
+them. Another one is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes
+its text, by `include_str!` or written there. `icons::STAR.filled()` is the star that was given.
 
 ## colors
 
@@ -59,7 +61,7 @@ What is tapped and is no button or row shows it with `.fade_on_press()`, as
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
-`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
+`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to turn a knob.
 A line is drawn up to `touch.ahead`, and keeps `touch.at`: `aratu docs ink` has a place to sign, and
 `aratu docs cards` cards to throw to a side. Any element can be off for a while with all that is in
 it: `form.disabled(is_sending)`.
@@ -83,6 +85,10 @@ most of what is here. `text_input` is only the line that is written in, with no 
 `form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
 of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
 it, which a test finds as "Show password".
+
+A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
+may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
 
 ## values
 
@@ -195,12 +201,18 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
+What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+one to choose from: `aratu docs looks` has nights with their prices.
+
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
 now, and `Moment::at(day, time)` for a meeting that the user planned.
 
-A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
+`time_zone()` is the name of where that clock is, `America/Sao_Paulo`: for a server that writes to the user at
+seven in the morning, and for the crate `jiff`, which knows what the clocks show in all the other places. A
+test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it on a journey.
 
 `calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
 `aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at
@@ -229,7 +241,11 @@ memory. Bytes go there too, and a path alone is a whole body: `Request::new(Meth
 address).body(path)`. `fetch` takes them all.
 
 How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
-0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`. All of
+this ends with the app. A film to keep, or photos that have to arrive, are for `transfers`.
+
+A server needs a certificate, as phones ask for one. In development an app reaches a server without one, and
+one that is shipped still does on the phone itself and in the home, as `http://printer.local`.
 
 ## device
 
@@ -243,12 +259,42 @@ A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
 with them, so what is laid out by it does not jump.
 
+The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
+or a header with a color goes up to the edge, as in `aratu docs header`.
+
+## links
+
+An address opens the app: one of its own, as `my-app://boats/3`, or one of the web. `Cargo.toml` has them:
+
+```toml
+[package.metadata.aratu]
+links = ["my-app", "https://example.com/boats"]
+```
+
+`on_link`, called above the `stack`, gets each, also the one that started the app:
+
+```rust
+on_link(move |link| {
+    if let Some(Ok(boat)) = link.split("boats/").nth(1).map(str::parse) {
+        screens.push(Screen::Boat(boat));
+    }
+});
+```
+
+A site has to agree to it, by two files. `aratu links` writes them and tells where they go, and
+`aratu links --check` whether they are there: without them the phones open the browser. On the phone
+that `aratu run android` uses they open the app all the same. In a test,
+`Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
 ## accessibility
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
-texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it. A
+`span` with `on_tap` is a link. What opens a page of its own among a few others, as in a bar at the
+bottom, is `.accessibility_role(Role::Tab)`, with `accessibility_selected`.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
+has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.
 
 What the user set on the phone for all apps is followed by itself: larger and bold letters, less
 motion, more contrast in the colors of `theme`, and a `material` that nothing shines through, which is
@@ -267,6 +313,24 @@ width and height. A picture in the middle of a movement is taken before `lift`, 
 tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
 pass.
 
+What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
+`aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
+another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
+in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
+out by itself is not in the file and is another one each time: a random number, the time of
+`SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
+there. `Moment::now()` and `now()` follow the clock of the session by themselves.
+
+Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
+one of the user. A thread of `std::thread` knows nothing of a test.
+
+An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
+agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
+answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
+name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
+nobody else may see. Say this to who is asked, in the words of the app.
+
 ## canvas
 
 Points are counted from the top left corner. The function runs again when a signal that it reads
@@ -282,10 +346,32 @@ turn or to send a photo. It takes longer than a frame, so it goes in `background
 `images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
 the user comes from `pick_photos`, of `system`, or from `camera`.
 
+A receipt, a ticket or a score goes to other apps as a picture. `picture` makes one of an element that
+is on no screen, with the function that describes it on yours:
+
+```rust
+let file = cache_directory().join("Receipt.png");
+picture(360.0, move || receipt(order)).save_to(&file).await?;
+share_file(&file);
+```
+
+It is as high as its element, waits for the images in it, and has the theme, the colors and the letters
+of the app unless it is told others. The function runs on another thread, so it takes values, as those of
+`order.get_untracked()`, and no signals. `aratu docs receipt` is a whole screen that shares one.
+
 ## nodes
 
-An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
-is for who keeps a tree of elements by hand, such as an editor or another framework.
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know, and with
+`in_sight` whether it is on the screen, as to count who saw it or to stop what moves:
+
+```rust
+let card = element_ref();
+let is_seen = card.in_sight(0.5);
+effect(move || if is_seen.get() { seen.update(|seen| *seen += 1) });
+```
+
+`.reference(card)` makes it that of an element. The rest is for who keeps a tree of elements by hand, such
+as an editor or another framework.
 
 ## arrange
 
@@ -300,6 +386,24 @@ are a type that implements `Arrange`: `size` returns how large the element is in
 `aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
 for behind the app and its texts.
 
+Until the app has drawn something, a phone shows a color, and an image in the middle if there is one. They
+are in `Cargo.toml`. A color that is not the one behind the app makes a flash, so `aratu run` compares them
+and tells what to write. An SVG has its own size, and a PNG a third of its pixels:
+
+```toml
+[package.metadata.aratu.launch]
+background = "#fdf6e3"
+dark-background = "#1b1a17"
+image = "assets/logo.svg"
+```
+
+## around
+
+An app that exists, in Swift, Kotlin or React Native, can show this one as a screen. It gives a value as
+it opens it, which `given::<T>()` reads, and hears what `answer(value)` tells. `aratu docs existing-app`
+says how it is built for each phone, and what the code around it is. In a test `Headless::give(value)` is
+the app around, and `Headless::answers::<T>()` what it heard.
+
 ## components
 
 A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet(is_open, content)`.
@@ -309,11 +413,33 @@ theme are functions, to be given with no parentheses: `.color(theme::accent)`. T
 prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
 failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
 
+Rows are given to a `card` as they are. They go to its edges, and it draws the line between them:
+
+```rust
+card()
+    .child(list_row("Wi-Fi").switch(has_wifi))
+    .child(list_row("Language").value("English").chevron().on_tap(open_languages))
+    .each(boats, |boat| boat.id, boat_row)
+```
+
+So a card of rows has no `.padding(0.0)` and no `separator()`. What else is in it, such as a `heading`
+or a `button`, has its padding.
+
 ## system
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
+
+`pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
+They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+What is large and can be fetched again goes to `local_directory()`, which no backup has.
+`save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
+to another app. None of them needs a permission.
+
+`save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
+one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
+it is until `answer_requests_with(Permission::Granted)`.
 
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
@@ -321,6 +447,37 @@ while that screen is there, and `keep_awake(is_playing)` while a signal is true.
 `request_review()` asks for a rating. On an iPhone it is for the moment after something went well,
 and not for a button, as the system shows its dialog a few times a year and nothing the other times.
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
+
+`load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
+app for iPhones: `aratu docs sdks`.
+
+## transfers
+
+A film to see on the way, or the photos of a day without a signal: they come and go while another app is
+open too, and after the system has ended this one. `fetch` is for all that a screen waits for.
+
+```rust
+let film = download(address, local_directory().join("films/harbor.mp4"));
+film.title("Harbor").start();
+upload("Photos of Ana", Request::post(address, "").file("photo", "boat.jpg", path)).start();
+```
+
+The same file is the same transfer wherever it is asked for, so a row and a page need no signal between them:
+`film.state()`, `film.progress()` and `film.bytes()` are read as signals are. An upload has the name that you
+give it. `transfers()` are all that were started and not removed, for a screen that lists them.
+
+`stop()` keeps what is there, and `start()` goes on from it, also after an error. `remove()` ends it and
+deletes the file. It is tried again by itself: a server that is busy, a connection that breaks and a phone
+without a network are nothing to tell the user, and `State::Failed` is what a second tap may mend. The server
+has to give an `ETag` for a file to go on from the middle. `finished().await` waits for the end, and the app
+may be opened again before that, so what has to follow is asked of `state()` as it opens.
+
+A `title` says that the user began it: Android shows it in a notification, with a button that stops it, and lets
+it take as long as it needs. Without one it may pause after some minutes. `unmetered()` waits for Wi-Fi.
+Who closes an app in the list of open ones on an iPhone ends its transfers until it is opened again.
+
+In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
+`app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
 
 ## database
 
@@ -346,10 +503,130 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
 of yours, and needs `request_permission` first. A test has neither.
 
+## location
+
+After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,
+and `follow(Accuracy::Exact)`, in the function of a screen, a signal that goes with it until that screen
+closes. `here.place.distance_to(shop.place)` is in meters. `Rough` is for the weather and the shops around,
+and is there at once. `Exact`, for a map or a run, costs battery. `NotAllowed` has a button that calls
+`open_settings()`, of `system`, and `TurnedOff` says to turn it on for the whole phone. It looks for
+nothing while the app is out of sight.
+
+An app that needs no more than the part of the town says `location = "rough"` under
+`[package.metadata.aratu]`, and does not ask for the street. In a test nobody allows it and it is not
+found: `answer_requests_with(Permission::Granted)`, of `system`, and
+`set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
+
+## maps
+
+`map(tiles, camera)` is a map that a finger drags, and two zoom and turn. Aratu draws it, the same on both
+phones, and it needs the images of somebody who makes a map: `Tiles::url`, with their address, their key
+and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderforest. The server of
+OpenStreetMap itself is not for an app with many users.
+
+```rust
+let tiles = Tiles::url("https://tiles.example/{z}/{x}/{y}@2x.png?key=…").credit("© OpenStreetMap contributors");
+let camera = MapCamera::new(harbor, 13.0);
+map(tiles, camera).pins(shops, |shop| shop.id, |shop| shop.place, shop_pin).on_tap(move |_| chosen.set(None))
+```
+
+`camera` is a signal: `camera.go_to(shop.place, 16.0)` flies there, `camera.show(places, Insets::all(40.0))`
+has all of them in sight, and `camera.bounds()` is what is seen, to ask a server for what is there. A pin is
+any element, of 44 points where it is tapped, and has its place in its middle. Thousands of them need
+`.in_clusters(|count| …)`. `.line` is a way, `.area` a zone, and `.here` the user, as `location` knows it.
+
+`open_way_to(shop.place)` leads there, in the app for maps of the phone. A small map in a page that
+scrolls goes in a `column().hit_test(HitTest::Nothing)`, so that fingers scroll the page. In a test tiles are
+colors: `Tiles::new(|_| images::blank([1, 1], Rgba::WHITE).into())`. `aratu docs places` is a whole screen.
+
+## charts
+
+`chart(items, |item| item.date)` with `.line`, `.area` or `.bars` is a whole chart: its scale has round steps,
+days, hours, money and names are written as the user does, and no label is on another. Give it the items of
+the app as they are, in a signal, a `Vec` or a closure:
+
+```rust
+chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0)
+chart(spent, |it| it.on.start_of_month()).bars("Spent", |it| it.amount).written_as(|value| money(value, "EUR"))
+chart(hours, |hour| hour.at).line("Air", |hour| hour.air).line("Water", |hour| hour.water).smooth()
+```
+
+Where an item is, is a `Date`, a `Moment`, a number or a `String`. Bars of one day or one name add up, and a
+value of `None` is a gap. Several `bars` are beside each other, or on each other with `.stacked()`. The colors
+come by themselves, eight that everybody can tell apart; `.color(theme::danger)` right after a series paints it.
+
+A finger that is held, taps or goes sideways reads the nearest item, in a bubble. With `.selected(item)`, a
+`signal(None)`, the page shows it instead, as in its title: `nights[at]` for `Some(at)`. `.visible(30)` shows so
+many at a time, of any number of them, and a finger drags and zooms.
+
+`donut_chart(items, |item| (item.kind, item.amount))` and `share_bar` are parts of a whole, with a row for each.
+`bar_list` has a lying bar for each name, for those that are long or many. `sparkline(values)` is a line for a
+row of a list: `list_row("Oslo").trailing(Element::from(sparkline(temperatures)).width(90.0))`.
+
+Leave out a card or a title of your own if it only repeats the name. A chart moves as its data changes, and says
+what it shows to a screen reader. In a test `app.find("Steps")` has that as its `value`, and `app.increase("Steps")`
+goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
+as a gauge, is drawn on a `canvas`.
+
+## writing
+
+`rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or
+boxes to check, and `rich_text` shows the same to who only reads it. The text is a `RichText`, which `saved` and
+`persisted` keep as Markdown:
+
+```rust
+let editor = Editor::of(persisted("note", RichText::from_markdown("# Trip\n- [ ] Passport")));
+page("Note").child(rich_area(editor).placeholder("Write something")).footer(format_bar(editor))
+```
+
+Make the `Editor` once, for the area and for its bar. Signs become what they are in Markdown as they are typed,
+`- ` at the start of a line and `**bold**` in it, and an address becomes a link. The keys, the menu and the undo of the
+phone know the styles, and what is copied keeps them, also between apps. The look is that of `text_area`: give it a
+`font_size` and a `color`, and a `card` around it.
+
+A button of yours calls `editor.toggle(&Mark::Bold)` and is on where `editor.has(&Mark::Bold)`, or comes after those of
+the bar as a `child` of it. `editor.toggle(&Mark::link(address))` makes a link of what is selected. For a name, show who
+fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` on a tap: it is one letter then, and
+`rich_text(text).on_mention(|id| …)` hears a tap on it, as `on_link(open_url)` and `on_check` do.
+
+A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
+test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
+the `notes` example keeps such texts in a database.
+
+## media
+
+`Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
+the player while the screen is described: it ends with it. `toggle()`, `seek_by(15.0)`,
+`set_speed(1.5)` and `slider(player.progress())` are for its controls, `is_playing()` says which icon the
+button has, and `error()` why nothing is heard: `play()` tries again then. In a feed,
+`video(player).autoplay()` plays with no sound while it is on the screen.
+
+For one thing after the other, make a `Player::empty()` above the `stack`, and call `load(next)` and
+`play()` as its `state()` becomes `PlayerState::Ended`. With `background-audio = true` under
+`[package.metadata.aratu]` and `player.set_now_playing(NowPlaying::new("Low tide"))` it goes on out of
+sight, with its buttons on the lock screen. Google Play then asks what the app plays there, and for a
+video that shows it. `aratu docs episode` is a whole screen, and `aratu docs clips` a feed.
+
+What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!("bell.wav"))`: it is
+loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
+be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
+app. Linux and Windows play nothing yet.
+
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
 `my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+
+## biometrics
+
+`authenticate("See your cards").await` asks for the face, the finger or the code of the phone, and is
+`Ok(())` when its owner holds it. After `Canceled` stay closed, with a button that asks again, and after
+`NotSetUp` say that the phone needs a code. It guards what the app shows: a token is still for `secret`,
+of `system`. `method()` is what the phone asks for, for the words of a switch, and is `Method::Unknown`
+for the first few frames.
+
+`aratu docs diary` is a whole app that only its owner opens. In a test nobody answers at first:
+`authenticate_with(|_| Ok(()))` is the owner, and `set_method(Method::Nothing)` a phone without a code.
 
 ## web
 

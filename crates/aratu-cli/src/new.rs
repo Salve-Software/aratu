@@ -9,6 +9,7 @@ use crate::built::Projects;
 use crate::output::status;
 use crate::project::{check_identifier_for_both, default_identifier, title_of};
 
+const IN_A_BRANCH: &str = "-dev";
 const FILES: [(&str, &str); 4] = [
     (
         "AGENTS.md",
@@ -66,7 +67,7 @@ fn write(path: &Path, package: &str, identifier: &str) -> Result<()> {
             .replace("{package}", package)
             .replace("{name}", &title)
             .replace("{identifier}", identifier)
-            .replace("{framework}", &framework_dependency());
+            .replace("{framework}", &framework_of(env!("CARGO_PKG_VERSION")));
         (name, content)
     });
     let code = CODE.map(|(name, example)| {
@@ -102,12 +103,14 @@ fn check_package(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn framework_dependency() -> String {
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("aratu");
-    if checkout.is_dir() {
+// A tool that was built from a branch goes with the code beside it, and a released one with its version.
+fn framework_of(version: &str) -> String {
+    if version.ends_with(IN_A_BRANCH) {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("aratu");
         format!("path = '{}'", checkout.display())
     } else {
-        format!("version = {:?}", env!("CARGO_PKG_VERSION"))
+        let repository = env!("CARGO_PKG_REPOSITORY");
+        format!("git = {repository:?}, tag = \"v{version}\"")
     }
 }
 
@@ -139,6 +142,14 @@ mod tests {
         assert!(read("src/main.rs").contains("low_tide::run()"));
         assert!(read("AGENTS.md").starts_with("# Working on Low Tide\n"));
         fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_new_project_has_the_version_of_its_tool() {
+        let beta = framework_of("0.2.0-beta.1");
+        let expected = "git = \"https://github.com/Salve-Software/aratu\", tag = \"v0.2.0-beta.1\"";
+        assert_eq!(beta, expected);
+        assert!(framework_of("0.0.0-dev").starts_with("path = '"));
     }
 
     #[test]
@@ -179,6 +190,7 @@ mod tests {
             let mut tree = Command::new("cargo");
             tree.args(["tree", "--package", "starter", "--edges", "normal,build"]);
             tree.args(["--target", target, "--prefix", "none", "--format", "{p}"]);
+            tree.args(["--color", "never"]);
             let tree = command::run(&mut tree).expect("the crates of the starter");
             let lines = tree.lines().filter(|line| !line.is_empty());
             let crates: BTreeSet<_> = lines.map(|line| line.trim_end_matches(" (*)")).collect();

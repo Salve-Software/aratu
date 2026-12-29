@@ -81,6 +81,11 @@ graphics memory of Metal from 1,408 KB and 2,288 KB compressed to 1,072 KB, and 
 restored, with the same pixels; the window's surfaces, 12 MB, stayed. iOS was built and linted,
 and not tried by hand.
 
+## Prior Art
+
+- [Save UI state in Compose](https://developer.android.com/develop/ui/compose/state-saving):
+  `rememberSaveable`, a state like any other that is there again after the system ended the process.
+
 ## References
 
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md),

@@ -1,26 +1,24 @@
 //! Receives the new versions of the app from `aratu run` and loads them.
 
-use std::cell::RefCell;
 use std::env;
 use std::fs;
 use std::net::{Shutdown, TcpStream};
+use std::panic;
 use std::process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
 use aratu_dev::{ADDRESS_VARIABLE, FromApp, ToApp};
+use aratu_ui::{Appearance, Config, Rgba};
 use libloading::Library;
 
+use crate::tool::{self, tell, wait_until_all_is_sent};
 use crate::{inspector, problem};
 
 const ENTRY_POINT: &[u8] = b"aratu_main";
 
 type EntryPoint = fn() -> Result<(), String>;
-
-thread_local! {
-    static TOOL: RefCell<Option<TcpStream>> = const { RefCell::new(None) };
-}
 
 pub(crate) struct Connection {
     stream: TcpStream,
@@ -31,29 +29,45 @@ pub(crate) struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.is_app_over.store(true, Ordering::Relaxed);
+        wait_until_all_is_sent();
         let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
-pub(crate) fn connect() -> Option<Connection> {
+pub(crate) fn connect(config: &Config) -> Option<Connection> {
     static IS_CONNECTED: AtomicBool = AtomicBool::new(false);
     let address = env::var(ADDRESS_VARIABLE).ok()?;
     if IS_CONNECTED.swap(true, Ordering::Relaxed) {
         return None;
     }
-    let connected = receive_from(&address, close_orphan_window);
-    if let Err(error) = &connected {
-        eprintln!("cannot connect to `aratu run` at {address}: {error}");
+    match receive_from(&address, close_orphan_window) {
+        Ok(connection) => {
+            aratu_ui::record_session_with(|told| tell(FromApp::Session(told.to_vec())));
+            tell_of_panics();
+            tell(FromApp::Backgrounds(backgrounds_of(config)));
+            Some(connection)
+        }
+        Err(error) => {
+            eprintln!("cannot connect to `aratu run` at {address}: {error}");
+            None
+        }
     }
-    connected.ok()
 }
 
-pub(crate) fn tell(message: &FromApp) {
-    TOOL.with_borrow_mut(|tool| {
-        if let Some(tool) = tool {
-            let _ = message.write_to(tool);
-        }
-    });
+fn backgrounds_of(config: &Config) -> [[u8; 3]; 2] {
+    [Appearance::Light, Appearance::Dark].map(|appearance| {
+        let Rgba([red, green, blue, _]) = config.background_in(appearance);
+        [red, green, blue]
+    })
+}
+
+fn tell_of_panics() {
+    let before = panic::take_hook();
+    panic::set_hook(Box::new(move |told| {
+        before(told);
+        aratu_ui::note_panic(&told.to_string());
+        wait_until_all_is_sent();
+    }));
 }
 
 fn close_orphan_window() {
@@ -68,7 +82,7 @@ fn receive_from(
 ) -> std::io::Result<Connection> {
     let mut stream = TcpStream::connect(address)?;
     stream.set_nodelay(true)?;
-    TOOL.set(Some(stream.try_clone()?));
+    tool::write_to(stream.try_clone()?)?;
     let is_app_over = Arc::new(AtomicBool::new(false));
     let connection = Connection {
         stream: stream.try_clone()?,
@@ -79,7 +93,7 @@ fn receive_from(
         ToApp::Library(library) => {
             problem::hide();
             load(&library, |result| {
-                tell(&result.map_or_else(FromApp::Failed, |()| FromApp::Reloaded));
+                tell(result.map_or_else(FromApp::Failed, |()| FromApp::Reloaded));
             });
         }
         ToApp::BuildErrors(errors) => problem::show(errors),

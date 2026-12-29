@@ -119,6 +119,11 @@ impl Layer {
         self.track.as_deref()
     }
 
+    /// Returns the track if it still goes on by this time. A backend forgets one that is over as it draws.
+    pub fn track_by(&self, now: impl FnOnce() -> Instant) -> Option<&Track> {
+        self.track().filter(|track| !track.is_over(now()))
+    }
+
     pub(crate) fn set_track(&mut self, track: Track) {
         self.place(track.last());
         self.track = Some(Box::new(track));

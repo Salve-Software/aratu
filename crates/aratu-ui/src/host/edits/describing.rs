@@ -93,6 +93,8 @@ impl Host {
         let words = words.map(|new| self.swap_words(node, new));
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
+        self.keep_padding_as_said(node, element);
+        self.lie_as_said(node, element);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
         let has_box = self.read_own_again(node, element, field);
         self.corners_or_border_changed(node);
@@ -107,8 +109,8 @@ impl Host {
             self.add_handlers(node, *handlers, &mut bindings);
         }
         self.renew_access(node, rare.access.take());
-        if let Some(spans) = rare.spans.take() {
-            self.show_spans(node, *spans, &mut bindings);
+        if let Some(parts) = rare.parts.take() {
+            self.show_parts(node, *parts, &mut bindings);
         }
         let motion = rare
             .motion
@@ -215,6 +217,8 @@ impl Host {
         }
         let rules = element.take_rules();
         self.set_node_layout(self.node_ref(node), element.layout, rules);
+        self.keep_padding_as_said(node, element);
+        self.lie_as_said(node, element);
         if let Some(words) = words {
             if let Some(before) = self.nodes.tree.first_child(node) {
                 self.nodes.tree.detach(before);
@@ -237,7 +241,7 @@ impl Host {
     ) -> bool {
         let before = self.mirror.take(node);
         let has_box = self.read_own(node, element, field);
-        if self.mirror.own(node) != before {
+        if self.mirror.was_any && self.mirror.own(node) != before {
             self.turn_around();
         }
         has_box

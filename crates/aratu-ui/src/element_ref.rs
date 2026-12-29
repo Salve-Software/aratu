@@ -5,6 +5,7 @@ use aratu_scene::Rect;
 
 use crate::host::coordinates::window_frame;
 use crate::host::nodes::NodeRef;
+use crate::host::sight::{self, SightWatch};
 use crate::{Element, Node};
 
 /// A handle to an element, to ask where it is.
@@ -26,6 +27,28 @@ impl ElementRef {
     pub fn node(self) -> Option<Node> {
         let node = self.0.get_untracked().map(Node);
         node.filter(|node| node.is_alive())
+    }
+
+    /// Returns a signal that tells whether at least this part of the element is on the screen: 0.5 is half
+    /// of it, and 0.0 is any of it. What only covers it, such as a dialog, does not count.
+    pub fn in_sight(self, part: f32) -> Signal<bool> {
+        let is_in_sight = signal(false);
+        sight::watch(SightWatch {
+            element: self,
+            least: part,
+            is_in_sight,
+        });
+        is_in_sight
+    }
+
+    /// Returns whether what it is in still goes on by itself after a finger let go of it.
+    #[doc(hidden)]
+    pub fn is_coasting(self) -> bool {
+        self.target().is_some_and(sight::is_coasting)
+    }
+
+    pub(crate) fn is_alive(self) -> bool {
+        self.0.is_alive()
     }
 
     pub(crate) fn target(self) -> Option<NodeRef> {

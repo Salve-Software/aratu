@@ -1,8 +1,8 @@
 # ADR-0132: Days and reminders follow the clock of the user
 
 **Status:** Accepted
-**Date:** 2026-12-27
-**Version:** 1.1
+**Date:** 2026-12-27, amended 2026-12-28
+**Version:** 1.2
 
 ---
 
@@ -18,6 +18,7 @@ Habits, medicine, a diary, what is due today: many apps turn around the day. Ara
   which is an hour off when the clocks change, and wrong after a journey. None came back each week.
 - A server says when a message was sent as `2026-03-09T18:04:00Z`, and nothing told an app what the
   clock of its user showed then.
+- A server that writes to its users at seven in the morning has to know where each of them is.
 
 ## Decision
 
@@ -40,6 +41,13 @@ which also sorts as a text. `date` and `time` ask the C library of the system ho
 the user were from UTC at that moment, so summer and winter are right. They are read as a signal is,
 and run again if the phone comes back to the front in another place.
 
+**The time zone has a name** (version 1.2): `time_zone()` is `America/Sao_Paulo`, as the table that all systems
+share has it, for a server and for a crate that knows its rules. It is found where the C library finds the
+zone of `date` and `time`, so that they agree: in a property of the system on Android, and in the link
+`/etc/localtime` on Linux. On an iPhone Foundation tells it. That takes 0.12 ms on an Apple M4, so it is asked
+again only if the clocks are others by then, or if the app comes back to the front. What reads it follows,
+as with a moment. A test has no table of zones, and says both: `set_time_zone("America/Sao_Paulo", -3.0)`.
+
 **A reminder is a day and a time, or days of the week and a time**, and not a moment: `show_at(day,
 time)` and `show_every(weekdays, time)`. The system of an iPhone takes them as they are, as one
 request for each weekday, or one for all seven. Android has only alarms at a moment. So the rule is
@@ -56,6 +64,8 @@ cancels the reminder: that is what a form with no day chosen means.
   known. What an app says about its days needs none of it, and the systems have the zones
   already. An app that needs more takes the crate, beside the six numbers of `LocalTime`.
 - **`SystemTime` for what a server tells.** It has no text, no day and no place.
+- **The crate `iana-time-zone` for the name.** It asks each system the same. It comes with bindings of its own
+  to the systems, beside those that Aratu has, for a function of some lines on each.
 - **A signal `today()` beside `Date::today()`.** Then the shorter way is the one that goes wrong at
   midnight.
 - **The notices of the systems** (`NSCalendarDayChanged`, `ACTION_DATE_CHANGED`). Two more pieces of
@@ -69,6 +79,7 @@ cancels the reminder: that is what a form with no day chosen means.
 
 - **A moment without a place on Earth is taken for UTC**, as databases write it. One that a server
   means in its own time is wrong by that.
+- **On Windows the zone is `UTC`**, as its clock is told there.
 - **An app that is left open can be an hour late**, on the two nights in which the clocks change:
   the timer counts 24 hours. The next touch puts it right.
 - **An iPhone keeps 64 reminders of an app**, and a habit on five weekdays takes five.
@@ -80,8 +91,21 @@ cancels the reminder: that is what a form with no day chosen means.
   machine that builds (`scripts/check_java.sh`), with the clocks of São Paulo and Berlin, and the
   requests of iOS are not tested.
 
+## Prior Art
+
+- [`Temporal.PlainDate`](https://tc39.es/proposal-temporal/docs/plaindate.html) in JavaScript, and
+  [`LocalDate`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html)
+  in Java: a day with no time zone.
+- [`Temporal.Now.timeZoneId`](https://tc39.es/proposal-temporal/docs/now.html): the zone of the system as a
+  name, which is a text.
+- [`iana-time-zone`](https://docs.rs/iana-time-zone/latest/iana_time_zone/), for where each system has it, and
+  [`resetSystemTimeZone`](https://developer.apple.com/documentation/foundation/nstimezone/resetsystemtimezone())
+  of Foundation, without which an app has the zone that it opened in.
+- [Theory and pragmatics of the tz code and data](https://data.iana.org/time-zones/theory.html), for what the
+  names are made of.
+
 ## References
 
 - [ADR-0069](adr-0069-services-of-the-system-in-crates-of-their-own.md),
   [ADR-0121](adr-0121-a-test-does-what-a-person-can.md)
-- `crates/aratu-ui/src/{date,today,locale}.rs`, `crates/aratu-notifications`
+- `crates/aratu-ui/src/{date,today,locale,place}.rs`, `crates/aratu-notifications`

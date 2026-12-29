@@ -1,7 +1,7 @@
 use aratu_components::{avatar, list_row, theme};
 use aratu_ui::images::{Format, blank, encode};
 use aratu_ui::{
-    Appearance, Element, Headless, ImageSource, Insets, Rgba, column, row, safe_area, signal,
+    Appearance, Element, Headless, Image, ImageSource, Insets, Rgba, column, row, safe_area, signal,
 };
 
 use crate::ink::{bounds, contrast, pixel_at};
@@ -75,6 +75,28 @@ fn an_image_covers_the_letters_once_it_is_there() {
     photo.set(None);
     app.settle();
     assert_ne!(pixel_at(&mut app, MIDDLE), red.0);
+}
+
+// Of one that is faded, as in a row that is off, where what is under the photo would be seen.
+fn faded(photo: Option<Image>) -> Headless {
+    let mut app = open(USUAL, move || {
+        let ana = avatar("Ana Ribeiro").color(Rgba::BLACK);
+        page(Element::from(ana.image(photo.map(ImageSource::from))).disabled(true))
+    });
+    app.settle();
+    app
+}
+
+#[test]
+fn no_letters_are_seen_through_a_photo() {
+    let inside = [PLACE[0] + 8.0, PLACE[1] + 10.0, 24.0, 20.0];
+    let differ = |photo| {
+        let mut app = faded(photo);
+        let middle = pixel_at(&mut app, MIDDLE);
+        bounds(&mut app, inside, |pixel| pixel != middle).is_some()
+    };
+    assert!(differ(None), "there are letters");
+    assert!(!differ(Some(blank([8, 8], Rgba::rgb(255, 0, 0)))));
 }
 
 #[test]

@@ -5,6 +5,7 @@ use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use super::Host;
 use super::flush::snap_from;
 use super::nodes::NodeRef;
+use crate::clock;
 
 const RADIUS: f32 = 2.0;
 
@@ -51,7 +52,7 @@ impl Host {
         let Some(guide) = self.panes[pane].layers.first else {
             return;
         };
-        match scene[guide].track().cloned() {
+        match scene[guide].track_by(clock::now).cloned() {
             Some(track) if scene[layer].track().is_some_and(|on| on.is_same(&track)) => {}
             Some(track) => scene.play_track(layer, track),
             None => {

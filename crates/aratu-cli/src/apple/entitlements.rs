@@ -1,30 +1,76 @@
-//! What an app of the simulator is entitled to. It is not signed, so the system reads it from a
-//! section of the executable, and without it there is no keychain.
+//! What an app and its extensions are entitled to. One for the simulator is not signed by anybody, so the
+//! system reads it from a section of the executable, and without it there is no keychain.
 
+use std::collections::BTreeSet;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
+use super::variables::fill;
 use crate::project::Project;
 
-pub(super) fn link_arguments(project: &Project) -> Result<Vec<String>> {
-    let directory = project.target_directory.join("entitlements");
-    fs::create_dir_all(&directory)?;
-    let file = directory.join(format!("{}.plist", project.identifiers.apple));
-    Value::Dictionary(entitlements(project)).to_file_xml(&file)?;
+pub(super) const DOMAINS: &str = "com.apple.developer.associated-domains";
+pub(super) const IDENTIFIER: &str = "application-identifier";
+pub(super) const KEYCHAIN: &str = "keychain-access-groups";
+
+pub(super) fn of_app(project: &Project, prefix: &str) -> Result<Dictionary> {
+    let files = project.embedded.entitlements.iter();
+    let identifier = &project.identifiers.apple;
+    let mut entitlements = of(files, prefix, identifier)?;
+    if !project.web_links.is_empty() {
+        entitlements.insert(DOMAINS.into(), domains(project));
+    }
+    Ok(entitlements)
+}
+
+// The group of the app itself is the first, where the keychain writes what names no other.
+pub(super) fn of(
+    files: impl IntoIterator<Item = impl AsRef<Path>>,
+    prefix: &str,
+    identifier: &str,
+) -> Result<Dictionary> {
+    let values = [
+        ("AppIdentifierPrefix", prefix),
+        ("TeamIdentifierPrefix", prefix),
+        ("CFBundleIdentifier", identifier),
+        ("PRODUCT_BUNDLE_IDENTIFIER", identifier),
+    ];
+    let mut all = Dictionary::new();
+    for file in files {
+        let text = || file.as_ref().display().to_string();
+        let asked = Value::from_file(file.as_ref()).with_context(text)?;
+        let asked = fill(asked, &values).with_context(text)?;
+        all.extend(asked.into_dictionary().with_context(text)?);
+    }
+    let whole = Value::String(format!("{prefix}{identifier}"));
+    let mut groups = vec![whole.clone()];
+    if let Some(Value::Array(more)) = all.remove(KEYCHAIN) {
+        groups.extend(more.into_iter().filter(|group| *group != whole));
+    }
+    all.insert(IDENTIFIER.into(), whole);
+    all.insert(KEYCHAIN.into(), Value::Array(groups));
+    Ok(all)
+}
+
+// Cargo links again as the arguments change, so the name of the file tells what is in it.
+pub(super) fn link_arguments(directory: &Path, entitlements: Dictionary) -> Result<Vec<String>> {
+    let mut written = Vec::new();
+    Value::Dictionary(entitlements).to_writer_xml(&mut written)?;
+    let mut hasher = DefaultHasher::new();
+    written.hash(&mut hasher);
+    let file = directory.join(format!("{:016x}.plist", hasher.finish()));
+    fs::create_dir_all(directory)?;
+    fs::write(&file, written)?;
     let section = ["-sectcreate", "__TEXT", "__entitlements"].map(String::from);
     let file = file.display().to_string();
     Ok(section.into_iter().chain([file]).collect())
 }
 
-fn entitlements(project: &Project) -> Dictionary {
-    let identifier = Value::String(project.identifiers.apple.clone());
-    let mut entitlements = Dictionary::new();
-    entitlements.insert("application-identifier".into(), identifier.clone());
-    entitlements.insert(
-        "keychain-access-groups".into(),
-        Value::Array(vec![identifier]),
-    );
-    entitlements
+fn domains(project: &Project) -> Value {
+    let hosts = project.web_links.iter().map(|link| &link.host);
+    let hosts: BTreeSet<_> = hosts.map(|host| format!("applinks:{host}")).collect();
+    Value::Array(hosts.into_iter().map(Value::String).collect())
 }

@@ -33,9 +33,10 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 - `.bold()`
 - `.weight(weight: Weight)`
 - `.italic()`
-- `.color(color: Rgba)`
+- `.color(color: ~Rgba)`
 - `.font(family: &'static FontFamily)`
 - `.underline()`
+- `.background(color: ~Rgba)`: Paints a color behind the letters, as of a word that is looked for.
 - `.strike()`: Draws a line through the text.
 - `.on_tap(tap: impl FnMut())`: Makes the span a link.
 - `icon(icon: ~Icon) -> Element`: An icon in one `color`. Its side is the `font_size`, 24 by default.
@@ -48,7 +49,8 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 ## layout: Sizes, room and places
 
 As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
-wide as it is. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
+wide as it is. What has to cover the padding of its column, as a photo at the top of a card, is
+`.edge_to_edge()`. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
 keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
 words over a picture, labels that wrap and a button that stays at the bottom.
 
@@ -96,6 +98,7 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 - `.align_self(align: Align)`: Aligns this element across the main axis of its parent.
 - `.justify(justify: Justify)`: Distributes the children along the main axis.
 - `.center()`: Centers the children on both axes.
+- `.edge_to_edge()`: Takes the element to the edges of the column around it, over its padding, as a photo at the top of a card. Its own padding at the sides is no less then, and there is no gap between two such elements.
 - `enum Align { Stretch, Start, Center, End, Baseline }`: How children align on the cross axis.
 - `enum Justify { Start, Center, End, SafeEnd, SpaceBetween, SpaceAround, SpaceEvenly }`: How children are distributed on the main axis when there is room left. Those that do not fit go past the start with `End`, and past the end with `SafeEnd`.
 - `enum Side { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Left, Top, Right, Bottom, Basis, MarginLeft, MarginTop, MarginRight, MarginBottom, PaddingLeft, PaddingTop, PaddingRight, PaddingBottom, ColumnGap, RowGap }`: The lengths of a style. A margin that is `Auto` takes what is left of the room. A fraction of a margin or a padding is of the width of the parent, and one of a gap of the element itself.
@@ -114,12 +117,14 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 
 `title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
 Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
-rest. The usual icons are there, as `icon(icons::STAR)`, and `components` lists them. Another one is
-an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its text, by
-`include_str!` or written there. `icons::STAR.filled()` is the star that was given.
+rest. Only what has no room to grow, such as an icon in a bar of your own, gets a bound, with
+`.max_text_scale(1.4)`. The usual icons are there, as `icon(icons::STAR)`, and `components` lists
+them. Another one is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes
+its text, by `include_str!` or written there. `icons::STAR.filled()` is the star that was given.
 
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.font_size(pixels: f32)`
+- `.max_text_scale(scale: f32)`: Limits how much a text or an icon grows for a user who asks the system for large text, in a place that does not grow with it: 1.3 is a third more at most, and 1 as it is written.
 - `.color(color: ~Rgba)`
 - `.line_height(pixels: f32)`: Sets the distance between baselines, in points. Without it lines are as tall as their font, as in the system's own texts.
 - `.weight(weight: Weight)`
@@ -147,6 +152,7 @@ an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes 
 - `struct Icon`: An icon, drawn at the size and in the color of the text around it.
 - `Icon::new(svg: &'static str)`: An icon from the text of an SVG file.
 - `Icon::system(name: &'static str)`: An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only Apple's systems have them: on others nothing is drawn.
+- `.on_android(svg: &'static str)`: The same icon with another drawing on Android, from the text of an SVG file, for what people there know in another shape.
 - `.filled()`: The same icon with what its lines close filled, as a star that was given. One of the system is its variant that ends in `.fill`.
 - `.directional()`: The same icon for what points along a line, as an arrow to the next page does: it points the other way in an app that runs from right to left.
 
@@ -188,6 +194,7 @@ image(ImageSource::url(photo))
 - `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That shows where there is none: on Android, and with less transparency.
 - `.fit(fit: Fit)`
 - `.pixels_per_point(pixels: f32)`: Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for screens with as many. It is 1 by default. Drawings and icons have their size in points.
+- `.keep_loaded()`: Loads the image also while it is out of sight, and keeps it then, as for what comes in sight fast.
 - `.image_state(state: Signal<ImageState>)`: Tells a signal whether the image is there, for what to show in its place: a child of the image is over it. Setting `Loading` after it failed asks for it again.
 - `.drop_shadow(shadow: ~Shadow)`: Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does. The first one goes over the others. What it spreads does not count.
 - `.tint(color: ~Rgba)`: Paints all that shows of an image in one color. In a field, it is the color of the caret, the selection and its handles, which is that of the text by default.
@@ -232,7 +239,7 @@ What is tapped and is no button or row shows it with `.fade_on_press()`, as
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
-`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
+`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to turn a knob.
 A line is drawn up to `touch.ahead`, and keeps `touch.at`: `aratu docs ink` has a place to sign, and
 `aratu docs cards` cards to throw to a side. Any element can be off for a while with all that is in
 it: `form.disabled(is_sending)`.
@@ -243,7 +250,7 @@ it: `form.disabled(is_sending)`.
 - `.on_touch_within(handler: impl FnMut(Touch) -> bool)`: Called for each finger in the element, as it goes down and moves, before it scrolls or taps. `true` takes the finger for the element, except one that stopped a list: it is the list's.
 - `.on_tap(handler: impl FnMut())`
 - `.on_tap_at(handler: impl FnMut(TapPosition))`: Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
-- `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps. `on_tap` is called for both.
+- `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps, and on the fourth. `on_tap` is called for each.
 - `.on_press(handler: impl FnMut(bool))`: Called with `true` when a pointer goes down on the element, and with `false` when it lifts or leaves.
 - `.on_press_outside(handler: impl FnMut())`: Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll there, before what is there hears of it. For what goes away then, as a menu.
 - `.on_long_press(handler: impl FnMut())`: Called when a pointer has been held still on the element for half a second. No tap follows.
@@ -262,7 +269,7 @@ it: `form.disabled(is_sending)`.
 - `enum PanPhase { Moved, Released, Cancelled }`
 - `struct Pinch { phase: PanPhase, about: [f32; 2], by: [f32; 2], scale: f32, turn: f32, speed: [f32; 2], size: [f32; 2] }`: A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by` are measured from its start.
 - `enum InnerDrag { Before(f32), Left(f32), Released(f32) }`: A drag of a vertical scroll element, as an element around it is offered it.
-- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], ahead: [f32; 2], in_window: [f32; 2], time: Duration, size: [f32; 2] }`: A finger on an element, in points from its top left corner, by its number and with the `time` since it is down. `ahead` is where it will be as the frame shows: what is drawn goes there, and `at` stays.
+- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], ahead: [f32; 2], in_window: [f32; 2], time: Duration, taps: u32, size: [f32; 2] }`: A finger on an element, in points from its top left corner, `time` after it went down. What is drawn goes `ahead`, where it will be as the frame shows, and `taps` is 2 if it may tap a second time.
 - `enum TouchHolder { Nobody, Own, Other }`: Who has a finger, seen from an element that hears of it: nobody yet, the element, or something else that scrolls, pans or took it.
 - `enum TouchPhase { Began, Moved, Ended, Cancelled }`
 - `enum HitTest { Boxes, Listeners, Nothing }`: What a finger finds in an element and in all that is inside of it.
@@ -290,7 +297,7 @@ one on a tab do so by themselves.
 - `section_list(sections: impl IntoIterator<Item = Section>, row: impl Fn(Memo<SectionRow>) -> Element) -> Element`: A list of sections with headers. See `sticky_headers`.
 - `struct Section { header_height: f32, row_heights: Vec<f32> }`: A header and its rows, with their heights in points.
 - `enum SectionRow { Header { section: usize }, Item { section: usize, index: usize } }`: The section and index that a row of a `section_list` shows.
-- `one_of<T: Clone + PartialEq>(state: impl Fn() -> T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
+- `one_of<T: Clone + PartialEq>(state: ~T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
 - `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
 - `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.
@@ -330,6 +337,10 @@ most of what is here. `text_input` is only the line that is written in, with no 
 of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
 it, which a test finds as "Show password".
 
+A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
+may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
 - `.min_lines(lines: u32)`: Sets the least number of lines a `text_area` is tall.
@@ -348,7 +359,7 @@ it, which a test finds as "Show password".
 - `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
-- `enum Keyboard { Text, Number, Decimal, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
+- `enum Keyboard { Text, Number, Decimal, SignedNumber, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
 - `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.
 - `struct Selection { anchor: usize, caret: usize, composing: Option<Range<usize>> }`: What is selected in a field, from `anchor` to `caret`, in bytes of its text.
@@ -480,7 +491,7 @@ ask: begin its `repeat` where `prefers_reduced_motion()` is false.
 - `.height_fraction(part: f32)`: Opens the content from a part of its height, from 0 to 1, and closes it to that. The ones below keep to its edge if they `animate_layout` with the same spring.
 - `.spring(model: Spring)`: Sets the spring of the animation.
 - `.essential()`: Has it move also for a user who asked for less motion. Without this the content fades in and out in its place, and what folds is gone at once.
-- `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is.
+- `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is, and one of a row that is given another item is there at once.
 - `sprung(target: ~f32, model: Spring) -> Signal<f32>`: Returns a signal that is where `target` is at first, and follows it with a spring from then on. A state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
 - `animate(signal: Signal<f32>, to: f32, pace: f32 | Duration | (f32, Curve) | Spring) -> Animation`: Takes a signal to a value in seconds, `0.3`, along a curve, `(0.3, Curve::EASE_OUT)`, or with a spring, which goes on at the speed it has. A `set` ends it there, and another one replaces it.
@@ -523,8 +534,9 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
 - `struct WorkGuard`: Work in progress on a thread of its own. `Headless::settle` waits until the guard is dropped.
 - `listen<T>(handler: impl FnMut(T)) -> Sender<T>`: Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope ends.
-- `struct Sender`: Sends values to the function given to `listen`, from any thread.
+- `struct Sender`: Sends values to the function given to `listen`, from any thread. Once that has ended with its scope, what is sent is dropped.
 - `.send(value: T)`
+- `.is_heard() -> bool`: Returns whether the function given to `listen` is still there.
 - `reply<T>() -> (ReplySender<T>, Reply<T>)`: Creates a future and the handle that completes it.
 - `struct Reply`: A future completed by its `ReplySender`. It resolves to `None` if the `ReplySender` is dropped first.
 - `struct ReplySender`: Completes a `Reply`, from any thread.
@@ -608,12 +620,18 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
+What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+one to choose from: `aratu docs looks` has nights with their prices.
+
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
 now, and `Moment::at(day, time)` for a meeting that the user planned.
 
-A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
+`time_zone()` is the name of where that clock is, `America/Sao_Paulo`: for a server that writes to the user at
+seven in the morning, and for the crate `jiff`, which knows what the clocks show in all the other places. A
+test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it on a journey.
 
 `calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
 `aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at
@@ -630,6 +648,8 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
 - `.add_days(days: i32)`
 - `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `.start_of_month()`: Returns the first day of its month, as for a sum of each month.
+- `.start_of_week()`: Returns the first day of its week, which is the one with which the calendar of the user begins.
 - `.written(parts: &str) -> String`: Writes some parts of the day as the language of the user does: `EEEE d MMMM` is "Thursday, January 15" or "quinta-feira, 15 de janeiro". `MMM` is a short month, `M` a number, and `y` the year.
 - `.written_from_today(parts: &str) -> String`: Returns "Today", "Yesterday" or "Tomorrow" in the language of the user, and else what `written` does. Reactive: what reads it follows at midnight.
 - `struct Time`: A time of the day, from 00:00 to 23:59. It is kept, written and read as `07:30`.
@@ -656,6 +676,7 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `money(amount: impl Into<Amount>, currency: &str) -> String`: Writes an amount of money by the three letters of its currency, with as many decimals as that has: "€9.90" or "9,90 €", and "¥1,200". It changes nothing into another currency.
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
+- `time_zone() -> String`: Returns the name of the time zone of the user, as `America/Sao_Paulo`, for a server or for a crate that has all zones. What reads it follows the phone to another one.
 - `locale() -> Locale`: Returns how dates and times are written for the user, in the language of the app if it told which it has. In a test it is English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user, or in those of a tag, as `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 
@@ -682,7 +703,11 @@ memory. Bytes go there too, and a path alone is a whole body: `Request::new(Meth
 address).body(path)`. `fetch` takes them all.
 
 How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
-0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`. All of
+this ends with the app. A film to keep, or photos that have to arrive, are for `transfers`.
+
+A server needs a certificate, as phones ask for one. In development an app reaches a server without one, and
+one that is shipped still does on the phone itself and in the home, as `http://printer.local`.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
@@ -746,6 +771,9 @@ A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
 with them, so what is laid out by it does not jump.
 
+The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
+or a header with a color goes up to the edge, as in `aratu docs header`.
+
 - `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
@@ -766,14 +794,42 @@ with them, so what is laid out by it does not jump.
 - `prefers_reduced_transparency() -> bool`: Returns whether the user asked for nothing to shine through. A `material` is a color already. Reactive.
 - `struct Preferences { reduced_motion: bool, added_weight: i16, more_contrast: bool, reduced_transparency: bool }`: What the user asked of all apps, in the settings of the system. `added_weight` is how much heavier letters are than an app wrote them, in the units of a font's weight.
 - `Preferences::{NONE, BOLD_TEXT}`
+
+## links: Addresses that open the app
+
+An address opens the app: one of its own, as `my-app://boats/3`, or one of the web. `Cargo.toml` has them:
+
+```toml
+[package.metadata.aratu]
+links = ["my-app", "https://example.com/boats"]
+```
+
+`on_link`, called above the `stack`, gets each, also the one that started the app:
+
+```rust
+on_link(move |link| {
+    if let Some(Ok(boat)) = link.split("boats/").nth(1).map(str::parse) {
+        screens.push(Screen::Boat(boat));
+    }
+});
+```
+
+A site has to agree to it, by two files. `aratu links` writes them and tells where they go, and
+`aratu links --check` whether they are there: without them the phones open the browser. On the phone
+that `aratu run android` uses they open the app all the same. In a test,
+`Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
-texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it. A
+`span` with `on_tap` is a link. What opens a page of its own among a few others, as in a bar at the
+bottom, is `.accessibility_role(Role::Tab)`, with `accessibility_selected`.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
+has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.
 
 What the user set on the phone for all apps is followed by itself: larger and bold letters, less
 motion, more contrast in the colors of `theme`, and a `material` that nothing shines through, which is
@@ -791,8 +847,10 @@ runs, and `Headless::set_preferences` before it opens.
 - `.accessibility_action(name: ~text, action: impl FnMut())`: Adds an action that assistive technologies offer by its name, such as one that takes a swipe. What is inside of the element offers it, unless it has actions of its own.
 - `.accessibility_modal()`: Hides everything but this element from assistive technologies, for the content of an `overlay` that has to be closed first.
 - `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
-- `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+- `enum Role { Text, Header, Button, Link, Tab, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+- `.takes_taps() -> bool`: Returns whether it is there to be tapped, as a button, a link and a tab are.
 - `announce(text: impl Into<String>)`: Has a screen reader say what a person who looks at the screen would notice, such as that a message was sent. A `toast` does it by itself. Nothing is said while no screen reader is on.
+- `is_screen_reader_on() -> bool`: Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to what goes away by itself. A `toast` with a button stays longer then.
 
 ## tests: The app without a window, driven as by a person
 
@@ -805,7 +863,27 @@ width and height. A picture in the middle of a movement is taken before `lift`, 
 tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
 pass.
 
+What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
+`aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
+another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
+in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
+out by itself is not in the file and is another one each time: a random number, the time of
+`SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
+there. `Moment::now()` and `now()` follow the clock of the session by themselves.
+
+Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
+one of the user. A thread of `std::thread` knows nothing of a test.
+
+An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
+agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
+answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
+name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
+nobody else may see. Say this to who is asked, in the words of the app.
+
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
+- `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
+- `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
@@ -813,6 +891,7 @@ pass.
 - `.scroll_to(label: &str)`: Scrolls with a finger until the element with this label is in sight, as `tap` does by itself. It goes through a list to its end and back to find a row that is not made yet.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
 - `.are_system_bars_hidden() -> bool`: Returns whether the app hides the bars of the phone. A picture has no home indicator then.
+- `.status_bar_icons() -> BarIcons`: Returns how the phone draws the clock and the signs in its status bar, by what the app shows under them.
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
@@ -827,12 +906,13 @@ pass.
 - `Headless::set_right_to_left(is_mirrored: bool)`: Mirrors the apps that this thread opens from then on, or not, whatever their language is: to see one that has no words in Arabic yet as it will be.
 - `Headless::set_preferences(preferences: Preferences)`: Sets what the user asked of all apps, as `Preferences { reduced_motion: true, ..Preferences::NONE }`, for the apps that this thread opens from then on.
 - `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
-- `.set_utc_offset(hours: f32)`: Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is 0 at first.
+- `.set_time_zone(name: &str, hours: f32)`: Takes the phone to another time zone, whose clocks are so many hours ahead of UTC, as `("America/Sao_Paulo", -3.0)`. It is in `UTC` at first.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
 - `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
+- `.set_screen_reader(is_on: bool)`: Turns a screen reader on or off, for `is_screen_reader_on`. `read` and `find` need none.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
 - `.set_reduced_motion(is_reduced: bool)`: Changes whether the user asked for less motion, as in the settings of the phone.
@@ -865,14 +945,31 @@ pass.
 - `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
 - `.settle()`: Advances the clock until only repeated animations move, servers have answered and no work is pending on other threads. It does not wait for timers.
 - `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
+- `enum BarIcons { AsTheSystem, Light, Dark }`: The icons that a phone draws over an app: the clock and the signs at the top, and the buttons at the bottom.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right.
 - `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
+- `struct Replay`: What somebody did in an app, played again without a window, with the clock and the answers of then. It can be asked what a `Headless` app can. In another version, a touch finds its element by what it says.
+- `Replay::open(file: impl AsRef<Path>, run: impl Fn() -> Result<(), Error>)`: Opens the file of a session with the app that it is of: `Replay::open("lost.aratu", notes::run)`.
+- `.length() -> Duration`: Returns how long the session is.
+- `.time() -> Duration`: Returns how far it is played.
+- `.play()`: Plays to the end. It fails if a finger does not find what it touched.
+- `.go_to(time: Duration)`: Plays to a time of the session. To one before it is played from the start, which takes some milliseconds, as nothing that an app did can be undone.
+- `.difference() -> Option<&Difference>`: Returns where the app first did something else than in the session, as another version does, or the same on a phone with other letters.
+- `.picture() -> Image`: Returns what the app shows.
+- `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what the app shows to a PNG file, and makes its folder.
+- `.tell(on_event: impl FnMut(&SessionEvent, &mut Self))`: Plays the rest of the session, and tells what somebody did, what servers answered and what could be read after it. `on_event` gets each event and the app as it was before the next one.
+- `.story() -> Vec<SessionEvent>`: Returns all that `tell` tells.
+- `struct Difference { at: Duration, why: String }`: Where an app that is played again does something else than it did.
+- `struct SessionEvent { at: Duration, what: String, came: Vec<String>, went: Vec<String> }`: Something that happened in a session, and what it changed on the screen.
+- `record_session(file: impl Into<PathBuf>) -> io::Result<()>`: Writes what is done in the app to a file, for `aratu replay` and `Replay::open`. Call it before `run`, and only for a user who agrees: `aratu docs tests` says what is in the file, and what is not.
+- `end_session()`: Ends the file of `record_session` here, as before a screen with what nobody else may see. The app goes on.
+- `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
@@ -894,6 +991,7 @@ sign.
 - `.clip(path: &Path, draw: impl FnOnce(&mut Self))`: Shows only inside of a path what `draw` draws.
 - `.fade(opacity: f32, draw: impl FnOnce(&mut Self))`: Fades what `draw` draws as one picture, so that nothing shows through its parts.
 - `struct Sketch`: What was drawn on a canvas.
+- `measure_text(text: impl Words, style: impl Into<TextStyle>) -> [f32; 2]`: Returns the width and the height that a text takes on a canvas, where it is laid out before it is drawn, as in a `memo` that several read. Reactive: it follows the text size of the user.
 - `enum Cap { Butt, Round, Square }`
 - `enum Join { Miter, Round, Bevel }`
 - `struct Stroke { width: f32, cap: Cap, join: Join, miter: f32, dashes: Vec<f32>, dash_offset: f32 }`: The style of a stroke. Joins sharper than `miter` are beveled. `dashes` has lengths drawn and skipped in turns; none for a solid line.
@@ -902,6 +1000,7 @@ sign.
 - `Stroke::new(width: f32)`
 - `.rounded()`: Rounds the ends and the corners.
 - `.dashed(lengths: impl Into<Vec<f32>>)`: Draws and skips these lengths in turns.
+- `.reach() -> f32`: Returns how far from its line it may be drawn, with its corners and its ends.
 - `struct Path`: A line, or the outline of a shape, in points from the top left corner of a canvas. A point that is not a number is left out.
 - `Path::new()`
 - `Path::line(points: impl IntoIterator<Item = Point>)`: A line through points.
@@ -915,11 +1014,13 @@ sign.
 - `.line_to(to: Point) -> &mut Self`: Draws a line to a point. The first one of a path only starts it.
 - `.quad_to(control: Point, to: Point) -> &mut Self`
 - `.cubic_to(first: Point, second: Point, to: Point) -> &mut Self`
+- `.curve_to(points: impl IntoIterator<Item = Point>) -> &mut Self`: Draws a line to the first of these points, and goes on through the others as `Path::curve` does.
 - `.arc_to(center: Point, radius: f32, from: f32, sweep: f32) -> &mut Self`: Draws a line to the start of an arc, and then the arc, with the angles of `Path::arc`.
 - `.close() -> &mut Self`: Goes back to where the line started.
 - `.bounds() -> Rect`: The box around the path, without the width of a stroke.
 - `struct TextStyle`: How a text on a canvas looks and lies to its point, by the names that a `text` element has for it. A size alone is a style too, and one that is used again may be a `const`.
 - `TextStyle::new(size: f32)`: A size in points, before the text size that the user chose in the system. The text starts at its point, on its baseline.
+- `.max_text_scale(scale: f32)`: Limits how much the text grows for a user who asks the system for large text, in a drawing that does not grow with it: 1.3 is a third more at most, and 1 as it is written.
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.weight(weight: Weight)`
 - `.bold()`
@@ -933,12 +1034,25 @@ sign.
 - `.max_lines(lines: u32)`: Limits the number of lines. A text that goes on ends with an ellipsis.
 - `.without_ellipsis()`: Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
 
-## images: Images in memory and their files, in `aratu::images`
+## images: Images in memory and their files, and pictures of elements, in `aratu::images`
 
 `image`, of `elements`, shows a file or an address by itself. This is for the pixels: to cut, to
 turn or to send a photo. It takes longer than a frame, so it goes in `background`:
 `images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
 the user comes from `pick_photos`, of `system`, or from `camera`.
+
+A receipt, a ticket or a score goes to other apps as a picture. `picture` makes one of an element that
+is on no screen, with the function that describes it on yours:
+
+```rust
+let file = cache_directory().join("Receipt.png");
+picture(360.0, move || receipt(order)).save_to(&file).await?;
+share_file(&file);
+```
+
+It is as high as its element, waits for the images in it, and has the theme, the colors and the letters
+of the app unless it is told others. The function runs on another thread, so it takes values, as those of
+`order.get_untracked()`, and no signals. `aratu docs receipt` is a whole screen that shares one.
 
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
@@ -963,11 +1077,27 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 - `enum Error { Unknown, Png(png::DecodingError), Jpeg(String), Empty, Io(std::io::Error), Unwritable }`
 - `enum Size { Whole, Covering(u32, u32), Within(u32, u32) }`: The size to decode to, in pixels: the original, one that covers a box, or one that fits in it.
 - `.of(width: u32, height: u32) -> (u32, u32)`: Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never upscales.
+- `picture(width: f32, element: impl FnOnce() -> Element + Send) -> Picture`: Makes a picture of an element that is not on the screen, this many points wide and as high as it gets. It is described on another thread, so give it values and no signals, and looks as it would in the app.
+- `struct Picture`: A picture that is being described. It is made once it is awaited.
+- `.pixels_per_point(pixels: f32)`: Sets how sharp the picture is: 3 as a phone, 1 for a small file.
+- `.appearance(appearance: Appearance)`: Has light or dark colors, whichever the app has now.
+- `.text_scale(scale: f32)`: Sets how large the letters are beside what is written. It is what the user chose otherwise.
+- `.background(color: Rgba)`: Sets the color behind the element, which is that of the app otherwise. It may be `Rgba::TRANSPARENT`.
+- `async .save_to(file: impl Into<PathBuf>) -> io::Result<()>`: Writes the picture to a file, for another app or the photos of the user, and makes its folder. Its name ends in `.png`, or in `.jpg` for a picture that has a photo in it.
 
 ## nodes: Elements that are changed by hand
 
-An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
-is for who keeps a tree of elements by hand, such as an editor or another framework.
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know, and with
+`in_sight` whether it is on the screen, as to count who saw it or to stop what moves:
+
+```rust
+let card = element_ref();
+let is_seen = card.in_sight(0.5);
+effect(move || if is_seen.get() { seen.update(|seen| *seen += 1) });
+```
+
+`.reference(card)` makes it that of an element. The rest is for who keeps a tree of elements by hand, such
+as an editor or another framework.
 
 - `.node(node: Node)`: Adds a node as a child. If it is elsewhere, it moves. When this goes, as the row of a list does, the node leaves it and waits as it is, to be put again or removed.
 - `struct Node`: An element that is put, changed and taken out by hand, and is but a number after `remove`. How it looks and moves takes a value, or a signal or a closure that is followed until the next one.
@@ -1003,6 +1133,7 @@ is for who keeps a tree of elements by hand, such as an editor or another framew
 - `struct ElementRef`: A handle to an element, to ask where it is.
 - `.frame() -> Option<Rect>`: Returns where the element is in the window, in points, while it is mounted.
 - `.node() -> Option<Node>`: Returns the element as a node, to put others in it by hand, while it is mounted.
+- `.in_sight(part: f32) -> Signal<bool>`: Returns a signal that tells whether at least this part of the element is on the screen: 0.5 is half of it, and 0.0 is any of it. What only covers it, such as a dialog, does not count.
 - `struct Rect { x: f32, y: f32, w: f32, h: f32 }`: A position and a size in logical pixels, relative to the layer.
 - `Rect::new(x: f32, y: f32, w: f32, h: f32)`
 - `.contains(x: f32, y: f32) -> bool`
@@ -1074,6 +1205,17 @@ are a type that implements `Arrange`: `size` returns how large the element is in
 `aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
 for behind the app and its texts.
 
+Until the app has drawn something, a phone shows a color, and an image in the middle if there is one. They
+are in `Cargo.toml`. A color that is not the one behind the app makes a flash, so `aratu run` compares them
+and tells what to write. An SVG has its own size, and a PNG a third of its pixels:
+
+```toml
+[package.metadata.aratu.launch]
+background = "#fdf6e3"
+dark-background = "#1b1a17"
+image = "assets/logo.svg"
+```
+
 - `main!`: Defines the entry points of an app from its `run` function, in the root of its library.
 - `run(config: Config, root: impl FnOnce() -> Element) -> Result<(), Error>`: Mounts the element returned by `root` in a window and runs until it closes.
 - `run_with(config: Config, root: impl FnOnce() -> Element, on_frame: impl FnMut(Tick) -> bool) -> Result<Report, Error>`: Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
@@ -1090,6 +1232,16 @@ for behind the app and its texts.
 - `.work() -> Duration`: Returns the CPU time of the frame, without the wait for vsync.
 - `struct Tick { frame: u64, time: Duration, delta: Duration, previous: Option<FrameSample> }`
 
+## around: An app in Swift, Java or Kotlin that shows this one as a screen of its own
+
+An app that exists, in Swift, Kotlin or React Native, can show this one as a screen. It gives a value as
+it opens it, which `given::<T>()` reads, and hears what `answer(value)` tells. `aratu docs existing-app`
+says how it is built for each phone, and what the code around it is. In a test `Headless::give(value)` is
+the app around, and `Headless::answers::<T>()` what it heard.
+
+- `given<T: DeserializeOwned>() -> Option<T>`: Returns what the app around gives this one as it shows it, such as the `id` of what to open, or `None` if there is no app around or it gives nothing. Reactive, as it may give something else later.
+- `answer(value: impl Serialize)`: Tells the app around something, such as what was chosen. `onAnswer` hears it in Swift, and `setOnAnswer` in Java and Kotlin, which may close the screen then.
+
 ## components: Ready-made controls, with one theme, in `aratu::components`, with the feature `components`
 
 A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet(is_open, content)`.
@@ -1098,6 +1250,18 @@ to a parent. Those of all elements come after `Element::from(button("Save"))`. T
 theme are functions, to be given with no parentheses: `.color(theme::accent)`. The name of a control
 prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
 failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
+
+Rows are given to a `card` as they are. They go to its edges, and it draws the line between them:
+
+```rust
+card()
+    .child(list_row("Wi-Fi").switch(has_wifi))
+    .child(list_row("Language").value("English").chevron().on_tap(open_languages))
+    .each(boats, |boat| boat.id, boat_row)
+```
+
+So a card of rows has no `.padding(0.0)` and no `separator()`. What else is in it, such as a `heading`
+or a `button`, has its padding.
 
 - `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
 - `struct Page`
@@ -1135,9 +1299,9 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`
 - `caption(content: ~text) -> Element`: A small text that explains another element.
-- `card() -> Element`: A box for things that belong together.
+- `card() -> Element`: A box for things that belong together. Rows go to its edges, with a line between them that begins at their words, and what else is in it has its padding.
 - `separator() -> Element`: A thin line between two elements.
-- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
+- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings. It goes to the edges of the `card` or the page around it.
 - `struct ListRow`
 - `.subtitle(subtitle: ~text)`
 - `.below(element: impl Into<Element>)`: Puts an element under the texts, such as a `progress_bar`.
@@ -1152,9 +1316,9 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.danger()`: Has the title in the color for what cannot be taken back, such as deleting an account.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`
-- `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while there is no `image`. A screen reader passes over it, for the name is beside it.
+- `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while no `image` is there. A screen reader passes over it, for the name is beside it.
 - `struct Avatar`
-- `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image over the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
+- `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image in place of the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
 - `.size(size: f32)`: Sets how wide and tall it is, which is 40 points if not set.
 - `.color(color: ~Rgba)`: Puts the letters on a color, such as one of this person's own.
 - `badge<Kind>(count: ~text) -> Badge`: A count on a spot of color, for what is new. It is not there for 0, and says "99+" for more than that. A word, such as "New", is shown as it is.
@@ -1206,6 +1370,19 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.disabled(disabled: ~bool)`: Shows its text and takes no other while `disabled` is true. The return key passes over it.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
 - `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called. A field that is disabled is right with any text.
+- `number_field<V: FieldNumber>(value: Signal<V>, range: ~RangeInclusive<V::Number>) -> NumberField<V>`: A field for a number in a range, as `1..=9_999` or `0.0..`. Its signal has an integer, a float or an `Option` of one: what is typed once it is in the range, and until then the number from before. An empty field is `None`.
+- `struct NumberField`
+- `.label(label: impl Into<String>)`: Shows a label over the field.
+- `.placeholder(placeholder: impl Into<String>)`
+- `.decimals(decimals: u8)`: Writes the number with so many decimals, as 2 for a price, and rounds to them what is typed.
+- `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Send`.
+- `.on_submit(handler: impl FnMut(V))`: Called with the number on the return key, if nothing is wrong with it.
+- `.on_blur(handler: impl FnMut(V))`: Called with the number when the field is left, as to send it once and not at each digit.
+- `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
+- `.disabled(disabled: ~bool)`: Shows its number and takes no other while `disabled` is true. The return key passes over it.
+- `.error(error: ~text)`: Shows what is wrong with the number, while there is such a text. That it is none, or not in the range, the field tells by itself.
+- `.required(form: Form)`: Has `form.check()` find the field wrong while it has no number in the range, also if it is empty.
+- `.check(form: Form, problem_in: impl Fn(V) -> Option<text>)`: Shows what `problem_in` returns for the number, once the user left the field or `form.check()` was called, which also finds wrong what is not in the range.
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
@@ -1242,10 +1419,23 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `struct Wheel`
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
 - `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
+- `calendar_view(looks: impl Fn(Date) -> DayLook) -> Calendar`: A month that only shows something for each day, such as how much was done on it: what `looks` returns, which is called again when a signal changes that it read. No day is chosen in it.
 - `struct Calendar`
 - `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `.looks(looks: impl Fn(Date) -> DayLook)`: Shows more on each day of the range than its number, as `calendar_view` does: what is booked, what a day costs.
+- `.month(month: Signal<Date>)`: Binds the month that is shown to a signal of a day in it, both ways, as to load what it shows.
+- `struct DayLook`: What a day of a calendar shows beside its number. Its color is the accent of the theme, if it is given no other.
+- `DayLook::plain()`: A day with its number alone.
+- `DayLook::filled()`: A day on a disc. Its number is in a color that can be read on it.
+- `DayLook::ring(part: f32)`: A day in a ring of which a part is drawn, from 0 to 1, as for how much was done on it.
+- `.color(color: Rgba)`: Sets the color of the disc or the ring, and of the text on a day with neither.
+- `.band(color: Rgba)`: Puts a band behind the day. It is one with that of the day before and the day after if they have the same color, as for a stay.
+- `.dot(color: Rgba)`: Adds a dot under the number, as for an event. Three are shown at most.
+- `.text(words: impl Words)`: Writes something short under the number, such as a price, in place of the dots.
+- `.disabled()`: Shows the day as one that is not to be had, such as one that is booked. It cannot be chosen.
+- `.label(label: impl Into<String>)`: Sets what a screen reader says after the date: "2 of 3 done". Without it that is the part of the ring and the text.
 - `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
-- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
+- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it, and a keyboard that it covered comes back. It can be anywhere in the tree, where it takes no space.
 - `struct Dialog`
 - `.message(message: impl Into<String>)`
 - `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.
@@ -1278,7 +1468,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `struct Toast`: What a toast says, and what it offers to do about it.
 - `Toast::new(text: impl Into<String>)`
 - `.action(label: impl Into<String>, on_tap: impl FnOnce())`: Adds a button, such as one that takes back what was done. A tap on it closes the toast.
-- `.duration(duration: Duration)`: Sets how long it stays, which is three seconds if not set, and six with an action.
+- `.duration(duration: Duration)`: Sets how long it stays, which is three seconds if not set, and six with an action. With an action it stays a minute at least while a screen reader is on, whose user has to get to the button first.
 - `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
 - `spinner() -> Element`: An arc that turns while something of unknown length goes on.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`
@@ -1286,7 +1476,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
-- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
+- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. For a user who asked for more contrast, texts have at least 7:1 on the colors they are on, and borders 3:1, as WCAG has it. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`
@@ -1298,11 +1488,21 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `theme::on_accent() -> Rgba`
 - `theme::danger() -> Rgba`
 
-## system: Values on the disk, secrets, links, sharing, photos and the clipboard, in `aratu::system`, with the feature `system`
+## system: Values on the disk, secrets, links, sharing, photos, files and the clipboard, in `aratu::system`, with the feature `system`
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
+
+`pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
+They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+What is large and can be fetched again goes to `local_directory()`, which no backup has.
+`save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
+to another app. None of them needs a permission.
+
+`save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
+one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
+it is until `answer_requests_with(Permission::Granted)`.
 
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
@@ -1311,6 +1511,9 @@ while that screen is there, and `keep_awake(is_playing)` while a signal is true.
 and not for a button, as the system shows its dialog a few times a year and nothing the other times.
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
+`load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
+app for iPhones: `aratu docs sdks`.
+
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
@@ -1318,19 +1521,31 @@ Android opens the page of the app in its store, which is only right after a tap 
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
 - `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
 - `copy(text: &str)`: Puts a text on the clipboard.
+- `copy_image(path: impl AsRef<Path>)`: Puts an image on the clipboard, from a file of the app.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
+- `async save_to_photos(path: impl AsRef<Path>) -> bool`: Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone asks the user before the first one.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
 - `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
+- `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.
+- `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
+- `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
+- `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once its first screen is there, so that it opens as if it had none. In a test and on other systems there is none to load.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
+- `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
+- `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.
+- `saved_photos() -> Vec<PathBuf>`: Returns the photos and the videos that a headless app added to those of the user, in order, for tests. `answer_requests_with` says whether the user lets it.
 - `answer_requests_with(answer: Permission)`: Sets how the user answers when a headless app requests a permission, for tests: `Denied` at first. An answer stays, as on a phone, until the app comes back from `open_settings`.
 - `copied() -> Option<String>`: Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as another app would.
+- `copied_image() -> Option<PathBuf>`: Returns the file whose image is on the clipboard of a headless app, for tests.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
@@ -1416,6 +1631,351 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.is_granted() -> bool`
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
+## location: Where the phone is, and how far one place is from another, in `aratu::location`, with the feature `location`
+
+After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,
+and `follow(Accuracy::Exact)`, in the function of a screen, a signal that goes with it until that screen
+closes. `here.place.distance_to(shop.place)` is in meters. `Rough` is for the weather and the shops around,
+and is there at once. `Exact`, for a map or a run, costs battery. `NotAllowed` has a button that calls
+`open_settings()`, of `system`, and `TurnedOff` says to turn it on for the whole phone. It looks for
+nothing while the app is out of sight.
+
+An app that needs no more than the part of the town says `location = "rough"` under
+`[package.metadata.aratu]`, and does not ask for the street. In a test nobody allows it and it is not
+found: `answer_requests_with(Permission::Granted)`, of `system`, and
+`set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
+
+- `enum Error { NotFound, NotAllowed, TurnedOff }`: Why it is not known where the phone is.
+- `permission() -> Permission`: Returns whether the user lets the app know where the phone is. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to let the app know where the phone is, if that is undecided. They may choose to only tell the part of the town.
+- `async find(accuracy: Accuracy) -> Result<Position, Error>`: Finds out where the phone is. It needs the permission. The longer it takes, the less exact it may be, and after half a minute it is `NotFound`.
+- `follow(accuracy: Accuracy) -> Memo<Result<Position, Error>>`: Follows where the phone is until the scope that called it ends, and pauses while the app is out of sight. It begins once there is the permission, and is `NotFound` at first.
+- `struct Place { latitude: f64, longitude: f64 }`: A place on the earth, in degrees: less than zero is south or west.
+- `Place::new(latitude: f64, longitude: f64)`
+- `.distance_to(other: Self) -> f64`: Returns how many meters it is to another place, in a straight line over the ground.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `enum Accuracy { Rough, Exact }`: How exact a place has to be. What is more exact takes longer to find, and more of the battery.
+- `struct Position { place: Place, accuracy: f64, altitude: Option<f64>, speed: Option<f64>, course: Option<f64>, time: Moment }`: Where the phone was at a moment.
+- `Position::at(place: Place)`: A position of now that is 5 meters off, for tests.
+- `set_position(position: Result<Position, Error>)`: Moves the phone of a headless app, for tests, as in `set_position(Ok(Position::at(harbor)))`. At first it is `NotFound`.
+
+## maps: A map of tiles, with pins, ways and zones, in `aratu::maps`, with the feature `maps`
+
+`map(tiles, camera)` is a map that a finger drags, and two zoom and turn. Aratu draws it, the same on both
+phones, and it needs the images of somebody who makes a map: `Tiles::url`, with their address, their key
+and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderforest. The server of
+OpenStreetMap itself is not for an app with many users.
+
+```rust
+let tiles = Tiles::url("https://tiles.example/{z}/{x}/{y}@2x.png?key=…").credit("© OpenStreetMap contributors");
+let camera = MapCamera::new(harbor, 13.0);
+map(tiles, camera).pins(shops, |shop| shop.id, |shop| shop.place, shop_pin).on_tap(move |_| chosen.set(None))
+```
+
+`camera` is a signal: `camera.go_to(shop.place, 16.0)` flies there, `camera.show(places, Insets::all(40.0))`
+has all of them in sight, and `camera.bounds()` is what is seen, to ask a server for what is there. A pin is
+any element, of 44 points where it is tapped, and has its place in its middle. Thousands of them need
+`.in_clusters(|count| …)`. `.line` is a way, `.area` a zone, and `.here` the user, as `location` knows it.
+
+`open_way_to(shop.place)` leads there, in the app for maps of the phone. A small map in a page that
+scrolls goes in a `column().hit_test(HitTest::Nothing)`, so that fingers scroll the page. In a test tiles are
+colors: `Tiles::new(|_| images::blank([1, 1], Rgba::WHITE).into())`. `aratu docs places` is a whole screen.
+
+- `struct Map`
+- `.pin(place: ~Place, pin: Element)`: Puts an element at a place, or at one that a signal changes. It has the place in its middle, and `.slide([0.0, -0.5])` has it stand there. It is as large at any zoom, and over what came before.
+- `.pins<T: Clone + PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, place: impl Fn(&T) -> Place, pin: impl Fn(Signal<T>) -> Element)`: Puts an element at the place of each item, those in the south over those in the north. Only the ones near what is seen are made, so there may be thousands. The key is as in `each`.
+- `.in_clusters(cluster: impl Fn(usize) -> Element)`: Has one element stand for the last `pins` where they would lie on each other: it is made of how many there are, and a tap on it goes to where they are apart.
+- `.line(places: ~Vec<Place>, stroke: Stroke, color: ~Rgba)`: Draws a line from place to place, as a way or a border. It is as wide at any zoom, and under the pins.
+- `.area(places: ~Vec<Place>, color: ~Rgba)`: Fills what is inside of a line from place to place and back to the first, as a zone. A `line` around the same places is its border.
+- `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones, which zoom, only the first is told.
+- `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
+- `.here(here: impl Fn() -> Option<(Place, f64)>)`: Shows where the user is, once that is known: the place, and how many meters it may be off, as `follow` of `location` tells both.
+- `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.
+- `struct Bounds { south_west: Place, north_east: Place }`: A box on the earth, by two of its corners. Its west is east of its east if it goes over the date line.
+- `Bounds::new(south_west: Place, north_east: Place)`
+- `Bounds::around(places: impl IntoIterator<Item = Place>) -> Option<Self>`: Returns the smallest box with all of some places in it, or `None` if there are none.
+- `.contains(place: Place) -> bool`: Returns whether a place is in it or on its edge.
+- `.center() -> Place`: Returns the place in the middle of it.
+- `struct Place { latitude: f64, longitude: f64 }`: A place on the earth, in degrees: less than zero is south or west.
+- `Place::new(latitude: f64, longitude: f64)`
+- `.distance_to(other: Self) -> f64`: Returns how many meters it is to another place, in a straight line over the ground.
+- `struct MapCamera`: Where a map looks: the place in its middle, how near that is, and which way is up. It is the same for all who have a copy.
+- `MapCamera::new(place: Place, zoom: f64)`: Looks at a place from a zoom: from 4 a country is seen, from 11 a city, and from 16 a street. Make it while the screen is described, as a signal.
+- `.place() -> Place`: Returns the place in the middle of the map. Reactive, as are the zoom, the bearing and the bounds.
+- `.zoom() -> f64`: Returns how near it is: each one more is twice as near.
+- `.bearing() -> f64`: Returns which way is up, in degrees clockwise from the north.
+- `.bounds() -> Bounds`: Returns the box around all that is seen.
+- `.set(place: Place, zoom: f64)`: Looks at another place at once.
+- `.go_to(place: Place, zoom: f64)`: Goes to another place. If that is far away, the way there shows both.
+- `.turn_to(bearing: f64)`: Turns the map until a direction is up, in degrees clockwise from the north: 0 for a compass that is tapped.
+- `.show(places: impl IntoIterator<Item = Place>, room: Insets)`: Goes to where all of some places are seen, with room at the sides, as for what lies over the map. It is there at once while the map is not on the screen yet.
+- `.place_at(point: [f32; 2]) -> Place`: Returns the place that is at a point of the map, from its top left corner.
+- `.point_of(place: Place) -> [f32; 2]`: Returns where a place is on the map, from its top left corner. Reactive.
+- `open_in_maps(place: Place, name: &str)`: Shows a place in the app for maps of the phone, with a name.
+- `open_way_to(place: Place)`: Shows the way to a place, from where the user is, in the app for maps of the phone.
+- `struct Tile { z: u8, x: u32, y: u32 }`: One of the images of a map: at the zoom `z` there are 2 to the `z` of them from west to east, by `x`, and as many from north to south, by `y`.
+- `struct Tiles`: The images that a map is made of, from a server, the disk or the app itself.
+- `Tiles::new(image: impl Fn(Tile) -> ImageSource)`: Tiles whose image is what a function returns, which may read signals, such as whether it is dark.
+- `Tiles::url(address: &str)`: Tiles of a server, by an address with `{z}`, `{x}` and `{y}` in it. Whoever makes the map says what has to be in it more, such as a key, and what `credit` they ask for.
+- `.side(points: f32)`: Sets how many points wide a tile is shown: 256 by default, also for one that has 512 pixels, which is sharp on a phone then.
+- `.zooms(zooms: RangeInclusive<u8>)`: Sets for which zooms there are tiles, 0 to 19 by default. A map goes two farther with the last ones.
+- `.credit(words: impl Into<String>)`: Writes who made the map in its corner, which most of them ask for.
+
+## charts: Charts of lines, areas, bars and parts, in `aratu::charts`, with the feature `charts`
+
+`chart(items, |item| item.date)` with `.line`, `.area` or `.bars` is a whole chart: its scale has round steps,
+days, hours, money and names are written as the user does, and no label is on another. Give it the items of
+the app as they are, in a signal, a `Vec` or a closure:
+
+```rust
+chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0)
+chart(spent, |it| it.on.start_of_month()).bars("Spent", |it| it.amount).written_as(|value| money(value, "EUR"))
+chart(hours, |hour| hour.at).line("Air", |hour| hour.air).line("Water", |hour| hour.water).smooth()
+```
+
+Where an item is, is a `Date`, a `Moment`, a number or a `String`. Bars of one day or one name add up, and a
+value of `None` is a gap. Several `bars` are beside each other, or on each other with `.stacked()`. The colors
+come by themselves, eight that everybody can tell apart; `.color(theme::danger)` right after a series paints it.
+
+A finger that is held, taps or goes sideways reads the nearest item, in a bubble. With `.selected(item)`, a
+`signal(None)`, the page shows it instead, as in its title: `nights[at]` for `Some(at)`. `.visible(30)` shows so
+many at a time, of any number of them, and a finger drags and zooms.
+
+`donut_chart(items, |item| (item.kind, item.amount))` and `share_bar` are parts of a whole, with a row for each.
+`bar_list` has a lying bar for each name, for those that are long or many. `sparkline(values)` is a line for a
+row of a list: `list_row("Oslo").trailing(Element::from(sparkline(temperatures)).width(90.0))`.
+
+Leave out a card or a title of your own if it only repeats the name. A chart moves as its data changes, and says
+what it shows to a screen reader. In a test `app.find("Steps")` has that as its `value`, and `app.increase("Steps")`
+goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
+as a gauge, is drawn on a `canvas`.
+
+- `chart<T, A: Along>(items: ~Vec<T>, along: impl Fn(&T) -> A) -> Chart<T>`: A chart of items, by where each is from one side to the other: its day, its moment, a number or its name. What it shows of them is `line`, `area` or `bars`.
+- `struct Chart`
+- `.line<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A line through a value of each item, with its name. It ends where a value is missing, and begins again after it.
+- `.area<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A line that is filled down to zero.
+- `.bars<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A bar for each item. Those of one day or one name are one bar, which is as high as all of them, so that `|item| item.date.start_of_month()` in `chart` has a bar for each month.
+- `.color(color: ~Rgba)`: Paints the last line, area or bars in another color than the next of the eight.
+- `.stacked()`: Puts the bars, and the areas, on each other instead of side by side.
+- `.smooth()`: Draws a smooth line from value to value, which goes no higher and no lower than they are.
+- `.level(name: impl Into<String>, value: ~f32)`: A line across the chart at a value that has a name, such as a goal or a mean.
+- `.written_as(write: impl Fn(f64) -> String)`: Writes the values in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
+- `.visible(items: usize)`: Shows so many items at a time, the last ones first. A finger drags the others in and two of them zoom, and it reads where it is held or taps.
+- `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger reads, for the page to show it. The chart marks it, also if the app sets it, and shows no bubble.
+- `.label(label: ~text)`: Names the chart for assistive technologies. Without it the names of what it shows are its name.
+- `.height(points: f32)`: Sets the height in points. Without this it is 220, and more for a user who has large letters.
+- `bar_list<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: A bar that lies for each of the names, with its amount. It is for names that are long, or more than have room under `bars`.
+- `donut_chart<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: A ring of parts, with their names, amounts and percentages under it, or beside it where there is room. Those with one name are one part, and more than eight are seven and the rest.
+- `share_bar<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: One bar of parts, with their names, amounts and percentages under it: what a phone's storage is full of.
+- `struct Parts`
+- `.color(color: impl Fn(&T) -> Rgba)`: Gives each part a color of its own, instead of the next of the eight.
+- `.written_as(write: impl Fn(f64) -> String)`: Writes the amounts in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
+- `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger tapped, for the page to show it. A second tap ends it.
+- `.middle(element: impl Into<Element>)`: Puts an element in the middle of a `donut_chart`, instead of the sum or the part that is tapped.
+- `sparkline<V: Measured + Clone>(values: ~Vec<V>) -> Sparkline`: A small line of values with a dot at the last, for a row of a list or beside a number. It goes from their lowest to their highest, and is hidden from assistive technologies without a `label`.
+- `struct Sparkline`
+- `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
+- `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
+
+## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
+
+`rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or
+boxes to check, and `rich_text` shows the same to who only reads it. The text is a `RichText`, which `saved` and
+`persisted` keep as Markdown:
+
+```rust
+let editor = Editor::of(persisted("note", RichText::from_markdown("# Trip\n- [ ] Passport")));
+page("Note").child(rich_area(editor).placeholder("Write something")).footer(format_bar(editor))
+```
+
+Make the `Editor` once, for the area and for its bar. Signs become what they are in Markdown as they are typed,
+`- ` at the start of a line and `**bold**` in it, and an address becomes a link. The keys, the menu and the undo of the
+phone know the styles, and what is copied keeps them, also between apps. The look is that of `text_area`: give it a
+`font_size` and a `color`, and a `card` around it.
+
+A button of yours calls `editor.toggle(&Mark::Bold)` and is on where `editor.has(&Mark::Bold)`, or comes after those of
+the bar as a `child` of it. `editor.toggle(&Mark::link(address))` makes a link of what is selected. For a name, show who
+fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` on a tap: it is one letter then, and
+`rich_text(text).on_mention(|id| …)` hears a tap on it, as `on_link(open_url)` and `on_check` do.
+
+A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
+test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
+the `notes` example keeps such texts in a database.
+
+- `rich_area(editor: Editor) -> Element`: A field of several lines for a text with styles. It takes the style properties of `text`, and those of a `text_area`, such as `placeholder`, `focused` and `max_lines`.
+- `format_bar(editor: Editor) -> Element`: A bar of buttons for what is written in a `rich_area`: headings, bold and other letters, lists, and steps back. As the `footer` of a `page` it stands over the keyboard. Its children come after them.
+- `struct Editor`: A text that is being written, with what is selected in it. The same one is for the `rich_area` that shows it and for its `format_bar`, or the buttons of the app that change it.
+- `Editor::new(text: impl Into<RichText>)`: Begins with a text, or with Markdown in a `RichText::from_markdown`.
+- `Editor::of(text: Signal<RichText>)`: Edits the text of a signal, such as a `persisted` one.
+- `.text() -> RichText`: Returns the text. Reactive.
+- `.set_text(text: impl Into<RichText>)`: Puts another text there, with the caret at its end and nothing to undo.
+- `.selection() -> Range<usize>`: Returns what is selected, in bytes of `text().plain()`. Reactive.
+- `.has(mark: &Mark) -> bool`: Returns whether what is selected has a style, or what is typed next. Reactive.
+- `.toggle(mark: &Mark)`: Gives a style to what is selected, or takes it if all of it has it. With nothing selected, what is typed next has it.
+- `.link() -> Option<String>`: Returns the address of the link that what is selected begins in, or that the caret is in. Reactive.
+- `.line() -> LineKind`: Returns what the first line of what is selected is. Reactive.
+- `.toggle_line(kind: LineKind)`: Makes the lines of what is selected headings, items or quotes, or plain ones if they are that.
+- `.set_line(kind: LineKind)`: Makes the lines of what is selected this.
+- `.indent()`: Puts the items that are selected a level deeper, in the one before them.
+- `.outdent()`: Takes the items that are selected a level out.
+- `.insert(text: impl Into<RichText>)`: Puts a text in the place of what is selected, and the caret after it.
+- `.typed_after(sign: char) -> Option<String>`: Returns what was typed after a sign, up to the caret, as `an` after `@an`. Reactive.
+- `.mention(sign: char, name: &str, id: &str)`: Puts what stands for something in the place of the sign and of what was typed after it, as the name of a person for `@an`. It is one letter to the caret, and goes with one press.
+- `.can_undo() -> bool`: Returns whether there is something to undo. Reactive.
+- `.can_redo() -> bool`: Returns whether there is something that was undone. Reactive.
+- `.undo()`
+- `.redo()`
+- `enum LineKind { Plain, Heading(u8), Bullet, Number, Check(bool), Quote, Code }`: What a line is.
+- `.is_item() -> bool`: Whether the line is an item of a list.
+- `enum Mark { Bold, Italic, Underline, Strike, Code, Highlight, Link(Rc<str>) }`: A style of letters.
+- `Mark::link(address: &str)`: A link to this address.
+- `struct RichText`: A text with words in bold, headings, lists and links. A place in it is a byte of `plain()`, where each line but the last ends with `\n`. A clone shares the lines.
+- `RichText::from_html(page: &str)`: Reads HTML, as of a mail or of what somebody copies: its paragraphs, headings, lists, quotes, links and what is bold, italic or struck. What else a page has, as its colors, is left out.
+- `.to_html() -> String`: Writes it as HTML, for a mail or a site. `from_html` reads it as it was. A link that would run a script is only its words.
+- `.to_markdown() -> String`: Writes it as Markdown, with `<u>` for a line under letters, which Markdown has no sign for. `from_markdown` reads it as it was.
+- `RichText::from_markdown(text: &str)`: Reads Markdown: headings, lists, boxes, quotes, code, links and what is bold, italic, struck or marked. A line is a line, and what else there is, as a table, stays as it is written.
+- `RichText::new()`
+- `.plain() -> String`: Returns the letters without their styles.
+- `.len() -> usize`: Returns how many bytes `plain()` has.
+- `.is_empty() -> bool`: Returns whether it has no letter, no heading and no item.
+- `.slice(range: Range<usize>)`: Returns a part of it. A few words of a heading are only words, and the whole line is a heading.
+- `.replace(range: Range<usize>, by: impl Into<Self>)`: Puts a text in the place of a part of this one. If it has several lines, the last of them goes on with what comes after the part.
+- `.mark(range: Range<usize>, mark: &Mark)`: Gives a style to a part of the letters.
+- `.unmark(range: Range<usize>, mark: &Mark)`: Takes a style from a part of the letters.
+- `.is_marked(range: Range<usize>, mark: &Mark) -> bool`: Returns whether all letters of a part have a style, and there is one.
+- `.kind_at(at: usize) -> LineKind`: Returns what the line of a place is.
+- `.set_kind(range: Range<usize>, kind: LineKind)`: Makes the lines of a part headings, items or what else a line may be.
+- `rich_text(text: ~RichText) -> RichView`: Shows a text with its headings, its lists and its links, as `rich_area` does while it is written.
+- `struct RichView`
+- `.on_link(handler: impl FnMut(&str))`: Called with the address of a link that is tapped, as for `open_url`.
+- `.on_mention(handler: impl FnMut(&str))`: Called with what a name that is tapped stands for.
+- `.on_check(handler: impl FnMut(RichText))`: Called when a box is tapped, with the text as it is then: `on_check(move |changed| list.set(changed))`.
+
+## media: Sounds and films, in `aratu::media`, with the feature `media`
+
+`Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
+the player while the screen is described: it ends with it. `toggle()`, `seek_by(15.0)`,
+`set_speed(1.5)` and `slider(player.progress())` are for its controls, `is_playing()` says which icon the
+button has, and `error()` why nothing is heard: `play()` tries again then. In a feed,
+`video(player).autoplay()` plays with no sound while it is on the screen.
+
+For one thing after the other, make a `Player::empty()` above the `stack`, and call `load(next)` and
+`play()` as its `state()` becomes `PlayerState::Ended`. With `background-audio = true` under
+`[package.metadata.aratu]` and `player.set_now_playing(NowPlaying::new("Low tide"))` it goes on out of
+sight, with its buttons on the lock screen. Google Play then asks what the app plays there, and for a
+video that shows it. `aratu docs episode` is a whole screen, and `aratu docs clips` a feed.
+
+What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!("bell.wav"))`: it is
+loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
+be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
+app. Linux and Windows play nothing yet.
+
+- `enum MediaButton { Play, Pause, Toggle, Next, Previous, Forward, Back, SeekTo(Duration) }`: A button outside of the app, on the lock screen, on headphones or in a car.
+- `struct NowPlaying`: What the lock screen, headphones and a car show of what plays.
+- `NowPlaying::new(title: impl Into<String>)`
+- `.artist(artist: impl Into<String>)`
+- `.album(album: impl Into<String>)`
+- `.artwork(artwork: impl Into<MediaSource>)`: Shows an image beside it: an address, a file or the bytes of one, square and of some 600 pixels.
+- `enum Error { Unreachable, NotFound, Unsupported, Failed(String) }`: Why something does not play.
+- `enum PlayerState { Loading, Paused, Playing, Waiting, Ended, Failed(Error) }`: What a player does. `play` may be called in each of them.
+- `struct Player`: Plays an address, a file, or bytes that are in the app. It ends with the screen or the scope that made it, and what it returns is reactive.
+- `.set_now_playing(what: impl Into<NowPlaying>)`: Shows this of it on the lock screen, with buttons, and lets it go on out of sight. The app needs `background-audio = true` under `[package.metadata.aratu]` for that.
+- `.on_next(handler: impl FnMut())`: Called for the button to the next one, on the lock screen, on headphones or in a car. There is none without this.
+- `.on_previous(handler: impl FnMut())`: Called for the button to the one before.
+- `Player::new(source: impl Into<MediaSource>)`: Creates a player of something, which it loads: it is ready to play then, and knows how long that is. Make it while the screen is described, and not in a handler.
+- `Player::empty()`: Creates a player with nothing to play yet: for one that the whole app has, above its `stack`, and that gets one thing after the other with `load`.
+- `.load(source: impl Into<MediaSource>)`: Loads something else in the place of what there is, and waits for `play`.
+- `.play()`: Plays, once there is enough to begin with. What has ended begins again, and what failed is tried again.
+- `.pause()`
+- `.toggle()`: Pauses if it plays, and plays if not, as the one button for both does.
+- `.seek(to: Duration)`: Goes to a place, and goes on there if it plays.
+- `.seek_by(seconds: f32)`: Goes on by so many seconds, or back by a negative number.
+- `.set_speed(speed: f32)`: Plays at another speed, from 0.25 to 4: a voice stays as high as it is.
+- `.set_volume(volume: f32)`: Sets how loud it is beside what else is heard, from 0 to 1. The user has the volume of the phone.
+- `.set_looping(is_looping: bool)`: Begins again at the end, without a pause, until this is false.
+- `.is_playing() -> bool`: Returns whether it was told to play and nothing stopped it, also while it loads: for the button that pauses it then.
+- `.state() -> PlayerState`: Returns what it does, and why it does not play if it failed.
+- `.error() -> Option<Error>`: Returns why it does not play, if it failed.
+- `.position() -> Duration`: Returns how far it is. What reads it runs again as it goes on, some times a second.
+- `.duration() -> Option<Duration>`: Returns how long it is, once that is known. What is sent live has no end.
+- `.film_size() -> Option<[f32; 2]>`: Returns the width and the height of its picture in pixels, if it is a film and that is known.
+- `.speed() -> f32`
+- `.volume() -> f32`
+- `.is_looping() -> bool`
+- `.progress() -> Signal<f32>`: Returns the part that was played, from 0 to 1, for a `slider(player.progress())`: what it is set to is where the player goes.
+- `struct Sound`: A short sound, such as that of a key or a bell, which is loaded ahead and heard at once. It is silent if the phone is, and what other apps play goes on.
+- `Sound::new(source: impl Into<MediaSource>)`: Loads a sound of some seconds at most, from bytes that are in the app or from a file: make it with the screen that plays it. The same bytes are loaded once.
+- `.volume(volume: f32)`: Returns the sound as loud as this beside what else is heard, from 0 to 1.
+- `.play()`: Plays it, also while it is still heard from the last time.
+- `enum MediaSource { Url(Arc<str>), File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: What a player or a sound plays: an address, a file, or bytes that are in the app. A text with `://` in it is an address, and another one the path of a file.
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
+- `end_call()`: Ends the call of a headless app, for tests: what stopped for it goes on.
+- `load_with(answer: impl Fn(&MediaSource) -> Result<Duration, Error>)`: Answers for what the players of a headless app load, for tests: returns how long it is, or why it does not play. Without it everything is a minute long.
+- `now_playing() -> Option<NowPlaying>`: Returns what the lock screen shows of a headless app, for tests.
+- `played() -> Vec<MediaSource>`: Returns what a headless app has played so far, in the order in which each began, for tests.
+- `playing() -> Vec<Playing>`: Returns what a headless app plays at the moment, for tests. What waits for the network is not there.
+- `press(button: MediaButton)`: Presses a button on the lock screen or on the headphones of a headless app, for tests.
+- `pull_headphones()`: Pulls out the headphones of a headless app, for tests, or begins the music of another app. Either stops what is heard of this one.
+- `struct Playing { source: MediaSource, position: Duration, speed: f32, volume: f32 }`: Something that a headless app plays at the moment, and how.
+- `video(player: Player) -> Video`: Shows the film of a player, in a box of 16 by 9 as wide as there is room, unless its size is set. It stops as it leaves the screen, and takes no more than an image until it plays.
+- `struct Video`
+- `.poster(poster: impl Into<ImageSource>)`: Shows an image until the film begins.
+- `.fit(fit: Fit)`: Sets how the film and its poster go in the box: all of them is in it by default, and `Fit::Cover` fills it and cuts what is too much.
+- `.autoplay()`: Plays by itself with no sound, again and again, while half of it is on the screen: for a feed. A tap may set the volume. Who asked for less motion gets the poster, until something calls `play`.
+- `.size(width: f32, height: f32)`
+- `.width(width: ~f32)`
+- `.height(height: ~f32)`
+- `.flex(share: ~f32)`: Takes a share of the room that is left, as `flex` does of any element.
+- `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
+- `.radius(radius: f32)`
+
+## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
+
+A film to see on the way, or the photos of a day without a signal: they come and go while another app is
+open too, and after the system has ended this one. `fetch` is for all that a screen waits for.
+
+```rust
+let film = download(address, local_directory().join("films/harbor.mp4"));
+film.title("Harbor").start();
+upload("Photos of Ana", Request::post(address, "").file("photo", "boat.jpg", path)).start();
+```
+
+The same file is the same transfer wherever it is asked for, so a row and a page need no signal between them:
+`film.state()`, `film.progress()` and `film.bytes()` are read as signals are. An upload has the name that you
+give it. `transfers()` are all that were started and not removed, for a screen that lists them.
+
+`stop()` keeps what is there, and `start()` goes on from it, also after an error. `remove()` ends it and
+deletes the file. It is tried again by itself: a server that is busy, a connection that breaks and a phone
+without a network are nothing to tell the user, and `State::Failed` is what a second tap may mend. The server
+has to give an `ETag` for a file to go on from the middle. `finished().await` waits for the end, and the app
+may be opened again before that, so what has to follow is asked of `state()` as it opens.
+
+A `title` says that the user began it: Android shows it in a notification, with a button that stops it, and lets
+it take as long as it needs. Without one it may pause after some minutes. `unmetered()` waits for Wi-Fi.
+Who closes an app in the list of open ones on an iPhone ends its transfers until it is opened again.
+
+In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
+`app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
+
+- `enum State { Idle, Waiting, Going, Stopped, Done, Failed(Error) }`: How far a transfer is.
+- `struct Bytes { done: u64, whole: Option<u64> }`: How many bytes are there or were sent, and of how many, if the server said so.
+- `struct Transfer`: A file that is fetched, or a request with files that is sent. It goes on while the app is out of sight, and after the system has ended it. Copies are the same transfer.
+- `.name() -> String`: Returns the name of an upload, or the place of a download, as `data/harbor.mp4`.
+- `.title(title: impl Into<String>)`: Tells what it is to the user, who started it. With a title, Android 14 and later goes on with it as long as it takes, and shows it in a notification. Without one it may pause there after some minutes.
+- `.unmetered()`: Waits for a network that does not cost by the byte, such as Wi-Fi.
+- `.start()`: Begins, or goes on after `stop` or an error. One that is under way or done stays as it is.
+- `.stop()`: Stops, and keeps what is there for `start` to go on from.
+- `.remove()`: Ends it and forgets it, with the file of a download, whether that is whole or not.
+- `.state() -> State`: Returns how far it is. Reactive.
+- `.progress() -> f32`: Returns how much of it is done, from 0 to 1, as a `progress_bar` takes it. Reactive. It is 0 as long as the server has not said how long the file is.
+- `.bytes() -> Bytes`: Returns how many bytes are done, and of how many. Reactive.
+- `.answer() -> Option<Response>`: Returns what the server answered, also if that was an error status. That of a download comes without the file. Reactive.
+- `async .finished() -> Result<Response>`: Waits until it is done or has failed. The app may be opened again before that: `transfers` has it then.
+- `download(request: impl Into<Request>, file: impl Into<PathBuf>) -> Transfer`: Returns the transfer that brings a file to a place of the app, whose folder is made. Nothing is asked for before `start`. If the file is there already, it is `State::Done`.
+- `upload(name: impl Into<String>, request: impl Into<Request>) -> Transfer`: Returns the transfer that sends a request with its files, by a name that the app gives it. Nothing is sent before `start`. A file that is the whole body has to stay where it is until then.
+- `transfers() -> Vec<Transfer>`: Returns the transfers that were started and not removed since, also before the app was opened, in the order in which they began. Reactive.
+
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
@@ -1423,6 +1983,25 @@ of yours, and needs `request_permission` first. A test has neither.
 
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.
+
+## biometrics: The face, the finger or the code of who holds the phone, in `aratu::biometrics`, with the feature `biometrics`
+
+`authenticate("See your cards").await` asks for the face, the finger or the code of the phone, and is
+`Ok(())` when its owner holds it. After `Canceled` stay closed, with a button that asks again, and after
+`NotSetUp` say that the phone needs a code. It guards what the app shows: a token is still for `secret`,
+of `system`. `method()` is what the phone asks for, for the words of a switch, and is `Method::Unknown`
+for the first few frames.
+
+`aratu docs diary` is a whole app that only its owner opens. In a test nobody answers at first:
+`authenticate_with(|_| Ok(()))` is the owner, and `set_method(Method::Nothing)` a phone without a code.
+
+- `enum Method { Unknown, Nothing, Code, Face, Finger, FaceOrFinger }`: What the phone asks for, to know that its owner holds it.
+- `enum Error { Canceled, Failed, NotSetUp }`: Why it is not known that the owner is there.
+- `method() -> Method`: Returns what `authenticate` asks for, for the words of a button or of a switch. Reactive: it follows the settings.
+- `async authenticate(reason: &str) -> Result<(), Error>`: Asks for the face, the finger or the code of the phone, to know that its owner holds it. The user reads `reason`, as in "See your cards".
+- `async authenticate_without_code(reason: &str) -> Result<(), Error>`: Like `authenticate`, but the code of the phone does not count. It is for an app that asks for a password of its own after an error.
+- `authenticate_with(answer: impl Fn(&str) -> Result<(), Error>)`: Answers for the user of a headless app, for tests: gets the reason. Without it the user leaves.
+- `set_method(method: Method)`: Sets what the phone of a headless app asks for, for tests: `Face` at first. The app sees it when it comes back to the front.
 
 ## web: Web pages as elements, in `aratu::web`, with the feature `web`
 

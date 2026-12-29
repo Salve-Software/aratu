@@ -1,7 +1,6 @@
 package dev.aratu.system;
 
 import android.app.Activity;
-import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.net.Uri;
@@ -29,7 +28,8 @@ final class PhotoPicker {
 
     static void pick(Activity activity, int limit, Consumer<String[]> onPicked) {
         AratuDelegate.of(activity).startForResult(intentFor(limit), result -> {
-            List<Uri> photos = photosOf(result, limit);
+            List<Uri> picked = PickedFiles.of(result);
+            List<Uri> photos = picked.subList(0, Math.min(picked.size(), limit));
             Runnable copy = () -> onPicked.accept(copyAll(activity, photos));
             new Thread(copy, "aratu-photos").start();
         });
@@ -51,19 +51,6 @@ final class PhotoPicker {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 || SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R)
                         >= EXTENSION_WITH_PICKER;
-    }
-
-    private static List<Uri> photosOf(Intent result, int limit) {
-        List<Uri> photos = new ArrayList<>();
-        ClipData clip = result == null ? null : result.getClipData();
-        if (clip != null) {
-            for (int at = 0; at < Math.min(clip.getItemCount(), limit); at++) {
-                photos.add(clip.getItemAt(at).getUri());
-            }
-        } else if (result != null && result.getData() != null) {
-            photos.add(result.getData());
-        }
-        return photos;
     }
 
     private static String[] copyAll(Activity activity, List<Uri> photos) {

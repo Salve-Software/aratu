@@ -82,7 +82,7 @@ impl Exploration {
                 continue;
             };
             let way = session.way.clone();
-            if mistake == Mistake::SameKey {
+            if mistake != Mistake::ReadOnce {
                 let finding = finding_of(mistake, place);
                 self.note(Found::new(finding, Phone::Usual, way, Proof::Told));
                 continue;

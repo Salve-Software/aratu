@@ -185,6 +185,15 @@ Text 3 ms, once.
 HarfRust 0.16 spreads the glyphs of a font with a `trak` and a `STAT` table for a text of 12 points,
 with no way to ask it not to. Such a font is shown to it without its `trak` table.
 
+## Prior Art
+
+- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm, and
+  [UAX #14](https://www.unicode.org/reports/tr14/), line breaking.
+- [HarfRust](https://github.com/harfbuzz/harfrust), the port of HarfBuzz, and
+  [Fontations](https://github.com/googlefonts/fontations), which has `read-fonts`.
+- [COSMIC Text](https://github.com/pop-os/cosmic-text), which laid out text here before, with
+  [swash](https://github.com/dfrg/swash).
+
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md),
@@ -193,5 +202,3 @@ with no way to ask it not to. Such a font is shown to it without its `trak` tabl
   [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md)
 - `crates/aratu-text/src/fonts.rs`, `crates/aratu-text/src/lines.rs`, `crates/aratu-text/src/breaks.rs`,
   `crates/aratu-fonts/src/lib.rs`, `crates/aratu-metal/src/fonts.rs`, `crates/aratu-android/src/breaks.rs`
-- [UAX #9](https://www.unicode.org/reports/tr9/), the Unicode bidirectional algorithm, and
-  [UAX #14](https://www.unicode.org/reports/tr14/), line breaking

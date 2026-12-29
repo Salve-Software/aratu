@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use super::png;
 use crate::net::{self, Error, Response};
@@ -183,6 +184,19 @@ fn an_image_out_of_sight_is_not_asked_for() {
 }
 
 #[test]
+fn an_image_that_is_kept_loaded_is_there_before_it_is_seen() {
+    let server = Server::new();
+    let state = signal(ImageState::Loading);
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let below = photo(state).keep_loaded();
+        let content = column().child(row().height(5_000.0)).child(below);
+        scroll().fill().child(content)
+    });
+    app.settle();
+    assert_eq!((state.get(), server.requests()), (ImageState::Shown, 1));
+}
+
+#[test]
 fn a_file_that_is_no_image_has_failed() {
     let state = signal(ImageState::Loading);
     let mut app = Headless::new(300.0, 400.0, 1.0, move || {
@@ -209,4 +223,30 @@ fn an_image_hidden_since_it_failed_is_asked_for_once_it_is_another() {
     at.set(1);
     app.settle();
     assert_eq!((state.get(), server.requests()), (ImageState::Shown, 1));
+}
+
+#[test]
+fn all_sizes_of_an_address_are_one_request() {
+    let asked = Rc::new(RefCell::new(0));
+    let count = Rc::clone(&asked);
+    net::respond_after(Duration::from_millis(100), move |_| {
+        *count.borrow_mut() += 1;
+        Ok(Response {
+            status: 200,
+            body: png(400, 400).to_vec(),
+            ..Response::default()
+        })
+    });
+    let ([small, large], side) = ([(); 2].map(|()| signal(ImageState::Loading)), signal(20.0));
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let photo = |state| image(ImageSource::url(TIDE)).image_state(state);
+        column()
+            .child(photo(small).width(side).height(side))
+            .child(photo(large).size(200.0, 200.0))
+    });
+    app.advance(0.05);
+    side.set(60.0);
+    app.settle();
+    assert_eq!([small.get(), large.get()], [ImageState::Shown; 2]);
+    assert_eq!(*asked.borrow(), 1);
 }

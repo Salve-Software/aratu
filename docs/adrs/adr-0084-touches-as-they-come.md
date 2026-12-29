@@ -119,6 +119,13 @@ three rounds in turns:
 - **On iOS** a touch shows 28.9 ms after it comes, on the simulator, which has 60 Hz and does not
   show frames sooner whatever is asked. No phone was at hand to see it.
 
+## Prior Art
+
+- [Aligned input events](https://developer.chrome.com/blog/aligning-input-events), by Dave Tapuska:
+  input told once a frame, with all of its points for who draws them.
+- [`Resampler`](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/libs/input/Resampler.cpp)
+  of Android: a finger placed between two samples, or a little past the last one.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

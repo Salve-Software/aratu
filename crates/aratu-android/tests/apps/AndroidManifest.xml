@@ -4,6 +4,8 @@
     android:versionCode="1"
     android:versionName="0.0.1">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <queries>
         <package android:name="dev.aratu.mail" />
         <package android:name="dev.aratu.notes" />
@@ -29,10 +31,19 @@
         android:name=".TouchTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".TransfersTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".PageTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".AppearanceTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".BarIconsTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".RolesTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".KeyboardTest"
@@ -41,10 +52,19 @@
         android:name=".BackKeyTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".AnswerTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".TogetherTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".HostTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".KeysTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".StylesTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".LifeTest"
@@ -57,5 +77,20 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".DeviceTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".FilesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".OwnerTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PicturesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PlaceTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".MediaTest"
         android:targetPackage="dev.aratu.tests" />
 </manifest>

@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch, effect, signal, untrack};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::element::source::Source;
+use crate::host::another_item::is_of_another_item;
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, less_motion};
 use crate::spring::{Response, Responses};
@@ -274,9 +277,12 @@ pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) -> Animation {
 }
 
 /// Animates a signal with a spring, starting at the speed it already has. One that is there and rests
-/// stays as it is.
+/// stays as it is, and one of a row that is given another item is there at once.
 pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
-    if signal.get_untracked() != to || is_moving(signal) {
+    if is_of_another_item(signal) {
+        stop_animation(signal);
+        signal.set(to);
+    } else if signal.get_untracked() != to || is_moving(signal) {
         animate(signal, to, model);
     }
 }
@@ -519,6 +525,11 @@ fn advance_at(dt: f32, now: Option<Instant>) {
 
 pub(crate) fn advance_by(dt: f32) {
     advance_at(dt, None);
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&RUNNING, Vec::new());
 }
 
 pub(crate) fn reset() {

@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::pattern::digit_from;
 use super::{Writer, english, with};
 use crate::language::user;
+use crate::tape::fact;
 
 // Every digit is in it once, and enough of them to see each group.
 const SAMPLE: f64 = 12_345_678.9;
@@ -108,7 +109,12 @@ impl Writer {
         }
         let system = |tag: Option<&str>| {
             let decimals = matches!(unit, "" | "%").then_some(1);
-            let written = |value: f64| aratu_shell::written::number(value, decimals, unit, tag);
+            let written = |value: f64| {
+                fact(
+                    || format!("number {value}, {decimals:?}, {unit}, {tag:?}"),
+                    || aratu_shell::written::number(value, decimals, unit, tag),
+                )
+            };
             let sample = if unit == "%" { SAMPLE / 100.0 } else { SAMPLE };
             let short = if unit == "%" {
                 SHORT_SAMPLE / 100.0

@@ -12,9 +12,39 @@ publish.workspace = true
 java = "java"
 application = "application.xml"
 
+[package.metadata.aratu.ios.info.NSPhotoLibraryAddUsageDescription]
+en = "To add pictures to your photos"
+ar = "لإضافة صور إلى صورك"
+de = "Um Bilder zu Ihren Fotos hinzuzufügen"
+es = "Para añadir imágenes a tus fotos"
+fa = "برای افزودن تصویر به عکس‌های شما"
+fr = "Pour ajouter des images à vos photos"
+he = "כדי להוסיף תמונות לתמונות שלכם"
+hi = "आपकी फ़ोटो में तस्वीरें जोड़ने के लिए"
+id = "Untuk menambahkan gambar ke foto Anda"
+it = "Per aggiungere immagini alle tue foto"
+ja = "写真に画像を追加するため"
+ko = "사진에 이미지를 추가하기 위해"
+nl = "Om afbeeldingen aan je foto’s toe te voegen"
+pl = "Aby dodawać obrazy do Twoich zdjęć"
+pt = "Para adicionar imagens às suas fotos"
+pt-PT = "Para adicionar imagens às suas fotografias"
+ru = "Чтобы добавлять изображения в ваши фото"
+th = "เพื่อเพิ่มรูปภาพลงในรูปถ่ายของคุณ"
+tr = "Fotoğraflarınıza resim eklemek için"
+uk = "Щоб додавати зображення до ваших фото"
+ur = "آپ کی تصاویر میں نئی تصویریں شامل کرنے کے لیے"
+vi = "Để thêm hình ảnh vào ảnh của bạn"
+zh = "用于将图片添加到您的照片"
+zh-Hant = "用於將圖片加入您的照片"
+
+[features]
+# Keeps what is of one screen of another app apart from that of the others, and from what that app has.
+hosted = ["aratu-ui/hosted"]
+
 [dependencies]
 aratu-ui.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

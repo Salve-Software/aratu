@@ -1,41 +1,16 @@
 //! Asks for images: the decoder for those in files and in memory, and servers for the others.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use aratu_image::{Decoder, Form, Request, Source};
-use aratu_net::{RequestHandle, Response};
-use aratu_scene::{ImageId, Rect, Scene};
+use aratu_scene::{Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
 
 use super::Pictures;
 use super::decoded::{DecodedImages, ImageKey, LoadState, Origin, Texels};
+use super::downloads::Asked;
 use super::shapes::{cover_now, is_quick};
 use crate::canvas::Sketch;
 use crate::element::media::{ImageSource, ImageState};
-use crate::host::{Host, with};
-
-pub(super) struct Asked {
-    _until_dropped: RequestHandle,
-    answer: Arc<Answer>,
-    pub(super) network_changed: bool,
-}
-
-#[derive(Default)]
-struct Answer {
-    is_here: AtomicBool,
-    is_lost: AtomicBool,
-}
-
-impl Asked {
-    pub(super) fn is_answered(&self) -> bool {
-        self.answer.is_here.load(Ordering::Relaxed)
-    }
-
-    pub(super) fn is_lost(&self) -> bool {
-        self.answer.is_lost.load(Ordering::Relaxed)
-    }
-}
+use crate::host::{Host, read, with};
 
 pub(super) struct Loaded {
     pub(super) state: LoadState,
@@ -64,13 +39,23 @@ impl Loaded {
     }
 }
 
+// Only a screen reads an image where the system shares it.
+fn placer_with(waker: Option<&Waker>) -> fn(Image) -> Image {
+    if waker.is_some() {
+        aratu_shell::share_image
+    } else {
+        std::convert::identity
+    }
+}
+
+pub(crate) fn placer() -> fn(Image) -> Image {
+    read(|host| placer_with(host.waker.as_ref()))
+}
+
 impl DecodedImages {
     fn decoder(&mut self, waker: Option<&Waker>) -> &Decoder {
         self.decoder.get_or_insert_with(|| {
-            let (waker, place) = match waker {
-                Some(waker) => (Some(waker.clone()), aratu_shell::share_image as fn(_) -> _),
-                None => (None, std::convert::identity as fn(_) -> _),
-            };
+            let (waker, place) = (waker.cloned(), placer_with(waker));
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
             Decoder::new(threads, aratu_shell::image_decoder(), place, move || {
@@ -116,32 +101,29 @@ impl DecodedImages {
         }
     }
 
+    // By another size of the same image.
+    fn asked_for(&self, origin: &Origin) -> Option<&Asked> {
+        let mut same = self.requests.values().filter(|key| key.origin == *origin);
+        same.find_map(|key| {
+            let asked = self.entries.get(key)?.asked.as_ref();
+            asked.filter(|asked| !asked.is_lost())
+        })
+    }
+
     fn fetch(&mut self, key: &ImageKey, url: &str, waker: Option<&Waker>) -> Loaded {
         let id = self.track_request(key);
         let decoder = self.decoder(waker).submitter();
-        let (form, shading) = (key.form.clone(), key.shading.clone());
-        let answer = Arc::new(Answer::default());
-        let told = Arc::clone(&answer);
-        let callback = move |result: aratu_net::Result<Response>| {
-            told.is_lost.store(result.is_err(), Ordering::Relaxed);
-            let response = result.ok().filter(Response::is_ok);
-            let bytes = response.map_or_else(Vec::new, |response| response.body);
-            decoder.submit(Request {
-                id,
-                source: Source::Bytes(bytes.into()),
-                form,
-                shading,
-            });
-            told.is_here.store(true, Ordering::Relaxed);
+        let image = Request {
+            id,
+            source: Source::Static(&[]),
+            form: key.form.clone(),
+            shading: key.shading.clone(),
         };
-        let receiver = aratu_net::collect(Box::new(callback));
-        let request = crate::net::send(aratu_net::Request::get(url), receiver);
+        let under_way = self.asked_for(&key.origin).map(Asked::too);
+        let asked = under_way.unwrap_or_else(|| Asked::new(url, decoder));
+        asked.make(image);
         Loaded {
-            asked: Some(Asked {
-                _until_dropped: request,
-                answer,
-                network_changed: false,
-            }),
+            asked: Some(asked),
             ..LoadState::Decoding(id).into()
         }
     }

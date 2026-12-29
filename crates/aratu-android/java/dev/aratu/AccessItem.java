@@ -5,7 +5,7 @@ import android.graphics.Rect;
 /** An accessibility element, unpacked from what native code sends. */
 final class AccessItem {
     static final int NUMBERS = 14;
-    static final int TEXTS = 3;
+    static final int TEXTS = 4;
     static final int NONE = -1;
 
     static final int HEADER = 1;
@@ -13,6 +13,9 @@ final class AccessItem {
     static final int IMAGE = 3;
     static final int TEXT_FIELD = 4;
     static final int SCROLL = 5;
+    static final int LINK = 6;
+    static final int TAB = 7;
+    static final int TAB_BAR = 8;
 
     private static final int HORIZONTAL = 1;
     private static final int FOCUSED = 1 << 1;
@@ -40,6 +43,7 @@ final class AccessItem {
     final int rowIndex;
     final String label;
     final String value;
+    final String roleName;
     final String[] actions;
     private final int flags;
 
@@ -60,6 +64,7 @@ final class AccessItem {
         value = truncate(texts[index * TEXTS + 1]);
         String names = texts[index * TEXTS + 2];
         actions = names.isEmpty() ? new String[0] : names.split("\n");
+        roleName = texts[index * TEXTS + 3];
     }
 
     private static String truncate(String text) {
@@ -114,6 +119,10 @@ final class AccessItem {
         return has(ADJUSTABLE);
     }
 
+    boolean takesTaps() {
+        return role == BUTTON || role == LINK || role == TAB;
+    }
+
     String text() {
         return role == TEXT_FIELD ? value : label;
     }
@@ -132,6 +141,11 @@ final class AccessItem {
                 return "android.widget.ImageView";
             case TEXT_FIELD:
                 return "android.widget.EditText";
+            case LINK:
+            case TAB:
+                return "android.view.View";
+            case TAB_BAR:
+                return "android.view.ViewGroup";
             case SCROLL:
                 return isHorizontal()
                         ? "android.widget.HorizontalScrollView"

@@ -1,5 +1,6 @@
 //! The mounted texts.
 
+use std::any::Any;
 use std::ops::Range;
 
 use aratu_layout::{AvailableWidth, Measure, round_height_up};
@@ -12,11 +13,11 @@ use super::culling::{CulledItem, Instance};
 use super::environment::{UserLetters, current_display_scale, current_letters, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
+use super::text_grounds::Grounds;
 use super::with;
-use crate::element::props::Prop;
-use crate::element::texts::{TextContent, TextSpec};
-use crate::rich::Span;
-use crate::{display_scale, text_scale, work};
+use crate::element::texts::{MaxTextScale, TextContent, TextSpec};
+use crate::rich::Parts;
+use crate::{display_scale, system, text_scale, work};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 const WIDEST_WORD_KEPT_WHOLE: f32 = 200.0;
@@ -27,20 +28,23 @@ pub(super) struct WrittenStyle {
     size: f32,
     line_height: Option<f32>,
     letter_spacing: f32,
+    max_scale: MaxTextScale,
     has_color: bool,
 }
 
 impl WrittenStyle {
-    fn of(style: TextStyle, has_color: bool) -> Self {
+    fn of(style: TextStyle, max_scale: MaxTextScale, has_color: bool) -> Self {
         Self {
             size: style.size,
             line_height: style.line_height,
             letter_spacing: style.letter_spacing,
+            max_scale,
             has_color,
         }
     }
 
     pub(super) fn scaled(self, style: TextStyle, by: f32) -> TextStyle {
+        let by = self.max_scale.limit(by);
         TextStyle {
             size: self.size * by,
             line_height: self.line_height.map(|height| height * by),
@@ -145,6 +149,8 @@ pub(super) struct Labels {
     pub(super) font: Option<&'static FontFamily>,
     pub(super) emitted: Vec<EmittedGlyph>,
     pub(super) recolored: Vec<usize>,
+    pub(super) grounds: Option<&'static Grounds>,
+    pub(super) ground_quads: Option<Box<dyn Any>>,
 }
 
 impl Labels {
@@ -203,14 +209,10 @@ impl Host {
         self.labels.of_node.set(node, index);
     }
 
-    pub(super) fn shape_label(
-        &mut self,
-        node: usize,
-        spec: TextSpec,
-    ) -> Option<Box<Prop<Vec<Span>>>> {
-        let (mut content, mut icon, mut spans) = (String::new(), None, None);
+    pub(super) fn shape_label(&mut self, node: usize, spec: TextSpec) -> Option<Box<Parts>> {
+        let (mut content, mut icon, mut parts) = (String::new(), None, None);
         let style = spec.style();
-        let written = WrittenStyle::of(style, spec.has_color);
+        let written = WrittenStyle::of(style, spec.max_scale, spec.has_color);
         let drafts = &mut self.drafts;
         match spec.content {
             TextContent::Text(words) => {
@@ -223,7 +225,7 @@ impl Host {
                 icon = Some(shown);
                 drafts.bind(node, read.map(|read| Binding::Icon(node, read)));
             }
-            TextContent::Spans(shown) => spans = Some(shown),
+            TextContent::Parts(shown) => parts = Some(shown),
         }
         let (color, read) = spec.color.split(Rgba::TRANSPARENT);
         let color = if spec.has_color {
@@ -256,7 +258,7 @@ impl Host {
         label.written = written;
         label.shown_for = None;
         self.labels.of_node.set(node, index);
-        spans
+        parts
     }
 
     // Shows in a label what was just shaped for its element in another.
@@ -331,6 +333,9 @@ impl Host {
         let from = std::mem::replace(&mut place.layer, layer);
         label.remove_glyphs(&mut scene[from]);
         label.shown_for = None;
+        if let Some(grounds) = self.labels.grounds {
+            (grounds.remove)(self, scene, index, from);
+        }
         self.pending.unculled.push(CulledItem::Text(index));
         Some(from)
     }
@@ -344,6 +349,9 @@ impl Host {
         };
         if let Some(label) = &mut self.labels.all[index] {
             label.remove_glyphs(&mut scene[layer]);
+        }
+        if let Some(grounds) = self.labels.grounds {
+            (grounds.remove)(self, scene, index, layer);
         }
         self.free_label(node);
         self.leave_layer(scene, layer);
@@ -403,6 +411,21 @@ impl Host {
             self.pending.unculled.push(CulledItem::Text(label));
         } else {
             self.labels.recolored.push(label);
+        }
+    }
+
+    pub(super) fn recolor_spans(&mut self, node: usize, colors: &[(usize, [Option<Rgba>; 2])]) {
+        let Some(index) = self.labels.of_node.get(node) else {
+            return;
+        };
+        let mounted = self.labels.all[index].as_mut().expect("mounted label");
+        let mut has_other = false;
+        for (span, inks) in colors {
+            has_other |= mounted.paragraph.recolor_span(*span, *inks);
+        }
+        if has_other {
+            mounted.shown_for = None;
+            self.pending.unculled.push(CulledItem::Text(index));
         }
     }
 
@@ -494,15 +517,19 @@ impl Host {
 }
 
 // Reactive, as what the user and the display ask for may change.
-pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
+pub(crate) fn height_of_rows(written: TextStyle, max_scale: MaxTextScale, count: u32) -> f32 {
     let (by, pixels) = (text_scale(), display_scale());
-    let style = WrittenStyle::of(written, true).scaled(written, by);
+    let style = WrittenStyle::of(written, max_scale, true).scaled(written, by);
     let row = with(|host| host.text().line_height(style));
     round_height_up(row * count as f32, pixels)
 }
 
 pub(crate) fn with_text_system<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
     with(|host| f(host.text()))
+}
+
+pub(crate) fn forget_text_system() {
+    with(|host| host.labels.system = None);
 }
 
 pub(crate) fn text_system_apart(scale: f32) -> TextSystem {
@@ -518,7 +545,7 @@ fn text_system_of_screen(font: Option<&'static FontFamily>) -> TextSystem {
 }
 
 fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
-    let mut text = TextSystem::new().with_platform(aratu_shell::text_platform());
+    let mut text = system::text_system();
     text.set_family(font);
     text.set_scale(current_display_scale());
     text.with_picture_decoder(|png, [width, height]| {

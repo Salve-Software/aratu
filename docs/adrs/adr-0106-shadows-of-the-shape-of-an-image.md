@@ -77,6 +77,11 @@ of the same Mac, and as many of `shadow` take 8.1 ms.
 - A quad can show an image for other uses, as long as the image is not updated while it shows.
 - An image just out of sight is kept while its shadow is in sight.
 
+## Prior Art
+
+- [`drop-shadow()`](https://drafts.csswg.org/filter-effects-1/#funcdef-filter-drop-shadow) in CSS:
+  the shadow of what is opaque, and not of the box.
+
 ## References
 
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),

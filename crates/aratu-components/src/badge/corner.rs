@@ -3,21 +3,15 @@
 //! grows less than the letters of the user, for it would cover what it is on.
 
 use aratu_ui::arrange::{Arrange, Child, Children, Extent, Room, Size};
-use aratu_ui::{text_scale, untrack};
 
 const FINGER: f32 = 44.0;
-const LARGEST: f32 = 1.3;
+pub(super) const LARGEST: f32 = 1.3;
 // From the corner of a square to the circle in it, as a part of the side.
 const TO_CIRCLE: f32 = 0.1464;
 
 #[derive(Debug)]
 pub(super) struct OnCorner {
     pub(super) inside: f32,
-}
-
-pub(super) fn scale() -> f32 {
-    let scale = text_scale();
-    scale.min(LARGEST) / scale
 }
 
 // What has a size of its own keeps it in a wider room, and so does a text or an icon.
@@ -51,8 +45,7 @@ impl Arrange for OnCorner {
         let own = children.size(badge, Room::FREE);
         let from_corner = |side: f32| side * TO_CIRCLE + self.inside;
         let end = f32::midpoint(under.width, under.width.max(FINGER));
-        let last = end - own.width / 2.0 * untrack(scale);
-        let middle = (under.width - from_corner(under.width)).min(last);
+        let middle = (under.width - from_corner(under.width)).min(end - own.width / 2.0);
         let x = middle - own.width / 2.0;
         let y = from_corner(under.height) - own.height / 2.0;
         children.place(badge, [x, y, own.width, own.height]);

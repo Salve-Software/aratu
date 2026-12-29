@@ -18,6 +18,7 @@ use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
+use super::sight::tell_sight;
 use super::{Host, keeping_rest, read, with};
 use crate::animation::spring_to_rest;
 use crate::{clock, work};
@@ -93,7 +94,8 @@ impl Host {
             in_span(c"light", || self.update_culling(scene, scale));
         }
         for index in self.labels.recolored.drain(..) {
-            let Some(label) = &self.labels.all[index] else {
+            let label = self.labels.all[index].as_ref();
+            let Some(label) = label.filter(|label| !label.paragraph.has_spans()) else {
                 continue;
             };
             let Some(place) = self.labels.spots[index].place else {
@@ -127,7 +129,8 @@ impl Host {
         if self.is_due_to_sharpen(clock::now()) {
             self.sharpen(scene, scale);
         }
-        self.start_preloads(scale);
+        self.pictures.forget_given_back(scene);
+        self.start_preloads(scene, scale);
         if std::mem::take(&mut self.pictures.takes_decoded) {
             self.take_decoded(scene, scale);
             if self.pictures.has_any_that_moves() {
@@ -172,7 +175,7 @@ impl Host {
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
-        if self.mirror.is_any || self.mirror.is_turned {
+        if self.mirror.was_any {
             self.place_nodes::<true>(scene, scale, everything)
         } else {
             self.place_nodes::<false>(scene, scale, everything)
@@ -280,7 +283,6 @@ impl Host {
             }
         }
         self.nodes.pending = pending;
-        self.lists.renewed.clear();
         placed
     }
 
@@ -364,10 +366,12 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         let now = clock::now();
         let next_fade = host.fade_indicators(scene, now);
         host.look.end_frame();
+        host.lists.renewed.clear();
         if !host.lists.searching.is_empty() {
             host.end_search();
         }
         host.come_to_rest(now, next_fade);
+        host.wake_as_sight_changes(scene, now);
         if !has_settled {
             host.give_up();
         }
@@ -402,7 +406,11 @@ fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
 // What the new places start or tell, which may move them again.
 fn changes_late(scene: &mut Scene) -> bool {
     refresh_keys();
-    start_animations() || start_flights(scene) || retry_tracks() || publish_signals()
+    start_animations()
+        || start_flights(scene)
+        || retry_tracks()
+        || publish_signals()
+        || tell_sight(scene)
 }
 
 // Returns whether something is not where it was placed.

@@ -130,6 +130,17 @@ impl Written {
         }
     }
 
+    pub(super) fn laid_out(
+        text: &str,
+        style: &TextStyle,
+        scales: LayoutScales,
+        letters: &mut Letters,
+    ) -> Self {
+        let mut written = Self::new(*style);
+        letters.with(|system| written.lay_out(system, text, style, scales));
+        written
+    }
+
     fn lay_out(
         &mut self,
         system: &mut TextSystem,

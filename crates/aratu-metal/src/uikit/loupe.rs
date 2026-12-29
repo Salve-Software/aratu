@@ -6,9 +6,16 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 
 use super::VIEW;
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 
 thread_local! {
     static SESSION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&SESSION, None);
 }
 
 /// Shows the loupe over a caret, or moves it there. Must run on the main thread.

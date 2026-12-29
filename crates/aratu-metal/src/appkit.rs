@@ -628,6 +628,18 @@ define_class!(
                 notify_host(move |host| host.link_opened(&link));
             }
         }
+
+        #[unsafe(method(application:continueUserActivity:restorationHandler:))]
+        fn goes_on(&self, _: &NSApplication, activity: &AnyObject, _: *const AnyObject) -> bool {
+            // SAFETY: an `NSUserActivity` has this property, which is nil if it is not of the web.
+            let url: Option<Retained<NSURL>> = unsafe { msg_send![activity, webpageURL] };
+            let link = url.and_then(|url| url.absoluteString());
+            let is_of_web = link.is_some();
+            if let Some(link) = link.map(|link| link.to_string()) {
+                notify_host(move |host| host.link_opened(&link));
+            }
+            is_of_web
+        }
     }
 
     unsafe impl NSWindowDelegate for Delegate {

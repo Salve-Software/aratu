@@ -102,14 +102,19 @@ so that it says the same on each computer.
   13 and later. On Android 11 and 12 the app follows the phone.
 - `text(5)` writes the digits of Rust in each language, and `number(5, 0)` those of the user.
 
+## Prior Art
+
+- [Plural rules of CLDR](https://cldr.unicode.org/index/cldr-spec/plural-rules): which form a
+  language has for each number.
+- [Generated symbols of a string catalog](https://developer.apple.com/forums/thread/815229),
+  [`pluralStringResource`](https://developer.android.com/reference/kotlin/androidx/compose/ui/res/pluralStringResource.composable)
+  in Compose, [Internationalizing Flutter apps](https://docs.flutter.dev/ui/internationalization)
+  and [`fl!`](https://docs.rs/i18n-embed-fl/0.10.0/src/i18n_embed_fl/lib.rs.html) in Rust, whose
+  limits are in the alternatives above.
+
 ## References
 
 - ADR-0122: words of the framework in one table
 - ADR-0127: from right to left
 - ADR-0132: the clock of the user
-- [Plural rules of CLDR](https://cldr.unicode.org/index/cldr-spec/plural-rules)
-- [Generated symbols of a string catalog](https://developer.apple.com/forums/thread/815229)
-- [`pluralStringResource`](https://developer.android.com/reference/kotlin/androidx/compose/ui/res/pluralStringResource.composable)
-- [Internationalizing Flutter apps](https://docs.flutter.dev/ui/internationalization)
-- [`fl!`](https://docs.rs/i18n-embed-fl/0.10.0/src/i18n_embed_fl/lib.rs.html)
 - `crates/aratu-macros`, `crates/aratu-ui/src/language`, `crates/aratu-ui/src/written`

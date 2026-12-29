@@ -2,7 +2,7 @@
 
 use aratu_ui::{
     Align, Element, FontFamily, Insets, Rgba, Signal, column, horizontal_scroll, overlay, row,
-    scroll, signal, text, unowned, window_safe_area, window_size,
+    scroll, show_tool, signal, text, unowned, window_safe_area, window_size,
 };
 
 const MAX_HEIGHT: f32 = 0.6;
@@ -19,6 +19,7 @@ thread_local! {
 pub(crate) fn show(mut problem: String) {
     let end = problem.floor_char_boundary(MAX_LENGTH);
     problem.truncate(end);
+    show_tool(!problem.is_empty());
     PROBLEM.with(|shown| shown.set(problem));
 }
 

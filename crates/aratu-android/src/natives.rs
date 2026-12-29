@@ -20,7 +20,7 @@ use crate::events::{
 };
 use crate::inbox::{Configuration, Inbox};
 use crate::window::Window;
-use crate::{context, output, turns};
+use crate::{context, turns};
 use input::{key_pressed, touch_returned, touched, wheel_turned};
 
 const MEDIUM_DPI: f32 = 160.0;
@@ -38,8 +38,9 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 38] = [
-    native_method! { static fn take_turn() },
+const NATIVES: [NativeMethod; 39] = [
+    native_method! { static fn take_turn(app: jlong) },
+    native_method! { static fn share_a_thread() -> jboolean },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
     native_method! { fn was_replaced() -> jboolean },
     native_method! { fn started() },
@@ -127,8 +128,7 @@ fn open<'local>(
     saved_state: JByteArray<'local>,
     is_on_main_thread: jboolean,
 ) -> Result<jlong> {
-    output::send_to_log();
-    context::tell_other_crates(env, &activity)?;
+    context::prepare_process(env, &activity)?;
     if NUMBER.get().is_none() {
         // SAFETY: `native_method!` checks each signature, and the class declares these methods.
         unsafe { env.register_native_methods(&class, &NATIVES)? };
@@ -169,7 +169,7 @@ fn tell_now(env: &mut Env, app: &JObject, event: Event) -> Result<()> {
     };
     if turns::is_of_this_thread(&inbox) {
         inbox.add(event);
-        turns::take_turn(env)
+        turns::take_turn(env, inbox.number)
     } else {
         inbox.push(event);
         Ok(())
@@ -198,8 +198,13 @@ tells! {
     back_invoked => Event::Back(BackEvent::Invoked);
 }
 
-fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> Result<()> {
-    turns::take_turn(env)
+fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>, app: jlong) -> Result<()> {
+    turns::take_turn(env, app)
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "Java calls it as the others")]
+fn share_a_thread<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Result<jboolean> {
+    Ok(cfg!(feature = "hosted"))
 }
 
 fn run_task<'local>(

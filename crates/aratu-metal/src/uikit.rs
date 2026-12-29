@@ -7,6 +7,8 @@ mod drags;
 mod editor;
 pub mod haptics;
 mod hidden_keyboard;
+#[cfg(hosted)]
+mod hosted;
 mod keyboard;
 mod keyboard_drag;
 mod loupe;
@@ -24,17 +26,27 @@ use std::cell::RefCell;
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{MainThreadOnly, extern_class};
+#[cfg(not(hosted))]
+use objc2::{msg_send, runtime::AnyObject};
 
+#[cfg(not(hosted))]
+use crate::host::turns::AppId;
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 use crate::host::with_host;
+#[cfg(hosted)]
+use hosted::{app_of, controller_of};
 use view::AratuView;
 
 pub use access::{
     access_changed, announce, announce_changes, announce_screen, is_screen_reader_on,
 };
 pub use appearance::update_appearance;
-pub use bars::set_bars_hidden;
+pub use bars::{set_bars_hidden, set_status_bar};
 pub use editor::{edit, stop_editing};
 pub use hidden_keyboard::{hide_keyboard, show_keyboard};
+#[cfg(hosted)]
+pub use hosted::{around, open_view};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
@@ -54,6 +66,13 @@ pub struct FieldTraits {
     pub read_only: bool,
 }
 
+/// A field whose text has styles, which does what UIKit cannot, with what it can take back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StyledField {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
 impl FieldTraits {
     pub(crate) fn uses_text_view(self) -> bool {
         self.multiline || self.read_only
@@ -62,6 +81,32 @@ impl FieldTraits {
 
 thread_local! {
     static VIEW: RefCell<Option<Retained<AratuView>>> = const { RefCell::new(None) };
+}
+
+#[cfg(hosted)]
+fn keep_per_app(kept: &mut Kept, view: &Retained<AratuView>) {
+    kept.ref_cell(&VIEW, Some(view.clone()));
+    access::keep_per_app(kept);
+    bars::keep_per_app(kept);
+    editor::keep_per_app(kept);
+    hidden_keyboard::keep_per_app(kept);
+    loupe::keep_per_app(kept);
+    menu::keep_per_app(kept);
+}
+
+// There is one app, and all of UIKit that calls back is in its view.
+#[cfg(not(hosted))]
+fn app_of(_: &AnyObject) -> AppId {
+    AppId::current()
+}
+
+#[cfg(not(hosted))]
+fn controller_of(view: &AratuView) -> Option<Retained<AnyObject>> {
+    // SAFETY: UIKit has these getters, which may return nil.
+    unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        window.and_then(|window| msg_send![&*window, rootViewController])
+    }
 }
 
 /// Follows the keyboard and calls the host's `refreshed`, for a clock.

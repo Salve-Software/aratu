@@ -6,6 +6,7 @@ use aratu_scene::{GlyphStyle, Rect};
 use crate::blend::{self, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
 use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK};
+use crate::points::Points;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Texels<'a> {
@@ -100,19 +101,18 @@ pub(crate) fn each_pixel_in(
     rect: Rect,
     mut visit: impl FnMut([i32; 2], [f32; 2]),
 ) {
-    let Some(steps) = mapping.points_per_step() else {
+    let Some(points) = Points::of(mapping) else {
         return;
     };
     let half_size = [rect.w / 2.0, rect.h / 2.0];
     let center = [rect.x + half_size[0], rect.y + half_size[1]];
-    let Area { across, down } = mapping.pixels_centered_in(center, half_size).within(clip);
+    let near = mapping.pixels_centered_in(center, half_size);
+    let Area { across, down } = near.wider_by_a_pixel().within(clip);
     for y in down {
-        for x in across.clone() {
-            let at = mapping.point_of([x, y], steps, center);
-            let part_of_rect = [0, 1].map(|axis| at[axis] / (2.0 * half_size[axis]) + 0.5);
-            if part_of_rect.iter().all(|part| (0.0..1.0).contains(part)) {
-                visit([x, y], part_of_rect);
-            }
+        let row = points.row(y);
+        let part_at = row.parts_of(rect);
+        for x in row.pixels_in(rect, &across) {
+            visit([x, y], part_at(x));
         }
     }
 }

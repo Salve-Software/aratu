@@ -1,4 +1,5 @@
-//! A form that says beside each field what is wrong with it, once that was left or is to be saved.
+//! A form that says beside each field what is wrong with it, once that was left or is to be saved. There is a link
+//! in the text under it.
 
 use aratu::prelude::*;
 
@@ -24,7 +25,14 @@ pub(crate) fn sample() -> Element {
     page("A book")
         .child(title)
         .child(pages)
+        .child(rich(about_rules()).color(theme::muted_text))
         .child(toast(message))
         .footer(button("Save").on_tap(save))
         .into()
+}
+
+fn about_rules() -> [Span; 3] {
+    let rules = span("the rules").color(theme::accent);
+    let rules = rules.on_tap(|| aratu::system::open_url("https://example.com/rules"));
+    [span("Everybody sees it. See "), rules, span(".")]
 }

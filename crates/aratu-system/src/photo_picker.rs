@@ -13,7 +13,7 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
 use objc2_foundation::{NSArray, NSError, NSString, NSURL};
 
-use crate::apple::load_framework;
+use crate::apple::load_system_framework;
 use crate::{cache_directory, ios};
 
 type PathsSender = ReplySender<Vec<PathBuf>>;
@@ -63,7 +63,7 @@ pub(crate) fn show(limit: usize, sender: PathsSender) {
     let Some(main_thread) = MainThreadMarker::new() else {
         return;
     };
-    load_framework("PhotosUI");
+    load_system_framework("PhotosUI");
     let delegate = PickerDelegate::alloc(main_thread).set_ivars(RefCell::new(Some(sender)));
     // SAFETY: the objects have these methods, and this is the main thread.
     unsafe {

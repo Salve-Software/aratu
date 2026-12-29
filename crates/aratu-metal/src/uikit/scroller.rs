@@ -11,7 +11,7 @@ use objc2_foundation::NSArray;
 
 use super::access::scroll_from;
 use super::view::AratuView;
-use super::{Responder, ScrollView, VIEW, View};
+use super::{Responder, ScrollView, VIEW, View, app_of};
 use crate::host::{ScrollRange, with_host};
 
 const LIST: isize = 2;
@@ -20,7 +20,6 @@ const NEVER: isize = 2;
 #[derive(Default)]
 pub(super) struct ScrollerState {
     id: Cell<u64>,
-    index: Cell<usize>,
     is_horizontal: Cell<bool>,
     end_at_left: Cell<Option<f64>>,
     is_set_up: Cell<bool>,
@@ -53,7 +52,9 @@ define_class!(
             // SAFETY: `UIScrollView` has this setter.
             let _: () = unsafe { msg_send![super(self), setContentOffset: to] };
             let state = self.ivars();
-            if state.is_set_up.get() {
+            if state.is_set_up.get()
+                && let Some(_turn) = app_of(self).begin_turn()
+            {
                 let place = if state.is_horizontal.get() { to.x } else { to.y };
                 let place = state.end_at_left.get().map_or(place, |end| end - place);
                 with_host(|host| host.access_scrolled_to(state.id.get(), place));
@@ -68,12 +69,15 @@ define_class!(
 
         #[unsafe(method(accessibilityScroll:))]
         fn scroll(&self, direction: isize) -> bool {
-            scroll_from(self.ivars().index.get(), direction)
+            let turn = app_of(self).begin_turn();
+            turn.is_some_and(|_turn| scroll_from(self.ivars().id.get(), direction))
         }
 
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Retained<NSArray<AnyObject>> {
-            if let Some(view) = VIEW.with_borrow(Clone::clone) {
+            if let Some(_turn) = app_of(self).begin_turn()
+                && let Some(view) = VIEW.with_borrow(Clone::clone)
+            {
                 view.current_elements();
             }
             self.ivars().elements.borrow().clone()
@@ -98,10 +102,9 @@ impl Scroller {
         }
     }
 
-    pub(super) fn update(&self, id: u64, index: usize, frame: [f32; 4], range: ScrollRange) {
+    pub(super) fn update(&self, id: u64, frame: [f32; 4], range: ScrollRange) {
         let state = self.ivars();
         state.id.set(id);
-        state.index.set(index);
         state.is_horizontal.set(range.horizontal);
         let end_at_left = Some(range.extent).filter(|_| range.horizontal && range.is_mirrored);
         state.end_at_left.set(end_at_left);

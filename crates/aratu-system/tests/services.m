@@ -2,8 +2,9 @@
 // notifications, what the phone does for it, and the values it keeps for the next launch.
 #import <ImageIO/ImageIO.h>
 #import <UserNotifications/UserNotifications.h>
+#import <objc/runtime.h>
 
-#import "../../aratu-metal/tests/app_test.h"
+#import "../../aratu-metal/tests/rows_test.h"
 
 @interface PickedPhoto : NSObject
 @property (strong) NSItemProvider *itemProvider;
@@ -27,37 +28,6 @@
 static UIViewController *presented(NSString *class) {
     UIViewController *shown = aratuView().window.rootViewController.presentedViewController;
     return [shown isKindOfClass:NSClassFromString(class)] ? shown : nil;
-}
-
-static BOOL scroll(UIAccessibilityScrollDirection direction) {
-    __block BOOL scrolled = NO;
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        for (id element in aratuView().accessibilityElements) {
-            scrolled = scrolled || [element accessibilityScroll:direction];
-        }
-    });
-    usleep(600000);
-    return scrolled;
-}
-
-static BOOL isShown(NSString *label) {
-    __block BOOL shown = NO;
-    dispatch_sync(dispatch_get_main_queue(), ^{ shown = elementLabeled(label) != nil; });
-    return shown;
-}
-
-static void reveal(NSString *label) {
-    while (!isShown(label) && scroll(UIAccessibilityScrollDirectionUp)) {
-    }
-    while (!isShown(label) && scroll(UIAccessibilityScrollDirectionDown)) {
-    }
-}
-
-static void tap(NSString *label) {
-    reveal(label);
-    check([label stringByAppendingString:@" can be tapped"], ^BOOL {
-        return [elementLabeled(label) accessibilityActivate];
-    });
 }
 
 static void dismiss(NSString *class) {
@@ -124,6 +94,7 @@ static void testMovingPicture(void) {
     waitUntil(@"the picture that moves is there", ^BOOL {
         return elementLabeled(@"1 chosen") != nil;
     });
+    reveal(@"Vibration");
     __block CGPoint middle = CGPointZero;
     dispatch_sync(dispatch_get_main_queue(), ^{
         CGRect count = [elementLabeled(@"1 chosen") accessibilityFrame];
@@ -170,18 +141,22 @@ static UNUserNotificationCenter *center(void) {
     return [UNUserNotificationCenter currentNotificationCenter];
 }
 
+typedef void (^Answer)(BOOL, NSError *);
+typedef void (*Ask)(id, SEL, UNAuthorizationOptions, Answer);
+
+// The system shows its dialog only for those that make a sound or cover something.
 static void allowQuietNotifications(void) {
-    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-    UNAuthorizationOptions options = UNAuthorizationOptionAlert | UNAuthorizationOptionSound
-        | UNAuthorizationOptionProvisional;
-    [center() requestAuthorizationWithOptions:options
-                            completionHandler:^(BOOL granted, __unused NSError *error) {
-        if (!granted) {
-            fail(@"quiet notifications are not allowed");
-        }
-        dispatch_semaphore_signal(answered);
-    }];
-    dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+    SEL name = @selector(requestAuthorizationWithOptions:completionHandler:);
+    Method method = class_getInstanceMethod(UNUserNotificationCenter.class, name);
+    Ask ask = (Ask)method_getImplementation(method);
+    id quietly = ^(id center, UNAuthorizationOptions options, Answer answer) {
+        ask(center, name, options | UNAuthorizationOptionProvisional, answer);
+    };
+    method_setImplementation(method, imp_implementationWithBlock(quietly));
+    tap(@"Show notifications, Ask");
+    waitUntil(@"notifications are allowed", ^BOOL {
+        return elementLabeled(@"Show notifications, Allowed") != nil;
+    });
 }
 
 static UNNotification *deliveredNotification(void) {

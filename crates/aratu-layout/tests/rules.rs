@@ -225,17 +225,13 @@ fn a_hidden_box_leaves_no_room_and_has_no_size() {
     let after = screen.text(0, column(), 3);
     screen.lay_out();
     assert_eq!(screen.tree.rect(after), [0.0, 60.0, 300.0, 20.0]);
-    let style = screen.tree.style(hidden);
-    let gone = Style {
-        hidden: true,
-        ..style
-    };
-    screen.tree.restyle(hidden, gone);
+    assert!(screen.tree.hide(hidden, true));
+    assert!(!screen.tree.hide(hidden, true), "it is hidden already");
     screen.lay_out();
     assert_eq!(screen.tree.rect(after), [0.0, 0.0, 300.0, 20.0]);
     assert_eq!(screen.tree.rect(hidden), [0.0; 4]);
     assert_eq!(screen.tree.rect(inside), [0.0; 4]);
-    screen.tree.restyle(hidden, style);
+    assert!(screen.tree.hide(hidden, false));
     screen.lay_out();
     assert_eq!(screen.tree.rect(inside), [0.0, 0.0, 50.0, 20.0]);
 }

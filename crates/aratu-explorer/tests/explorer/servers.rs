@@ -2,7 +2,7 @@
 
 use aratu_components::spinner;
 use aratu_explorer::{Explorer, Report, Rule};
-use aratu_ui::net::{Response, respond_with};
+use aratu_ui::net::{Receive, Request, Response, Result as Answer, respond_with, transfer};
 use aratu_ui::{
     Element, Error, Signal, Stack, column, fetch, has_slow_disk, saved, show, signal, spawn, stack,
     text, text_area,
@@ -77,6 +77,30 @@ fn a_failure_that_nobody_is_told_of_is_found() {
         found.test.contains("Err(aratu::net::Error::Unreachable)"),
         "{report}"
     );
+}
+
+#[test]
+fn a_transfer_that_tries_again_by_itself_is_not_silent() {
+    struct Nobody;
+    impl Receive for Nobody {
+        fn head(&mut self, _response: Response) {}
+
+        fn data(&mut self, _bytes: &[u8]) {}
+
+        fn room(&self) -> usize {
+            usize::MAX
+        }
+
+        fn end(self: Box<Self>, _result: Answer<()>) {}
+    }
+    fn film() -> Result<(), Error> {
+        answer_with("a film");
+        open(|| {
+            std::mem::forget(transfer(Request::get(HARBORS), Box::new(Nobody)));
+            page().child(text("The film comes as soon as it can"))
+        })
+    }
+    assert_eq!(rules_of(film), []);
 }
 
 #[test]

@@ -18,6 +18,10 @@ android.permissions = ["android.permission.INTERNET"]
 NSAppTransportSecurity = { NSAllowsLocalNetworking = true }
 UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait"]
 
+[[bin]]
+name = "xplat-bench"
+test = false
+
 [dependencies]
 aratu.workspace = true
 

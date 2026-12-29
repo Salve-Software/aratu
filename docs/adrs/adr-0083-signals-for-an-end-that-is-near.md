@@ -56,6 +56,11 @@ A list that is measured does not play its flings ahead, so there the signals sav
 What is loaded has to be taller than `within`. If the end is still near after it came, the signal
 does not change, and nothing says that there is room for more.
 
+## Prior Art
+
+- [`rootMargin`](https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-rootmargin) on
+  the web: an element counts as in sight some way before it is.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

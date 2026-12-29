@@ -23,7 +23,7 @@ use crate::row_box::Reach;
 use crate::style::Weight;
 use advances::Advances;
 use fallback::FallbackFont;
-use instances::Face;
+use instances::{Face, NamedFace};
 use plain::PlainWords;
 
 const LIGHTEST: u16 = 1;
@@ -69,10 +69,12 @@ pub(crate) struct Fonts {
     interface: [PathBuf; 2],
     interface_faces: [Option<u16>; 2],
     faces: Vec<Face>,
+    named_faces: Vec<NamedFace>,
     instances: Vec<FontInstance>,
     fallbacks: Vec<FallbackFont>,
     families: Vec<(&'static FontFamily, Range<usize>)>,
     pub icons: Icons,
+    pub icons_are_those_of_android: bool,
     icon_font: Option<u16>,
     missing_letters: FxHashSet<Box<str>>,
     buffer: Buffer,
@@ -86,14 +88,21 @@ impl Fonts {
             interface: aratu_fonts::interface().unwrap_or_default(),
             interface_faces: [None; 2],
             faces: Vec::new(),
+            named_faces: Vec::new(),
             instances: Vec::new(),
             fallbacks: Vec::new(),
             families: Vec::new(),
             icons: Icons::default(),
+            icons_are_those_of_android: false,
             icon_font: None,
             missing_letters: FxHashSet::default(),
             buffer: Buffer::new(),
         }
+    }
+
+    pub(crate) fn set_interface(&mut self, files: [PathBuf; 2]) {
+        self.interface = files;
+        self.interface_faces = [None; 2];
     }
 
     pub(crate) fn instance(&self, cut: u16) -> &FontInstance {
@@ -116,6 +125,11 @@ impl Fonts {
             cut
         });
         self.icon_font = Some(cut);
+        let icon = if self.icons_are_those_of_android {
+            icon.as_on_android()
+        } else {
+            icon
+        };
         let (shown, added) = (self.weight_of(weight), self.added_weight);
         (cut, self.icons.index_of(icon, (shown, added), is_mirrored))
     }

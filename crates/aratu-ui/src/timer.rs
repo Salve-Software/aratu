@@ -5,12 +5,15 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Ignorable, MayBeIgnored, on_cleanup};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::clock;
 use crate::host::rest;
 
 struct ScheduledCall {
     id: u64,
     at: Instant,
+    comes_at_end: bool,
     run: Box<dyn FnOnce()>,
 }
 
@@ -53,16 +56,46 @@ pub fn after<R: Ignorable>(delay: Duration, run: impl FnOnce() -> R + 'static) -
     timer
 }
 
+/// Calls `run` after a delay, or as the app ends if that comes first, once its last scope is gone. It is for
+/// what a crate gives back to the system, and not for what a screen does.
+pub fn after_or_at_end(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
+    schedule(clock::now() + delay, true, run)
+}
+
 pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
+    schedule(at, false, run)
+}
+
+fn schedule(at: Instant, comes_at_end: bool, run: impl FnOnce() + 'static) -> Timer {
     let run = Box::new(run);
     let timer = WAITING.with_borrow_mut(|(last, waiting)| {
         *last += 1;
         let place = waiting.partition_point(|timer| timer.at <= at);
-        waiting.insert(place, ScheduledCall { id: *last, at, run });
+        let call = ScheduledCall {
+            id: *last,
+            at,
+            comes_at_end,
+            run,
+        };
+        waiting.insert(place, call);
         Timer(*last)
     });
     rest::note_change();
     timer
+}
+
+pub(crate) fn run_at_end() {
+    let left = WAITING.with_borrow_mut(|(_, waiting)| std::mem::take(waiting));
+    for timer in left {
+        if timer.comes_at_end {
+            (timer.run)();
+        }
+    }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept, first_id: u64) {
+    kept.ref_cell(&WAITING, (first_id, Vec::new()));
 }
 
 pub(crate) fn reset() {

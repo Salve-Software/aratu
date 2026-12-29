@@ -140,6 +140,13 @@ wrong. There is no grid; what needs one nests rows and columns.
 
 Text is still asked for at up to three widths in one layout, when a row has to be wrapped.
 
+## Prior Art
+
+- [CSS Flexible Box Layout](https://www.w3.org/TR/css-flexbox-1/): how rows and columns are laid
+  out.
+- [Taffy](https://github.com/DioxusLabs/taffy), which laid out Aratu before this, and
+  [Yoga](https://www.yogalayout.dev/), one of the alternatives above.
+
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),
@@ -149,4 +156,3 @@ Text is still asked for at up to three widths in one layout, when a row has to b
   `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/src/laid.rs`,
   `crates/aratu-layout/src/tests/laid_once.rs`, `crates/aratu-layout/tests/rules.rs`,
   `crates/aratu-layout/tests/margins.rs`
-- CSS Flexible Box Layout Module Level 1, https://www.w3.org/TR/css-flexbox-1/

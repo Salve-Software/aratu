@@ -3,12 +3,17 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use aratu::auth::sign_in_with;
+use aratu::biometrics::{Method, authenticate_with, set_method};
 use aratu::camera::take_photos_with;
-use aratu::images::{Format, blank, encode};
+use aratu::images::{Format, Size, blank, decode, encode};
+use aratu::location::{Place, Position, set_position};
+use aratu::media::{NowPlaying, now_playing, played, playing};
+use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
-    Permission, Shared, answer_requests_with, copied, is_kept_awake, open_urls_with, opened,
-    pick_photos_with, reviews_requested, shared,
+    Permission, Shared, answer_requests_with, copied, copied_image, is_kept_awake, open_urls_with,
+    opened, pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
+    saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
@@ -21,14 +26,13 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 2600.0);
+    app.set_size(390.0, 3000.0);
     app
 }
 
 fn is_on(app: &Headless) -> bool {
-    let mut states = app.elements().into_iter().map(|element| element.state);
-    let checked = states.find_map(|state| state.checked);
-    checked.expect("the switch")
+    let choice = app.find("A choice").expect("its row");
+    choice.state.checked.expect("the switch")
 }
 
 #[test]
@@ -116,6 +120,59 @@ fn the_photos_that_are_chosen_are_shown() {
 }
 
 #[test]
+fn the_files_that_are_picked_are_told() {
+    let mut app = open();
+    let photo = photo_of_test();
+    pick_files_with(move |_| vec![photo.clone(); 2]);
+    app.tap("Pick files");
+    app.settle();
+    let told = app.read().into_iter().find(|text| text.contains("bytes"));
+    assert_eq!(told.expect("a message").matches("photo.png of").count(), 2);
+}
+
+#[test]
+fn a_list_is_kept_if_the_user_wants_it() {
+    let mut app = open();
+    app.tap("Keep a shopping list");
+    app.settle();
+    assert!(app.find("Kept").is_some());
+    let kept = fs::read_to_string(&saved_files()[0]).expect("the file of the user");
+    assert!(kept.contains("Mangoes"), "{kept}");
+    save_files_with(|_| false);
+    app.tap("Keep a shopping list");
+    app.settle();
+    assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn a_ticket_goes_to_an_app_the_clipboard_and_the_photos() {
+    let give = |answer| {
+        answer_requests_with(answer);
+        let mut app = open();
+        for row in ["Share a ticket", "Copy a ticket", "Save a ticket"] {
+            app.tap(row);
+            app.settle();
+        }
+        app
+    };
+    let app = give(Permission::Denied);
+    assert!(app.find("Not saved").is_some() && saved_photos().is_empty());
+
+    let app = give(Permission::Granted);
+    assert!(app.find("Among your photos").is_some());
+    let [Shared::File(sent)] = &shared()[..] else {
+        panic!("a picture, not {:?}", shared());
+    };
+    let copied = copied_image().expect("a picture");
+    for file in [sent, &copied, &saved_photos()[0]] {
+        let ticket = fs::read(file).expect("a file");
+        let ticket = decode(&ticket, Size::Whole).expect("a picture");
+        assert_eq!(ticket.width(), 320 * 3, "as sharp as the phone");
+        assert!(ticket.height() > 160 * 3, "all of it: {ticket:?}");
+    }
+}
+
+#[test]
 fn the_photo_that_is_taken_is_shown() {
     let mut app = open();
     let photo = photo_of_test();
@@ -182,12 +239,13 @@ fn count(app: &Headless, text: &str) -> usize {
 #[test]
 fn a_permission_is_asked_for_once_and_then_only_the_settings_change_it() {
     let mut app = open();
-    assert_eq!(count(&app, "Ask"), 2, "for notifications and the camera");
+    let asked_for = "for notifications, the camera and the place";
+    assert_eq!(count(&app, "Ask"), 3, "{asked_for}");
 
     answer_requests_with(Permission::Granted);
     app.tap("Show notifications");
     app.settle();
-    assert_eq!([count(&app, "Ask"), count(&app, "Allowed")], [1, 1]);
+    assert_eq!([count(&app, "Ask"), count(&app, "Allowed")], [2, 1]);
 
     answer_requests_with(Permission::Denied);
     app.tap("Use the camera");
@@ -247,14 +305,62 @@ fn the_user_of_the_link_is_signed_in_until_they_sign_out() {
 }
 
 #[test]
+fn the_safe_is_open_for_its_owner_while_they_look() {
+    let mut app = open();
+    app.tap("Number of the safe");
+    app.settle();
+    assert!(app.find("2580").is_none(), "nobody answered");
+    authenticate_with(|_| Ok(()));
+    app.tap("Number of the safe");
+    app.settle();
+    assert_eq!(count(&app, "2580"), 1);
+    app.set_app_state(AppState::Hidden);
+    assert_eq!(count(&app, "2580"), 0);
+
+    set_method(Method::Nothing);
+    app.set_app_state(AppState::Active);
+    let row = "Number of the safe, This phone lets anybody in, Show";
+    assert!(app.find(row).is_some());
+    app.tap("Number of the safe");
+    app.settle();
+    let told = "the phone has nothing to know its owner by";
+    assert!(app.find(told).is_some());
+}
+
+#[test]
+fn the_phone_is_found_and_then_followed() {
+    let harbor = Place::new(-27.5954, -48.5480);
+    let mut app = open();
+    app.tap("Where am I?");
+    app.settle();
+    assert!(app.find("the app may not know the place").is_some());
+    answer_requests_with(Permission::Granted);
+    set_position(Ok(Position::at(harbor)));
+    app.tap("Use the place");
+    app.settle();
+    app.tap("Where am I?");
+    app.settle();
+    let told = "At -27.5954, -48.5480, to 5 meters";
+    assert!(app.find(told).is_some(), "{:?}", app.read());
+
+    app.tap("Follow the phone");
+    app.settle();
+    assert_eq!(count(&app, "0 meters away"), 1);
+    set_position(Ok(Position::at(Place::new(-27.5964, -48.5480))));
+    app.settle();
+    assert_eq!(count(&app, "111 meters away"), 1);
+}
+
+#[test]
 fn the_screen_stays_on_and_loses_its_bars_as_the_switches_say() {
     let mut app = open();
     assert!(!is_kept_awake() && !app.are_system_bars_hidden());
     app.tap("Keep the screen on");
     app.tap("Hide the bars");
     assert!(is_kept_awake() && app.are_system_bars_hidden());
-    let room = app.find("Clear of the bars: 59 above, 34 below");
-    assert!(room.is_some(), "as much as with the bars");
+    let room = "Clear of the bars: 59 above, 34 below";
+    app.scroll_to(room);
+    assert!(app.find(room).is_some(), "as much as with the bars");
     app.tap("Keep the screen on");
     app.tap("Hide the bars");
     assert!(!is_kept_awake() && !app.are_system_bars_hidden());
@@ -273,4 +379,60 @@ fn a_rating_is_asked_for_once() {
     let mut app = open();
     app.tap("Ask for a rating");
     assert_eq!(reviews_requested(), 1);
+}
+
+fn count_heard() -> usize {
+    let heard = playing().into_iter().filter(|it| it.volume > 0.0);
+    heard.count()
+}
+
+#[test]
+fn the_sea_goes_on_out_of_sight() {
+    let mut app = open();
+    app.tap("Play the sea");
+    app.settle();
+    app.advance(3.0);
+    assert!(app.find("3 seconds of it").is_some());
+    app.set_app_state(AppState::Hidden);
+    app.advance(60.0);
+    assert_eq!(count_heard(), 1, "it begins again at its end");
+    let shown = NowPlaying::new("The sea").artist("Aratu Services");
+    assert_eq!(now_playing(), Some(shown));
+    app.set_app_state(AppState::Active);
+    app.tap("Play the sea");
+    app.settle();
+    assert_eq!(count_heard(), 0);
+}
+
+#[test]
+fn a_bell_rings_at_each_tap() {
+    let mut app = open();
+    app.settle();
+    let before = played().len();
+    app.tap("Ring a bell");
+    app.tap("Ring a bell");
+    assert_eq!(played().len(), before + 2);
+}
+
+#[test]
+fn a_film_comes_while_the_app_is_away() {
+    respond_after(Duration::from_secs(10), |_| {
+        Ok(Response {
+            status: 200,
+            headers: vec![("ETag".into(), "\"7\"".into())],
+            body: vec![7; 2_000_000],
+            ..Response::default()
+        })
+    });
+    let mut app = open();
+    app.tap("Bring a film from there");
+    app.advance(5.0);
+    let is_going = |app: &Headless| app.read().iter().any(|text| text.ends_with("tap to stop"));
+    assert!(is_going(&app), "{:?}", app.read());
+    app.relaunch(start);
+    app.settle();
+    assert!(app.find("2000 kB, tap to forget").is_some());
+    app.tap("local/films/trailer.mp4");
+    app.settle();
+    assert!(app.find("local/films/trailer.mp4").is_none());
 }

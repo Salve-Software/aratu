@@ -82,6 +82,11 @@ from the bottom: its last row goes to the nearest pixel, and those above are who
   `--release`): what most texts do not have became smaller, and a label went from 496 to 448 bytes.
 - The first baseline of a text is known without shaping its first row.
 
+## Prior Art
+
+- [`line-height`](https://drafts.csswg.org/css-inline-3/#line-height-property) in CSS: what a line
+  has beyond its font is half above the letters and half under them.
+
 ## References
 
 - [ADR-0051](adr-0051-text-as-large-as-the-user-asks.md),

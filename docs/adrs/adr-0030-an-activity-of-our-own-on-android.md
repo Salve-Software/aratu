@@ -85,6 +85,12 @@ a message of `mail` went back to the inbox with the system's back, and the reade
 three times out of four: once, a change to the window came in the two seconds it listens to a
 blinking caret, half a second after a paste. The native arm of the benchmarks still targets 34.
 
+## Prior Art
+
+- [GameTextInput](https://developer.android.com/games/agdk/add-support-for-text-input), and
+  [`TextInputClient`](https://api.flutter.dev/flutter/services/TextInputClient-mixin.html) of
+  Flutter: the text, the selection and what is composed cross the bridge as one state.
+
 ## References
 
 - [ADR-0014](adr-0014-android-through-the-portable-path.md)

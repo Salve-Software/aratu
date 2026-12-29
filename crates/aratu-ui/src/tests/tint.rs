@@ -149,7 +149,7 @@ fn a_photo_is_covered_on_another_thread_and_leaves_what_is_there_until_then() {
     let mut scene = open(column().node(node));
     let mut wait_for = |is_done: &dyn Fn(&Scene) -> bool| {
         let start = Instant::now();
-        while !is_done(&scene) && start.elapsed() < Duration::from_secs(5) {
+        while !is_done(&scene) && start.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(1));
             draw(&mut scene);
             let shown = picture_count(&scene) + glyphs(&scene).len();

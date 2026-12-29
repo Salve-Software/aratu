@@ -1,6 +1,9 @@
 //! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
 mod animation;
+#[cfg(feature = "hosted")]
+mod apps;
+mod around;
 pub mod arrange;
 mod back;
 mod background;
@@ -12,12 +15,16 @@ mod date;
 mod editing;
 mod element;
 mod element_ref;
+mod first_frame;
 mod headless;
 mod heights;
 mod held;
 mod host;
+#[cfg(feature = "hosted")]
+mod hosted;
 pub mod images;
 mod item_list;
+mod kept_text;
 mod language;
 mod link;
 mod listen;
@@ -25,6 +32,7 @@ mod locale;
 mod native;
 pub mod net;
 mod node;
+mod of_tests;
 mod phrases;
 mod place;
 mod reorder;
@@ -38,7 +46,9 @@ mod selection;
 mod spring;
 mod stack;
 mod start;
+mod system;
 mod tabs;
+mod tape;
 mod task;
 mod template;
 #[cfg(test)]
@@ -66,12 +76,12 @@ pub use aratu_reactive::{
     on_cleanup, provide, scope, signal, unowned, untrack,
 };
 #[doc(hidden)]
-pub use aratu_reactive::{Mistake, Warning, reading, take_warnings};
+pub use aratu_reactive::{Mistake, Warning, owner, reading, signal_per_app, take_warnings};
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
     Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,
-    Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers, NativeView,
-    Preferences, Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
+    BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers,
+    NativeView, Preferences, Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -79,8 +89,13 @@ pub use animation::control::{Animation, End, animate};
 pub use animation::pace::{IntoPace, Pace};
 pub use animation::{repeat, spring, spring_from, sprung, stop_animation};
 #[doc(hidden)]
+pub use aratu_shell::{Input, Pointer, StyledInput};
+pub use around::{answer, given};
+#[doc(hidden)]
 pub use back::is_over_another_screen;
 pub use back::{go_back, has_way_back, on_back};
+#[doc(hidden)]
+pub use background::background_outside;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use bars::hide_system_bars;
 pub use canvas::canvas;
@@ -95,7 +110,7 @@ pub use element::lists::{
     variable_list,
 };
 pub use element::media::{ImageSource, ImageState, image};
-pub use element::props::{Fixed, FromSignal, IntoProp, IntoText, Reactive};
+pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, Reactive};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
 pub use element::signposts::{Color, ColorScheme, color_scheme};
@@ -103,14 +118,26 @@ pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
+#[doc(hidden)]
+pub use first_frame::first_frame;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
-    has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard, test_clipboard,
+    folder_of_test, has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard,
+    set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]
+pub use headless::live::{Lived, tape_live};
+pub use headless::replay::{Difference, Replay};
+pub use headless::story::SessionEvent;
+#[doc(hidden)]
 pub use held::{Held, hold_while};
-pub use host::access::announce;
+pub use host::access::{announce, is_screen_reader_on};
+#[doc(hidden)]
+pub use host::another_item::{comes_by_scrolling, is_of_another_item};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use host::environment::when_an_app_hides;
 #[doc(hidden)]
 pub use host::environment::{Scheme, runs_from_right, scheme};
 pub use host::environment::{
@@ -133,7 +160,17 @@ pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;
 pub use host::scrolling::{fling, scroll_to, scroll_to_top};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use hosted::open_app;
+#[cfg(all(feature = "hosted", target_os = "ios"))]
+#[doc(hidden)]
+pub use hosted::open_view;
 pub use item_list::{IntoItems, Items, list_of};
+#[doc(hidden)]
+pub use kept_text::{
+    Boxes, Composition, FieldEdit, Keeper, KeptBox, KeptLink, kept_area, kept_text,
+};
 #[doc(hidden)]
 pub use language::plurals;
 pub use language::translations::Count;
@@ -141,13 +178,17 @@ pub use language::translations::Count;
 pub use language::translations::{Translation, Translations, Value};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
-pub use locale::{LocalTime, Locale, local_time, locale};
+#[doc(hidden)]
+pub use listen::{Written, ask_outside, ask_outside_as, listen_outside, listen_outside_as};
+pub use locale::{LocalTime, Locale, local_time, locale, time_zone};
 pub use native::native;
 pub use net::fetch;
 pub use net::network::is_online;
 pub use node::Node;
 #[doc(hidden)]
 pub use phrases::Phrase;
+#[doc(hidden)]
+pub use phrases::words_of_user;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
@@ -162,14 +203,25 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
+pub use tape::{end_session, from_outside, record_session};
+#[doc(hidden)]
+pub use tape::{
+    fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
+    record_session_with, show_tool, without_secrets,
+};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
+#[doc(hidden)]
+pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};
 pub use written::numbers::{money, number, percent};
+#[cfg(all(feature = "hosted", target_os = "android"))]
+#[doc(hidden)]
+pub use {aratu_shell::on_run, hosted::open_in_activity};
 
 thread_local! {
     static LAST_MOUNTED: Cell<Option<Scope>> = const { Cell::new(None) };

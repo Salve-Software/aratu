@@ -15,6 +15,8 @@ DECLARES = re.compile(
 )
 TYPE = re.compile(r"\s*(pub(\([^)]*\))? )?(struct|enum|union|trait) (\w+)")
 IMPL = re.compile(r"(unsafe )?impl(<.*?>)? (.* for )?&?(\w+::)*(?P<type>\w+)")
+HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|system|web)/src/")
+HEARS_WITHOUT_A_NAME = re.compile(r"\b(listen|reply)\(")
 JAVA_DECLARES = re.compile(r"(@\w+|public|protected|private|static|final|abstract|class|interface|enum|[\w<>\[\], .?]+ \w+ ?(\(|=|;))")
 
 
@@ -122,6 +124,13 @@ def check_modules(path, lines):
             yield f"{path}:{at + 1}", "re-export inside a crate", line.strip()
 
 
+def check_doors(path, lines):
+    """What the system tells an app has a name, by which a session that is played again has it too."""
+    for at, line in enumerate(lines):
+        if HEARS_THE_SYSTEM.match(str(path)) and HEARS_WITHOUT_A_NAME.search(line):
+            yield f"{path}:{at + 1}", "no session has this: use `listen_outside` or `ask_outside`", line.strip()
+
+
 def main():
     chosen = sys.argv[1:]
     paths = [p for p in sources() if not chosen or any(str(p).startswith(c) for c in chosen)]
@@ -141,6 +150,7 @@ def main():
             own = visibility("\n".join(lines))
             found.extend(check_rust(path, lines, {**types[crate_of(path)], **own}))
             found.extend(check_modules(path, lines))
+            found.extend(check_doors(path, lines))
     for where, problem, what in found:
         print(f"{where}: {problem}: {what}")
     if found:

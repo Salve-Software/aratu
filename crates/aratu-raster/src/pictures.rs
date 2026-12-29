@@ -13,6 +13,7 @@ use crate::arcs::Arcs;
 use crate::blend::{Color, fill_texels, put, scaled, texel_over};
 use crate::canvas::{Area, Canvas};
 use crate::mapping::Mapping;
+use crate::points::{Points, part_of};
 use crate::textures::{Texels, each_pixel_in};
 
 pub(crate) struct Picture<'a> {
@@ -152,19 +153,21 @@ struct Parts {
 
 impl Parts {
     fn new(rect: Rect, clip: &Area, mapping: Mapping) -> Option<Self> {
-        let steps = mapping.points_per_step()?;
-        let rect_size = [rect.w, rect.h];
+        let points = Points::of(mapping)?;
+        let (corner, rect_size) = ([rect.x, rect.y], [rect.w, rect.h]);
         let half_size = rect_size.map(|side| side / 2.0);
         let center = [rect.x + half_size[0], rect.y + half_size[1]];
-        let area = mapping.pixels_centered_in(center, half_size).within(clip);
+        let near = mapping.pixels_centered_in(center, half_size);
+        let area = near.wider_by_a_pixel().within(clip);
         let parts = |axis: usize, pixels: &Range<i32>| -> (i32, Vec<f32>) {
-            let part = |pixel: i32| {
-                mapping.point_of([pixel; 2], steps, center)[axis] / rect_size[axis] + 0.5
-            };
-            let is_inside = |pixel: &i32| (0.0..1.0).contains(&part(*pixel));
-            let first = pixels.clone().find(is_inside).unwrap_or(pixels.end);
-            let inside = (first..pixels.end).take_while(is_inside);
-            (first, inside.map(part).collect())
+            let part =
+                |pixel: i32| part_of(points.at([pixel; 2])[axis], corner[axis], rect_size[axis]);
+            let is_outside = |pixel: &i32| part(*pixel).is_none();
+            let first = pixels
+                .clone()
+                .find(|pixel| !is_outside(pixel))
+                .unwrap_or(pixels.end);
+            (first, (first..pixels.end).map_while(part).collect())
         };
         let (left, across) = parts(0, &area.across);
         let (top, down) = parts(1, &area.down);

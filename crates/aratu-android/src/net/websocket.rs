@@ -61,7 +61,7 @@ fn open(request: &Request, listener: Box<dyn Listen>) -> Option<jlong> {
     };
     let (client, first_bytes) = Client::new(&address, request, listener).ok()?;
     let id = CLIENTS.add(client);
-    let opened = SOCKET_CLIENT.with(|env, class, _| {
+    let opened = SOCKET_CLIENT.with_context(|env, class, _| {
         let host = env.new_string(&address.host)?;
         let first_bytes = env.byte_array_from_slice(&first_bytes)?;
         env.call_static_method(
@@ -86,7 +86,7 @@ fn open(request: &Request, listener: Box<dyn Listen>) -> Option<jlong> {
 }
 
 fn write(id: jlong, bytes: &[u8]) {
-    SOCKET_CLIENT.with(|env, class, _| {
+    SOCKET_CLIENT.with_context(|env, class, _| {
         let bytes = env.byte_array_from_slice(bytes)?;
         let arguments = [JValue::Long(id), JValue::Object(&bytes)];
         env.call_static_method(class, jni_str!("send"), jni_sig!("(J[B)V"), &arguments)?;
@@ -95,7 +95,7 @@ fn write(id: jlong, bytes: &[u8]) {
 }
 
 fn close(id: jlong) {
-    SOCKET_CLIENT.with(|env, class, _| {
+    SOCKET_CLIENT.with_context(|env, class, _| {
         let id = [JValue::Long(id)];
         env.call_static_method(class, jni_str!("closeAfterWrites"), jni_sig!("(J)V"), &id)?;
         Ok(())

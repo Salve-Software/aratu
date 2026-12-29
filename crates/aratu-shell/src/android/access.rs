@@ -6,10 +6,35 @@ use aratu_android::{AccessItem, AccessRole};
 
 use super::Runner;
 use crate::access_ids::AccessIds;
+use crate::tab_bars::{Told, sides_around, with_tab_bars};
 use crate::{Access, AccessAction, App, Role};
 
-fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
-    let pixels = |points: f64| (points * f64::from(scale)).round() as i32;
+const ID_OF_FIRST_BAR: i32 = -2;
+
+fn in_pixels(points: f64, scale: f32) -> i32 {
+    (points * f64::from(scale)).round() as i32
+}
+
+fn to_bar(tabs: &[Access], id: i32, parent: Option<usize>, scale: f32) -> AccessItem {
+    AccessItem {
+        id,
+        role: AccessRole::TabBar,
+        flags: 0,
+        parent: parent.map(|at| at as i32),
+        frame: sides_around(tabs).map(|side| in_pixels(side.into(), scale)),
+        scroll: [0; 2],
+        selection: [0; 2],
+        row_count: Some(tabs.len() as i32),
+        row_index: None,
+        label: String::new(),
+        value: String::new(),
+        role_name: "",
+        actions: Vec::new(),
+    }
+}
+
+fn to_item(access: &Access, id: i32, parent: Option<usize>, scale: f32) -> AccessItem {
+    let pixels = |points: f64| in_pixels(points, scale);
     let [x, y, width, height] = access.frame.map(f64::from);
     let scroll = access.scroll.as_ref();
     let selection = access.field.as_ref().and_then(|field| field.selection);
@@ -19,12 +44,14 @@ fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
             Role::Text | Role::NativeView(_) => AccessRole::Text,
             Role::Header => AccessRole::Header,
             Role::Button => AccessRole::Button,
+            Role::Link => AccessRole::Link,
+            Role::Tab => AccessRole::Tab,
             Role::Image => AccessRole::Image,
             Role::TextField => AccessRole::TextField,
             Role::Scroll => AccessRole::Scroll,
         },
         flags: flags_of(access),
-        parent: access.scroller.map(|index| index as i32),
+        parent: parent.map(|at| at as i32),
         frame: [x, y, x + width, y + height].map(pixels),
         scroll: scroll.map_or([0, 0], |scroll| {
             [scroll.scrolled, scroll.extent].map(pixels)
@@ -40,8 +67,28 @@ fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
             format!("{}, {}", access.label, access.hint)
         },
         value: access.value.clone(),
+        role_name: access.role_name,
         actions: access.actions.clone(),
     }
+}
+
+fn to_items(elements: &[Access], ids: &[i32], scale: f32) -> Vec<AccessItem> {
+    let mut ids = ids.iter().copied().peekable();
+    let told = with_tab_bars(elements).into_iter().enumerate();
+    let items = told.filter_map(|(at, (told, parent))| match told {
+        Told::TabBar(tabs) => {
+            let id = ID_OF_FIRST_BAR - ids.peek()?;
+            Some(to_bar(tabs, id, parent, scale))
+        }
+        Told::Element(access) => {
+            let mut item = to_item(access, ids.next()?, parent, scale);
+            if access.role == Role::Tab {
+                item.row_index = parent.map(|bar| (at - bar - 1) as i32);
+            }
+            Some(item)
+        }
+    });
+    items.collect()
 }
 
 fn flags_of(access: &Access) -> i32 {
@@ -106,11 +153,7 @@ impl<A: App> Runner<A> {
         }
         if let Some(elements) = self.session.access_changes(Instant::now()) {
             let ids = self.reader.ids.assign(elements);
-            let items: Vec<AccessItem> = elements
-                .iter()
-                .zip(ids)
-                .map(|(access, id)| to_item(access, id, scale))
-                .collect();
+            let items = to_items(elements, &ids, scale);
             let is_new_screen = self.session.take_screen_change();
             self.bridge.update_accessibility(&items, is_new_screen);
         }

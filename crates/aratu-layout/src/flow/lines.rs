@@ -7,7 +7,7 @@ use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::styles::Margins;
-use crate::tree::NONE;
+use crate::tree::{Marks, NONE, slot};
 
 // Whole pixels add up exactly; the shares of a line do not.
 pub(super) const EPSILON: f32 = 1.0 / 1024.0;
@@ -56,6 +56,12 @@ impl Item {
         self.cross + self.cross_margins
     }
 
+    // What a row covers is below zero on each side, so a sum of zero is made of nothing.
+    pub(super) fn has_room_around(&self) -> bool {
+        let sums = [self.main_margins, self.cross_margins];
+        self.margins.are_said() || sums != [0.0; 2]
+    }
+
     pub(super) fn room_before_aside_and_after(
         &self,
         margins: [f32; 4],
@@ -102,9 +108,10 @@ impl Flow<'_> {
             next = self.nodes[child].next;
             let asks = self.style(child);
             if asks.in_flow() {
-                let item = match style.direction {
-                    Axis::Horizontal => self.row_item(child, style, inside, whole),
-                    Axis::Vertical => self.column_item(child, style, inside, whole),
+                let item = if asks.margins.are_given() {
+                    self.item_with_margins(child, style, inside, whole)
+                } else {
+                    self.item::<false>(child, style, inside, whole)
                 };
                 #[cfg(test)]
                 ITEMS.set(ITEMS.get() + 1);
@@ -134,15 +141,43 @@ impl Flow<'_> {
             && (self.is_any_wide_by_height(first_item) || self.styles.has_gap_fractions(node))
     }
 
-    fn row_item(
+    #[inline(never)]
+    fn item_with_margins(
         &mut self,
         child: usize,
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
     ) -> Item {
+        self.item::<true>(child, style, inside, whole)
+    }
+
+    fn item<const HAS_MARGINS: bool>(
+        &mut self,
+        child: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
+        match style.direction {
+            Axis::Horizontal => self.row_item::<HAS_MARGINS>(child, style, inside, whole),
+            Axis::Vertical => self.column_item::<HAS_MARGINS>(child, style, inside, whole),
+        }
+    }
+
+    fn row_item<const HAS_MARGINS: bool>(
+        &mut self,
+        child: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
+        let mut margins = [0.0; 2];
+        if HAS_MARGINS {
+            margins = self.margin_size_of_item(child, style, inside[0]);
+        }
         let asks = self.style(child);
-        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let pads = asks.padding_size();
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -206,15 +241,19 @@ impl Flow<'_> {
         least.min(across).min(most)
     }
 
-    fn column_item(
+    fn column_item<const HAS_MARGINS: bool>(
         &mut self,
         child: usize,
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
     ) -> Item {
+        let mut margins = [0.0; 2];
+        if HAS_MARGINS {
+            margins = self.margin_size_of_item(child, style, inside[0]);
+        }
         let asks = self.style(child);
-        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let pads = asks.padding_size();
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -272,6 +311,100 @@ impl Flow<'_> {
             cross_most: limits[1][0],
             rise: 0.0,
         }
+    }
+
+    fn margin_size_of_item(
+        &mut self,
+        child: usize,
+        around: PixelStyle<'_>,
+        width: f32,
+    ) -> [f32; 2] {
+        let before = |at: &usize| slot(self.nodes[*at].previous);
+        let mut earlier = std::iter::successors(before(&child), before);
+        let before = earlier.find(|node| self.style(*node).in_flow());
+        let before = before.map(|node| self.style(node));
+        let asks = self.style(child);
+        if asks.margins.cover_any() {
+            self.note_row_above(child, around, before);
+        }
+        if asks.stacking.borrows_padding() {
+            self.lend_padding(child, around);
+        }
+        let after = |at: &usize| slot(self.nodes[*at].next);
+        let mut siblings = std::iter::successors(after(&child), after);
+        let is_last = || !siblings.any(|next| self.style(next).in_flow());
+        let before = before.map(|before| before.margins);
+        let margins = self.margins_between(child, around, width, before, is_last);
+        let [left, top, right, bottom] = margins;
+        [left + right, top + bottom]
+    }
+
+    fn note_row_above(
+        &mut self,
+        child: usize,
+        around: PixelStyle<'_>,
+        before: Option<PixelStyle<'_>>,
+    ) {
+        let is_under = match before {
+            Some(before) => before.stacking.ends_in_row(),
+            None => slot(self.nodes[child].parent)
+                .is_some_and(|parent| self.nodes[parent].marks.has(Marks::UNDER_A_ROW)),
+        };
+        let is_under = is_under && around.may_be_covered();
+        if self.nodes[child].marks.has(Marks::UNDER_A_ROW) == is_under {
+            return;
+        }
+        if is_under {
+            self.nodes[child].marks.add(Marks::UNDER_A_ROW);
+        } else {
+            self.nodes[child].marks.take(Marks::UNDER_A_ROW);
+        }
+        if !self.nodes[child].fresh {
+            self.forget_what_is_inside(child as u32);
+        }
+    }
+
+    #[cold]
+    pub(super) fn lend_padding(&mut self, child: usize, around: PixelStyle<'_>) {
+        let [left, _, right, _] = if around.may_be_covered() {
+            around.padding.get()
+        } else {
+            [0.0; 4]
+        };
+        let lent = [left, 0.0, right, 0.0];
+        if self.styles.common(child).padding.replace(lent) != lent {
+            self.forget_measures(child);
+        }
+    }
+
+    pub(super) fn margins_between(
+        &self,
+        child: usize,
+        column: PixelStyle<'_>,
+        width: f32,
+        before: Option<Margins>,
+        is_last: impl FnOnce() -> bool,
+    ) -> [f32; 4] {
+        let asks = self.style(child);
+        let mut margins = asks.margins(width);
+        if !asks.margins.cover_any() || !column.may_be_covered() || !column.has_spaces() {
+            return margins;
+        }
+        if asks.margins.cover_above() && before.is_some_and(Margins::cover_below) {
+            margins[1] -= column.main_gap();
+        }
+        if !asks.margins.cover_sides() {
+            return margins;
+        }
+        let [left, above, right, under] = column.pads();
+        (margins[0], margins[2]) = (margins[0] - left, margins[2] - right);
+        if !column.scrolls.goes_along(Axis::Vertical) {
+            let is_first = asks.stacking.begins_with_row() && before.is_none();
+            let is_last = asks.stacking.ends_in_row() && is_last();
+            margins[1] -= if is_first { above } else { 0.0 };
+            margins[3] -= if is_last { under } else { 0.0 };
+        }
+        margins
     }
 
     // The height that a child with a basis starts from, and the least one that it gets. They go by its

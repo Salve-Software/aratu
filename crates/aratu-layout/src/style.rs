@@ -258,6 +258,20 @@ impl PartialEq for Shrink {
     }
 }
 
+/// How a node lies in the column around it, whose padding and gap are for what says nothing of this. In a
+/// row, and in a column that wraps or is reversed, it says nothing either.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joins {
+    #[default]
+    Nothing,
+    /// There is no gap between it and one before or after it that joins others too, as a line between rows.
+    /// An absolute one is there only while what it is in is right under one that goes to the edges.
+    Neighbors,
+    /// It covers the padding at both sides as well, and that above the first and under the last one, unless the
+    /// column scrolls along them.
+    Edges,
+}
+
 /// The layout style of a node. A ratio of zero is none, `max_content` lets an absolute node be wider
 /// than its parent, and `relative` only says that a node is painted over the ones before it.
 #[derive(Clone, Copy, Debug, PartialEq)]

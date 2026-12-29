@@ -4,6 +4,8 @@ mod error;
 mod first_answer;
 mod live;
 mod row;
+#[cfg(feature = "hosted")]
+mod shared;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -12,13 +14,14 @@ mod worker;
 
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::mpsc::{Sender, channel};
 use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{MayBeIgnored, Reply, reply, work_guard};
+use aratu_ui::{MayBeIgnored, Reply, is_taped, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -39,6 +42,13 @@ impl Database {
     /// migration runs once, in order: a new version of the app adds more at the end.
     pub fn open(name: &str, migrations: &'static [&'static str]) -> Self {
         let path = data_directory().join(name);
+        #[cfg(feature = "hosted")]
+        return shared::open(path, |path| Self::start(path, migrations));
+        #[cfg(not(feature = "hosted"))]
+        Self::start(path, migrations)
+    }
+
+    fn start(path: PathBuf, migrations: &'static [&'static str]) -> Self {
         let (jobs, received) = channel();
         let thread = thread::Builder::new().name("aratu-database".into());
         let work = move || Worker::open(&path, migrations).run(&received);
@@ -104,10 +114,14 @@ impl Database {
 
     pub(crate) fn send(&self, job: impl FnOnce(&mut Worker) + Send + 'static) {
         let guard = work_guard();
-        let _ = self.jobs.send(Box::new(move |worker| {
+        let run = move |worker: &mut Worker| {
             job(worker);
             worker.keep(guard);
-        }));
+        };
+        let _ = self.jobs.send(Job {
+            run: Box::new(run),
+            is_alone: is_taped(),
+        });
     }
 }
 

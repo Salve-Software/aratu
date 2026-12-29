@@ -8,6 +8,8 @@ use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CAFrameRateRange};
 use raw_window_handle::RawWindowHandle;
 
+use crate::host::turns::AppId;
+
 const RATE: CAFrameRateRange = CAFrameRateRange {
     minimum: 80.0,
     maximum: 120.0,
@@ -46,6 +48,7 @@ pub(crate) fn instant(media_time: f64) -> Instant {
 }
 
 struct TickerState {
+    app: AppId,
     tick: Box<dyn Fn()>,
     last_tick: Cell<Option<Instant>>,
     interval: Cell<Duration>,
@@ -65,7 +68,9 @@ define_class!(
             let interval = Duration::try_from_secs_f64(seconds).unwrap_or(DEFAULT_INTERVAL);
             state.interval.set(interval);
             state.last_tick.set(Some(Instant::now()));
-            (state.tick)();
+            if let Some(_turn) = state.app.begin_turn() {
+                (state.tick)();
+            }
         }
     }
 );
@@ -83,6 +88,7 @@ impl FrameClock {
     pub fn new(window: RawWindowHandle, tick: impl Fn() + 'static) -> Option<Self> {
         MainThreadMarker::new()?;
         let ticker = Ticker::alloc().set_ivars(TickerState {
+            app: AppId::current(),
             tick: Box::new(tick),
             last_tick: Cell::new(None),
             interval: Cell::new(screen_interval(window).unwrap_or(DEFAULT_INTERVAL)),

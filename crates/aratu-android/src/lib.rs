@@ -4,10 +4,12 @@
 
 mod access;
 mod activity;
+pub mod around;
 mod breaks;
 mod bridge;
 mod buffers;
 mod choreographer;
+pub mod clipboard;
 mod context;
 mod events;
 pub mod fonts;
@@ -23,6 +25,7 @@ mod output;
 mod permissions;
 mod surfaces;
 mod system_functions;
+mod texts;
 mod threads;
 pub mod trace;
 mod turns;
@@ -31,13 +34,13 @@ mod window;
 
 pub use access::{AccessItem, AccessRole};
 pub use activity::{
-    announce, callback, load_class, perform_haptic, run_on_main_thread, set_bars_hidden,
-    with_activity,
+    NativeClass, announce, callback, is_explored_by_touch, load_class, perform_haptic,
+    run_on_main_thread, set_bar_icons, set_bars_hidden, with_activity,
 };
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
-pub use context::sdk_version;
+pub use context::{prepare_process, sdk_version, with_context};
 pub use events::{
     AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
 };
@@ -52,8 +55,9 @@ pub use natives::run_app;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};
 pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
+pub use texts::{text_array, text_of};
 pub use threads::{ThreadRole, start_only_threads_that_work};
-pub use turns::{Guest, NextTurn, give_turn};
+pub use turns::{Guest, NextTurn};
 pub use window::Window;
 
 /// Runs a function on the main thread as soon as the process starts, before the activity, with the

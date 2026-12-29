@@ -1,0 +1,63 @@
+[package]
+name = "aratu-location"
+description = "Where the phone is, once or as it moves, and how far one place is from another."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+permissions = [
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+]
+
+[package.metadata.aratu.ios.info.NSLocationWhenInUseUsageDescription]
+en = "To show what is around you"
+ar = "لعرض ما حولك"
+de = "Um zu zeigen, was in Ihrer Nähe ist"
+es = "Para mostrar lo que hay a tu alrededor"
+fa = "برای نمایش آنچه در اطراف شماست"
+fr = "Pour montrer ce qui vous entoure"
+he = "כדי להציג את מה שבסביבתכם"
+hi = "आपके आस-पास क्या है यह दिखाने के लिए"
+id = "Untuk menampilkan apa yang ada di sekitar Anda"
+it = "Per mostrare che cosa c’è intorno a te"
+ja = "周辺の情報を表示するため"
+ko = "주변에 무엇이 있는지 보여주기 위해"
+nl = "Om te laten zien wat er om je heen is"
+pl = "Aby pokazać, co jest w pobliżu"
+pt = "Para mostrar o que está perto de você"
+pt-PT = "Para mostrar o que está perto de si"
+ru = "Чтобы показывать, что находится рядом с вами"
+th = "เพื่อแสดงสิ่งที่อยู่รอบตัวคุณ"
+tr = "Çevrenizde ne olduğunu göstermek için"
+uk = "Щоб показувати, що є поруч із вами"
+ur = "آپ کے آس پاس کی چیزیں دکھانے کے لیے"
+vi = "Để hiển thị những gì ở quanh bạn"
+zh = "用于显示您周围的内容"
+zh-Hant = "用於顯示您周圍的內容"
+
+[dependencies]
+aratu-geo.workspace = true
+aratu-system.workspace = true
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

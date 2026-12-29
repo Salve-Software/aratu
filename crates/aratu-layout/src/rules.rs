@@ -174,6 +174,10 @@ impl Tree {
             self.note_parts(node);
         }
         self.forget_paddings_in(node);
+        let inside: Vec<usize> = self.children(node).collect();
+        for child in inside {
+            self.leave_row_above(child);
+        }
         self.mark_dirty(node);
         self.mark_parent(node);
     }

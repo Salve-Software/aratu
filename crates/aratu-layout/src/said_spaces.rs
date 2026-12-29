@@ -71,7 +71,10 @@ impl Styles {
             return (said.spaces, said.fractions);
         }
         let common = self.common(node);
-        let (padding, gaps) = (common.padding.get(), common.gaps.get());
+        let (mut padding, gaps) = (common.padding.get(), common.gaps.get());
+        if common.stacking.borrows_padding() {
+            padding = [0.0; 4];
+        }
         (Spaces { padding, gaps }, SpaceFractions::default())
     }
 
@@ -107,7 +110,9 @@ impl Tree {
     }
 
     pub(crate) fn forget_padding(&mut self, node: usize) {
-        let Some(given) = self.styles.padding_in(node, 0.0) else {
+        let borrows = self.styles.common(node).stacking.borrows_padding();
+        let given = borrows.then_some([0.0; 4]);
+        let Some(given) = given.or_else(|| self.styles.padding_in(node, 0.0)) else {
             return;
         };
         if self.styles.common(node).padding.replace(given) == given {
@@ -124,7 +129,7 @@ impl Tree {
 
     pub(crate) fn forget_paddings_in(&mut self, node: usize) {
         let mut next = self.nodes[node].first;
-        while next != NONE && self.styles.has_said_spaces() {
+        while next != NONE {
             self.forget_padding(next as usize);
             next = self.nodes[next as usize].next;
         }

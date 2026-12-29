@@ -2,13 +2,12 @@
 
 use aratu_ui::{
     Appearance, Element, Haptic, Insets, IntoProp, Rgba, Role, Shadow, Signal, Spring, Weight,
-    appearance, column, effect, haptic, icon, one_of, row, signal, spring, text, text_scale,
-    untrack,
+    appearance, column, effect, haptic, icon, row, signal, spring, text, untrack,
 };
 
 use crate::disabled::{Condition, Disabled};
 use crate::icons;
-use crate::text::{body, capped_size};
+use crate::text::body;
 use crate::theme;
 
 const MARK_SIZE: f32 = 24.0;
@@ -100,8 +99,9 @@ impl From<Checkbox> for Element {
             .child(
                 icon(icons::CHECK)
                     .font_size(18.0)
+                    .max_text_scale(1.0)
                     .color(theme::on_accent)
-                    .scale(move || shown.get().max(0.01) / text_scale())
+                    .scale(move || shown.get().max(0.01))
                     .opacity(move || shown.get().clamp(0.0, 1.0)),
             );
         let toggle = move || is_checked.update(|is_checked| *is_checked = !*is_checked);
@@ -219,36 +219,33 @@ impl From<Segmented> for Element {
         effect(move || {
             spring(position, selected.get().min(last) as f32, SLIDE_MOTION);
         });
-        let inside = move |letters: f32| {
-            let thumb = row()
+        let thumb = row()
+            .absolute()
+            .top(0.0)
+            .bottom(0.0)
+            .left(0.0)
+            .width_fraction(share)
+            .radius(theme::radius() - 3.0)
+            .background(thumb_color)
+            .shadow(Shadow {
+                color: Rgba::new(0, 0, 0, 40),
+                blur: 4.0,
+                offset: [0.0, 1.0],
+                spread: 0.0,
+            })
+            .slide(move || [position.get(), 0.0]);
+        let thumb =
+            (!labels.is_empty()).then(|| disabled.fade(theme::outlined_for_contrast(thumb)));
+        let segments = labels.iter().enumerate().map(|(index, label)| {
+            segment(&disabled, selected, index, label)
                 .absolute()
                 .top(0.0)
                 .bottom(0.0)
                 .left(0.0)
                 .width_fraction(share)
-                .radius(theme::radius() - 3.0)
-                .background(thumb_color)
-                .shadow(Shadow {
-                    color: Rgba::new(0, 0, 0, 40),
-                    blur: 4.0,
-                    offset: [0.0, 1.0],
-                    spread: 0.0,
-                })
-                .slide(move || [position.get(), 0.0]);
-            let thumb =
-                (!labels.is_empty()).then(|| disabled.fade(theme::outlined_for_contrast(thumb)));
-            let segments = labels.iter().enumerate().map(|(index, label)| {
-                segment(&disabled, selected, index, label, letters)
-                    .absolute()
-                    .top(0.0)
-                    .bottom(0.0)
-                    .left(0.0)
-                    .width_fraction(share)
-                    .slide([index as f32, 0.0])
-            });
-            row().children(thumb).children(segments)
-        };
-        let inside = one_of(|| capped_size(14.0, MOST_GROWTH), inside).flex(1.0);
+                .slide([index as f32, 0.0])
+        });
+        let inside = row().flex(1.0).children(thumb).children(segments);
         let ground = row().radius(theme::radius()).background(theme::field);
         theme::outlined_for_contrast(ground)
             .height(40.0)
@@ -258,15 +255,10 @@ impl From<Segmented> for Element {
     }
 }
 
-fn segment(
-    disabled: &Disabled,
-    selected: Signal<usize>,
-    index: usize,
-    label: &str,
-    letters: f32,
-) -> Element {
+fn segment(disabled: &Disabled, selected: Signal<usize>, index: usize, label: &str) -> Element {
     let name = text(label)
-        .font_size(letters)
+        .font_size(14.0)
+        .max_text_scale(MOST_GROWTH)
         .weight(Weight::SEMIBOLD)
         .color(theme::text)
         .max_lines(1)

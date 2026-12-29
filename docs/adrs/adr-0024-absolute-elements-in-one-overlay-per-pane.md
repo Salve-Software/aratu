@@ -155,6 +155,13 @@ are piled, which costs a layer and changes nothing on the screen.
 `position: relative` is the default for every element, so `top`, `left`, `right` and `bottom` on an
 element in the flow shift it from where the flow put it.
 
+## Prior Art
+
+- [CSS 2, Appendix E](https://drafts.csswg.org/css2/#elaborate-stacking-contexts): the order in
+  which what is in the flow and what is positioned are painted.
+- [`position`](https://reactnative.dev/docs/layout-props#position) in React Native: all elements are
+  relative, so an absolute one goes by its parent.
+
 ## References
 
 - [ADR-0002](adr-0002-columnar-scene-with-dirty-pages.md)

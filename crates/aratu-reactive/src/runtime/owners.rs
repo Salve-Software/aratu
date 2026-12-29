@@ -39,6 +39,17 @@ impl Runtime {
         family.first != NONE || family.has_cleanups_inside || family.has_contexts
     }
 
+    pub(super) fn is_inside(&self, id: NodeId, owner: NodeId) -> bool {
+        let own = |id: NodeId| self.node(id).map(|_| id.index);
+        let (Some(mut at), Some(owner)) = (own(id), own(owner)) else {
+            return false;
+        };
+        while at != NONE && at != owner {
+            at = self.families[at as usize].owner;
+        }
+        at == owner
+    }
+
     pub(super) fn adopt(&mut self, owner: NodeId, child: u32) {
         if child as usize == self.families.len() {
             self.families.push(Family::NONE);

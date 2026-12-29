@@ -67,6 +67,16 @@ It is the technique of GPUI, from the Zed editor, adapted to persistent buffers 
 
 ---
 
+## Prior Art
+
+- [Leveraging Rust and the GPU to render user interfaces at 120
+  FPS](https://zed.dev/blog/videogame), by Zed: rectangles with round corners from a signed
+  distance, in one instanced draw. It is the technique used here.
+- [2D distance functions](https://iquilezles.org/articles/distfunctions2d/), by Inigo Quilez: the
+  exact distance to a box with a radius for each corner.
+
+---
+
 ## References
 
 - `crates/aratu-render/src/shaders/`, `crates/aratu-metal/src/quad.metal`

@@ -1,6 +1,6 @@
 //! Texts in the sizes and colors of the theme.
 
-use aratu_ui::{Element, IntoText, Weight, text, text_scale};
+use aratu_ui::{Element, IntoText, Weight, text};
 
 use crate::theme;
 
@@ -33,12 +33,6 @@ pub fn body<Kind>(content: impl IntoText<Kind>) -> Element {
 #[track_caller]
 pub fn caption<Kind>(content: impl IntoText<Kind>) -> Element {
     text(content).font_size(13.0).color(theme::muted_text)
-}
-
-// The size of letters in a place that stays as wide as it is: they grow as the user asks for, up to `most`
-// times. A text keeps the size that it was built with, so it has to be built again when this changes.
-pub(crate) fn capped_size(size: f32, most: f32) -> f32 {
-    size * (most / text_scale()).min(1.0)
 }
 
 #[cfg(test)]

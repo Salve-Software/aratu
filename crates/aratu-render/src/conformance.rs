@@ -185,6 +185,7 @@ macro_rules! conformance_tests {
         $crate::conformance_tests!(@cases $stage, pictures;
             a_picture_shows_its_image_across_its_rect
             a_picture_shows_only_its_source
+            pictures_side_by_side_leave_nothing_between_them
             a_rounded_picture_leaves_its_corners_clear
             only_the_corners_asked_for_of_a_picture_are_round
             a_box_that_shows_an_image_looks_as_a_picture_of_it

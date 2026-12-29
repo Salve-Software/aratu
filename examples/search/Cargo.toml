@@ -13,6 +13,14 @@ name = "Aratu Search"
 identifier = "dev.aratu.search"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#ffffff"
+dark-background = "#0f172a"
+
+[[bin]]
+name = "search"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

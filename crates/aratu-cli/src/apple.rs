@@ -1,18 +1,26 @@
 //! iOS and macOS: the toolchain of cargo and the app bundles.
 
+mod assets;
 mod bundle;
+mod catalog;
+mod code;
 mod entitlements;
-mod icon;
+mod extension;
+mod framework;
 mod languages;
 mod privacy;
-mod signing;
+mod sdks;
+pub(crate) mod signing;
 pub(crate) mod simulator;
 mod store;
+mod variables;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+
+use sdks::Sdks;
 
 use crate::cargo::{Output, Toolchain};
 use crate::project::Project;
@@ -40,21 +48,58 @@ impl System {
         self != Self::Mac
     }
 
+    fn sdk(self) -> &'static str {
+        match self {
+            Self::Mac => "macosx",
+            Self::Simulator => "iphonesimulator",
+            Self::Phone => "iphoneos",
+        }
+    }
+
+    fn platform(self) -> &'static str {
+        match self {
+            Self::Mac => "MacOSX",
+            Self::Simulator => "iPhoneSimulator",
+            Self::Phone => "iPhoneOS",
+        }
+    }
+
+    fn architecture(self) -> &'static str {
+        if self == Self::Phone || cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86_64"
+        }
+    }
+
+    fn target_of_clang(self, oldest: &str) -> String {
+        let variant = match self {
+            Self::Simulator => "-simulator",
+            Self::Phone | Self::Mac => "",
+        };
+        format!("{}-apple-ios{oldest}{variant}", self.architecture())
+    }
+
     fn toolchain(self, project: &Project) -> Result<Toolchain> {
+        if self == Self::Mac {
+            return Ok(Toolchain::default());
+        }
+        let mut link_arguments = Sdks::prepare(project, self)?.link_arguments();
+        if self == Self::Simulator {
+            let directory = project.target_directory.join("entitlements");
+            let asked = entitlements::of_app(project, "")?;
+            link_arguments.extend(entitlements::link_arguments(&directory, asked)?);
+        }
         let deployment = ("IPHONEOS_DEPLOYMENT_TARGET".into(), OLDEST_IOS.into());
-        Ok(match self {
-            Self::Mac => Toolchain::default(),
-            Self::Simulator => Toolchain {
-                target: Some(SIMULATOR),
-                environment: vec![deployment],
-                link_arguments: entitlements::link_arguments(project)?,
-                ..Toolchain::default()
-            },
-            Self::Phone => Toolchain {
-                target: Some(PHONE),
-                environment: vec![deployment],
-                ..Toolchain::default()
-            },
+        Ok(Toolchain {
+            target: Some(if self == Self::Phone {
+                PHONE
+            } else {
+                SIMULATOR
+            }),
+            environment: vec![deployment],
+            link_arguments,
+            ..Toolchain::default()
         })
     }
 }
@@ -82,6 +127,7 @@ pub(crate) fn build(
     profile: &str,
 ) -> Result<PathBuf> {
     let system = match (platform, to) {
+        (_, Destination::AnotherApp) => return framework::build(project, profile),
         (Platform::Ios, Destination::Devices) => System::Simulator,
         (Platform::Ios, Destination::Store) => System::Phone,
         (_, Destination::Devices) => System::Mac,
@@ -93,8 +139,8 @@ pub(crate) fn build(
     keep_symbols(project, &executable, directory)?;
     let bundle = bundle::create(project, &executable, system, directory)?;
     match to {
-        Destination::Devices => Ok(bundle),
         Destination::Store => store::pack(project, &bundle, directory),
+        Destination::Devices | Destination::AnotherApp => Ok(bundle),
     }
 }
 

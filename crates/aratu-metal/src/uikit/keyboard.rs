@@ -8,7 +8,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
-use objc2_core_foundation::{CGFloat, CGRect};
+use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransaction};
 
@@ -16,6 +16,7 @@ use super::keyboard_drag::add_dragger;
 use super::notifications::observe;
 use super::view::AratuView;
 use super::{VIEW, hidden_keyboard};
+use crate::host::turns::each_app;
 use crate::host::{after_host, with_host};
 use crate::slide;
 
@@ -40,20 +41,16 @@ pub(super) fn observe_keyboard() {
     let changed = RcBlock::new(|notification: NonNull<AnyObject>| {
         // SAFETY: the center passes a live `NSNotification`.
         let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
-        after_host(move || {
-            let Some(view) = VIEW.with_borrow(Clone::clone) else {
-                return;
-            };
-            if !view.ivars().has_dragger.replace(true) {
-                add_dragger(&view);
+        each_app(move || {
+            if let Some(view) = VIEW.with_borrow(Clone::clone) {
+                view.pin_to_keyboard();
             }
-            if !view.animate_with_keyboard() {
-                view.follow_keyboard_for(duration);
-                with_host(|host| host.woken());
-            }
+            after_host(move || keyboard_moves(duration));
         });
     });
-    let left = RcBlock::new(|_: NonNull<AnyObject>| after_host(hidden_keyboard::keyboard_left));
+    let left = RcBlock::new(|_: NonNull<AnyObject>| {
+        each_app(|| after_host(hidden_keyboard::keyboard_left));
+    });
     // SAFETY: UIKit has both names.
     let [changes, leaves] = unsafe {
         [
@@ -65,6 +62,19 @@ pub(super) fn observe_keyboard() {
     observe(leaves, &left);
 }
 
+fn keyboard_moves(duration: f64) {
+    let Some(view) = VIEW.with_borrow(Clone::clone) else {
+        return;
+    };
+    if !view.ivars().has_dragger.replace(true) {
+        add_dragger(&view);
+    }
+    if !view.animate_with_keyboard() {
+        view.follow_keyboard_for(duration);
+        with_host(|host| host.woken());
+    }
+}
+
 /// Returns whether the keyboard is moving and `refresh` must be called.
 pub fn is_keyboard_moving() -> bool {
     VIEW.with_borrow(|view| {
@@ -74,12 +84,24 @@ pub fn is_keyboard_moving() -> bool {
 }
 
 impl AratuView {
-    // UIKit keeps this view pinned to the keyboard, which is how its position is read in every
-    // frame.
-    pub(super) fn add_probe(&self) {
+    // UIKit moves the probe with the keyboard, and every frame reads its place. The first use of the
+    // guide loads the code of the keyboard, which UIKit has done by now.
+    fn pin_to_keyboard(&self) {
+        if self.ivars().probe.borrow().is_some() {
+            return;
+        }
+        let covered = self.safe_area().bottom;
         // SAFETY: UIKit methods with these signatures, called on the main thread.
         unsafe {
             let probe: Retained<AnyObject> = msg_send![class!(UIView), new];
+            let whole: CGRect = msg_send![self, bounds];
+            let at_rest = CGRect {
+                origin: CGPoint::new(0.0, whole.size.height - covered),
+                size: CGSize::new(0.0, covered),
+            };
+            let resting = probe.clone();
+            let place = RcBlock::new(move || -> () { msg_send![&*resting, setFrame: at_rest] });
+            let _: () = msg_send![class!(UIView), performWithoutAnimation: &*place];
             let _: () = msg_send![&*probe, setUserInteractionEnabled: false];
             let _: () = msg_send![&*probe, setTranslatesAutoresizingMaskIntoConstraints: false];
             let _: () = msg_send![self, addSubview: &*probe];
@@ -103,6 +125,7 @@ impl AratuView {
             ]);
             let _: () = msg_send![class!(NSLayoutConstraint), activateConstraints: &*constraints];
             self.ivars().probe.replace(Some(probe));
+            let _: () = msg_send![self, layoutIfNeeded];
         }
     }
 
@@ -220,11 +243,9 @@ impl AratuView {
             let layer: Retained<AnyObject> = msg_send![&*probe, layer];
             let shown: Option<Retained<AnyObject>> = msg_send![&*layer, presentationLayer];
             let end: CGRect = msg_send![&*layer, frame];
-            let now: CGRect = match shown {
-                Some(shown) => msg_send![&*shown, frame],
-                None => end,
-            };
-            Some([now.size.height, end.size.height])
+            let now = shown.map(|shown| -> CGRect { msg_send![&*shown, frame] });
+            let at_rest = self.safe_area().bottom;
+            Some([now.map_or(at_rest, |now| now.size.height), end.size.height])
         }
     }
 

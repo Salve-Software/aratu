@@ -1,5 +1,7 @@
 //! The shell of iOS and macOS.
 
+#[cfg(all(target_os = "ios", feature = "hosted"))]
+pub(crate) mod hosted;
 #[cfg(target_os = "ios")]
 mod ios;
 mod keys;
@@ -9,6 +11,7 @@ mod macos;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{
     self, AccessItem, AccessRole, FieldAccess, FieldText, Geometry, Host, KeyPress, ScrollRange,
     Touch, TouchPhase,
@@ -23,6 +26,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::editor_mirror::EditorMirror;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
+use crate::tab_bars::{Told, sides_around, with_tab_bars};
 use crate::{
     Access, AccessAction, App, AppState, Appearance, Backend, Config, EditState, Error, Input,
     Insets, Key, Modifiers, Pointer, Preferences, Role, View, Waker, scroller_around,
@@ -68,6 +72,10 @@ struct State<A> {
     drawing: ios::DrawingFingers,
 }
 
+fn waker_of(app: AppId) -> Waker {
+    Waker::new(move || host::wake(app))
+}
+
 fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
     if scheduled.is_none_or(|earlier| at < earlier) {
         *scheduled = Some(at);
@@ -76,9 +84,9 @@ fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
 }
 
 impl<A: App> State<A> {
-    fn new(config: Config, app: A) -> Self {
+    fn new(config: Config, app: A, waker: Waker) -> Self {
         Self {
-            session: Session::new(config, app, Waker::new(host::wake)),
+            session: Session::new(config, app, waker),
             renderer: None,
             scene_view: None,
             clock: None,
@@ -105,7 +113,15 @@ impl<A: App> State<A> {
         }
     }
 
+    // The clock of a phone goes on under what another app shows over this one.
+    fn is_covered(&self) -> bool {
+        cfg!(all(target_os = "ios", feature = "hosted")) && self.hidden
+    }
+
     fn request_frame(&mut self) {
+        if self.is_covered() {
+            return;
+        }
         let Some(clock) = &self.clock else {
             return schedule_timer(&mut self.owed_at, Instant::now());
         };
@@ -118,6 +134,9 @@ impl<A: App> State<A> {
     }
 
     fn keep_clock_running(&mut self) {
+        if self.is_covered() {
+            return;
+        }
         let wait = match &self.clock {
             Some(clock) => {
                 clock.set_running(true);
@@ -312,6 +331,44 @@ fn scroll_direction(direction: isize) -> (Option<bool>, bool) {
     }
 }
 
+fn to_item(access: &Access, inside: Option<usize>) -> AccessItem {
+    let value = if access.value.is_empty() {
+        &access.hint
+    } else {
+        &access.value
+    };
+    AccessItem {
+        id: access.id,
+        row: access.row,
+        inside,
+        frame: access.frame,
+        role: to_role(access),
+        label: access.label.clone(),
+        value: value.clone(),
+        enabled: !access.state.disabled,
+        selected: access.state.selected,
+        checked: access.state.checked,
+        actions: access.actions.clone(),
+    }
+}
+
+fn to_bar(tabs: &[Access], inside: Option<usize>) -> AccessItem {
+    let [left, top, right, bottom] = sides_around(tabs);
+    AccessItem {
+        id: tabs.first().map_or(0, |tab| tab.id),
+        row: 0,
+        inside,
+        frame: [left, top, right - left, bottom - top],
+        role: AccessRole::TabBar,
+        label: String::new(),
+        value: String::new(),
+        enabled: true,
+        selected: false,
+        checked: None,
+        actions: Vec::new(),
+    }
+}
+
 fn to_role(access: &Access) -> AccessRole {
     if let Some(scroll) = access.scroll {
         return AccessRole::Scroll(ScrollRange {
@@ -333,6 +390,8 @@ fn to_role(access: &Access) -> AccessRole {
         _ if access.state.adjustable => AccessRole::Slider,
         _ if access.state.checked.is_some() => AccessRole::Toggle,
         Role::Button => AccessRole::Button,
+        Role::Link => AccessRole::Link,
+        Role::Tab => AccessRole::Tab,
         Role::Header => AccessRole::Header,
         Role::Image => AccessRole::Image,
         Role::Text | Role::TextField | Role::Scroll => AccessRole::Text,
@@ -505,25 +564,13 @@ impl<A: App> Host for State<A> {
     }
 
     fn access_items(&mut self) -> Vec<AccessItem> {
-        let read = self.session.access().into_iter();
-        read.map(|access| AccessItem {
-            id: access.id,
-            row: access.row,
-            inside: access.scroller,
-            frame: access.frame,
-            role: to_role(&access),
-            label: access.label,
-            value: if access.value.is_empty() {
-                access.hint
-            } else {
-                access.value
-            },
-            enabled: !access.state.disabled,
-            selected: access.state.selected,
-            checked: access.state.checked,
-            actions: access.actions,
-        })
-        .collect()
+        let read = self.session.access();
+        let told = with_tab_bars(&read).into_iter();
+        let items = told.map(|(told, inside)| match told {
+            Told::Element(access) => to_item(access, inside),
+            Told::TabBar(tabs) => to_bar(tabs, inside),
+        });
+        items.collect()
     }
 
     fn access_adjusted(&mut self, id: u64, up: bool) {
@@ -555,10 +602,10 @@ impl<A: App> Host for State<A> {
         self.perform_access_action(id, AccessAction::Reveal);
     }
 
-    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
+    fn access_scrolled(&mut self, id: u64, direction: isize) -> bool {
         let (across, on) = scroll_direction(direction);
         let read = self.session.access();
-        let scroll = scroller_around(&read, at, across, on);
+        let scroll = scroller_around(&read, id, across, on);
         let Some((id, scroll)) = scroll.and_then(|found| Some((found.id, found.scroll?))) else {
             return false;
         };
@@ -589,6 +636,9 @@ impl<A: App> Host for State<A> {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.free_memory();
                 }
+                if self.is_covered() {
+                    self.stop_clock();
+                }
             }
             (true, false) => self.request_frame(),
             _ => {}
@@ -615,5 +665,20 @@ impl<A: App> Host for State<A> {
     #[cfg(target_os = "macos")]
     fn closed(&mut self) {
         macos::set_outcome(Ok(self.session.report()));
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn closed(&mut self) {
+        self.session.end();
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn set_current(&mut self, is_current: bool) {
+        self.session.set_current(is_current);
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
+        self.session.takes_drag(at, travel)
     }
 }

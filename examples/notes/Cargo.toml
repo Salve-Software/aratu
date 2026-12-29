@@ -13,13 +13,18 @@ name = "Aratu Notes"
 identifier = "dev.aratu.notes"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[[bin]]
+name = "notes"
+test = false
+
 [dependencies]
-aratu = { workspace = true, features = ["components", "database"] }
+aratu = { workspace = true, features = ["components", "database", "writing"] }
 serde.workspace = true
 support = { path = "../support" }
 
 [dev-dependencies]
 aratu = { workspace = true, features = ["explorer"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

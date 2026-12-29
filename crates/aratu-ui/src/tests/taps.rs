@@ -5,7 +5,7 @@ use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, gestures, mounting};
-use crate::{Headless, column, overlay, row, scroll, signal, text};
+use crate::{Headless, TouchPhase, column, overlay, row, scroll, signal, text};
 
 #[test]
 fn a_tap_reaches_the_nearest_handler_up_the_tree() {
@@ -130,4 +130,29 @@ fn the_second_of_two_quick_taps_is_not_for_what_the_first_one_opened() {
     app.tap_at(200.0, 200.0);
     app.tap_at(200.0, 200.0);
     assert_eq!(taps.get().len(), 4, "twice on the same element");
+}
+
+#[test]
+fn quick_taps_are_double_by_twos_and_a_finger_tells_which_one_it_may_be() {
+    let (twice, told) = (signal(0), signal(Vec::new()));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let board = row().fill().on_double_tap(move |_| {
+            twice.update(|twice| *twice += 1);
+        });
+        board.on_touch_within(move |touch| {
+            if touch.phase == TouchPhase::Began {
+                told.update(|told| told.push(touch.taps));
+            }
+            false
+        })
+    });
+    for _ in 0..4 {
+        app.tap_at(100.0, 100.0);
+    }
+    assert_eq!((told.get(), twice.get()), (vec![1, 2, 3, 4], 2));
+    app.tap_at(200.0, 100.0);
+    app.advance(0.5);
+    app.tap_at(200.0, 100.0);
+    assert_eq!(told.get()[4..], [1, 1], "at another place, and too late");
+    assert_eq!(twice.get(), 2);
 }

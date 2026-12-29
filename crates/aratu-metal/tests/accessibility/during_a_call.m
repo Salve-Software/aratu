@@ -1,6 +1,6 @@
 // Asks the `services` example for its elements in the middle of a call of the app, as a native
 // module may that the app calls.
-#import "../app_test.h"
+#import "../rows_test.h"
 #import <objc/runtime.h>
 
 static NSInteger countDuringCall = -1;
@@ -14,7 +14,8 @@ static void readElementsAsItVibrates(void) {
 }
 
 static void runTests(void) {
-    waitUntil(@"there is a row that vibrates", ^BOOL { return elementLabeled(@"Light") != nil; });
+    waitUntil(@"the app is open", ^BOOL { return elementLabeled(@"Notify now") != nil; });
+    reveal(@"Light");
     check(@"it vibrates as something has changed", ^BOOL {
         readElementsAsItVibrates();
         UIAccessibilityElement *light = elementLabeled(@"Light");

@@ -35,6 +35,12 @@ impl Held {
         self.askers.get()
     }
 
+    #[cfg(feature = "hosted")]
+    pub(crate) fn swap(&self, other: &Self) {
+        self.askers.swap(&other.askers);
+        self.launch.swap(&other.launch);
+    }
+
     pub fn is_on(&self) -> bool {
         self.askers() > 0
     }

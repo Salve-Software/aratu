@@ -14,6 +14,7 @@ pub struct Span {
     pub icon: Option<Icon>,
     pub underline: bool,
     pub strike: bool,
+    pub ground: Option<Rgba>,
 }
 
 impl Span {

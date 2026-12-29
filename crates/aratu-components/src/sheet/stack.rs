@@ -6,7 +6,7 @@
 use std::ptr;
 use std::rc::Rc;
 
-use aratu_ui::{Rgba, Signal, light_dark, on_cleanup, signal, unowned};
+use aratu_ui::{Rgba, Signal, light_dark, on_cleanup, signal_per_app};
 
 use super::rise::Rise;
 
@@ -17,7 +17,7 @@ const SHADE: [Rgba; 2] = [Rgba::new(0, 0, 0, 31), Rgba::new(0, 0, 0, 73)];
 type OpenSheets = Signal<Vec<Rc<Rise>>>;
 
 thread_local! {
-    static OPEN: OpenSheets = unowned(|| signal(Vec::new()));
+    static OPEN: OpenSheets = signal_per_app(Vec::new);
 }
 
 fn open_sheets() -> OpenSheets {

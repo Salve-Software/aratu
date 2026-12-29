@@ -8,7 +8,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu.ios]
+objc = "objc"
+
 [features]
+# Has several apps on iOS, each in a view that another app shows.
+hosted = []
 # Shows texts and pictures as images, not surfaces, on every system, as the simulator does.
 stills = []
 

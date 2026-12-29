@@ -101,6 +101,12 @@ Packing happens inside a frame. The table was measured with the sheet of tinted 
 A glyph larger than 4096 pixels on a side is still not drawn. The CPU keeps a copy of the atlas
 beside the texture, as before.
 
+## Prior Art
+
+- [Improving texture atlas allocation in
+  WebRender](https://mozillagfx.wordpress.com/2021/02/04/improving-texture-atlas-allocation-in-webrender/),
+  by Nical: shelves that take their regions back, and how an atlas ends in pieces too small to use.
+
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),

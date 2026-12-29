@@ -106,6 +106,11 @@ list.
 The comparison with AppKit is in
 [the long text benchmark](../benchmarks/2026-12-21-macos-long-text.md).
 
+## Prior Art
+
+- [`content-visibility`](https://drafts.csswg.org/css-contain-2/#content-visibility) of CSS: content
+  that is skipped while it is away from the screen. There its layout is skipped too.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

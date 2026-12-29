@@ -124,6 +124,9 @@ impl Host {
             None => self.nodes.tree.append(parent, node),
         }
         self.reorder_around(node);
+        if self.nodes.tree.goes_by_children(parent) {
+            self.join_around(node);
+        }
         if let Some(before) = was_in.filter(|_| self.nodes.tree.may_cover(node)) {
             self.raise_later(before);
         }
@@ -131,6 +134,7 @@ impl Host {
             self.note_put(parent, child, was_in);
         }
         if let Some(before) = was_in {
+            self.join_anew(before);
             self.take_out_if_empty_shape(before);
         }
     }
@@ -242,6 +246,7 @@ impl Host {
             self.pending.layout = true;
         }
         if let Some(parent) = parent {
+            self.join_anew(parent);
             self.take_out_if_empty_shape(parent);
         }
     }
@@ -279,8 +284,6 @@ impl Host {
         self.raise_what_is_relative();
         if self.edits.carried.is_empty() {
             self.remove_leaving(scene);
-        } else if self.mirror.runs_both_ways() {
-            self.turn_around();
         }
         self.place_put(scene, work);
         self.remove_leaving(scene);
@@ -492,13 +495,13 @@ pub(crate) fn tint(node: NodeRef, color: Option<Rgba>) {
 }
 
 pub(crate) fn write(node: NodeRef, content: String) {
-    let spans = with(|host| {
+    let parts = with(|host| {
         let node = host.live(node)?;
-        let waiting = host.drafts.take_spans(node);
+        let waiting = host.drafts.take_parts(node);
         host.set_text(node, content);
         waiting
     });
-    drop(spans);
+    drop(parts);
 }
 
 #[inline]

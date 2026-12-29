@@ -58,6 +58,13 @@ the first label 0.15 ms against 0.26.
 
 A size over 17 points has words of its own in the cache, where every size used to share them.
 
+## Prior Art
+
+- [`opsz`](https://learn.microsoft.com/en-us/typography/opentype/spec/dvaraxistag_opsz), in the
+  specification of OpenType: the axis of the optical size.
+- [`trak`](https://developer.apple.com/fonts/TrueType-Reference-Manual/RM06/Chap6trak.html), in
+  Apple's manual of TrueType: the table of the spacing.
+
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),

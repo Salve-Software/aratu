@@ -9,7 +9,7 @@ const GAP: f32 = 6.0;
 // A finger hides what is under it.
 const HALF_A_FINGER: f32 = 12.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Anchor {
     Element(Rect),
     Finger([f32; 2]),

@@ -9,7 +9,8 @@ use aratu_reactive::{Mistake, Signal, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
-use super::props::{IntoProp, Prop, copied};
+use super::edges::Edges;
+use super::props::{IntoProp, IntoState, Prop, copied};
 use super::{Element, flex};
 use crate::back::WayBack;
 use crate::element_ref::ElementRef;
@@ -159,6 +160,7 @@ pub fn show<Kind>(
     child: impl Fn() -> Element + 'static,
 ) -> Element {
     let mut element = flex(Axis::Vertical);
+    element.edges = Edges::AS_CHILDREN;
     element.layout.hidden = true;
     element.show = Some(Box::new(ShowSpec {
         when: when.into_reader(),
@@ -171,10 +173,11 @@ pub fn show<Kind>(
 /// Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew
 /// once that is another one. What it shows is as large as the element.
 #[track_caller]
-pub fn one_of<T: Clone + PartialEq + 'static>(
-    state: impl Fn() -> T + 'static,
+pub fn one_of<T: Clone + PartialEq + 'static, Kind>(
+    state: impl IntoState<T, Kind>,
     child: impl Fn(T) -> Element + 'static,
 ) -> Element {
+    let state = state.into_state();
     let last: RefCell<Option<(usize, T)>> = RefCell::new(None);
     let numbered = move || {
         let state = state();
@@ -443,12 +446,12 @@ impl Element {
     /// Adds one child for each item, in their order. The key is what an item has for itself, such as
     /// its `id`. The child gets a signal of its item, and stays as long as the key does.
     pub fn each<T: PartialEq + 'static, K: Hash, Kind>(
-        self,
+        mut self,
         items: impl IntoItems<T, Kind>,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(Signal<T>) -> Element + 'static,
     ) -> Self {
-        let child = Rc::new(child);
+        let child = Rc::new(self.fitting(child));
         let items = items.into_item_reader();
         let shown: Rc<RefCell<ShownItems<T>>> = Rc::default();
         let last = Rc::clone(&shown);
@@ -479,12 +482,12 @@ impl Element {
     }
 
     pub(crate) fn each_once<T: 'static, K: Hash>(
-        self,
+        mut self,
         items: impl Fn() -> Vec<T> + 'static,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(T) -> Element + 'static,
     ) -> Self {
-        let child = Rc::new(child);
+        let child = Rc::new(self.fitting(child));
         self.keyed(items, key, move |_, item, is_new| {
             let child = Rc::clone(&child);
             is_new.then(|| Box::new(move || child(item)) as BuildOnce)

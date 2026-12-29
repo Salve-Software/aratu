@@ -1,14 +1,18 @@
 //! An app with no window, touched, typed into and read as a person would, for tests.
 
 pub(crate) mod device;
+mod elsewhere;
 mod launch;
+pub(crate) mod live;
 mod out_of_sight;
 mod phone;
 mod pictures;
 mod reading;
+pub(crate) mod replay;
 mod settings;
 #[cfg(test)]
 mod sleeping;
+pub(crate) mod story;
 mod touch;
 mod typing;
 
@@ -28,7 +32,9 @@ use crate::host::{baking, environment, flush, gestures, mounting, rest, scrollin
 use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
-use crate::{Element, animation, back, background, clock, link, locale, task, timer, work};
+use crate::{
+    Element, animation, back, background, clock, first_frame, link, locale, task, timer, work,
+};
 use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -66,11 +72,13 @@ impl Headless {
     fn begin(size: (f32, f32, f32)) -> Self {
         if let Some((_, previous)) = MOUNTED.take() {
             previous.dispose();
+            timer::run_at_end();
             forget_unowned();
         }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
         locale::start_clock_of_test();
+        elsewhere::go_along();
         device::wipe();
         device::begin_new_phone();
         device::count_launch();
@@ -134,6 +142,12 @@ impl Headless {
     /// Returns whether this thread has an app without a window.
     pub fn is_running() -> bool {
         clock::is_overridden()
+    }
+
+    /// Returns whether a test answers for the phone, and not the tape of an app that is played again.
+    #[doc(hidden)]
+    pub fn is_asked() -> bool {
+        clock::is_of_test()
     }
 
     /// Opens the app of this thread with a link, as the system does. Before `new`, the app starts
@@ -252,13 +266,15 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
+        first_frame::begin_frame();
         server::answer_due();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);
         animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::is_any_ending() || rest::has_work_left()
+        let is_moving = coasting || animation::is_any_ending() || rest::has_work_left();
+        is_moving || first_frame::is_awaited()
     }
 
     fn flush(&mut self) {
@@ -266,6 +282,12 @@ impl Headless {
         environment::set_appearance(self.shown_appearance());
         self.lay_out();
         self.cover_app();
+    }
+
+    fn forget_the_phone() {
+        Self::give_nothing();
+        clock::set_override(None);
+        device::wipe();
     }
 
     fn shown_appearance(&self) -> Appearance {
@@ -290,9 +312,9 @@ impl Drop for Headless {
         let mounted = MOUNTED.with_borrow_mut(|mounted| mounted.take_if(is_mounted));
         if let Some((_, root)) = mounted {
             root.unmount(&mut self.scene);
+            timer::run_at_end();
             forget_unowned();
-            clock::set_override(None);
-            device::wipe();
+            Self::forget_the_phone();
         }
     }
 }

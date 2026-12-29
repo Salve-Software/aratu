@@ -1,5 +1,6 @@
-//! A text field with a label and an error, one for a password, and one for a search.
+//! A text field with a label and an error, and those for a number, a password and a search.
 
+pub(crate) mod number;
 mod search;
 mod secret;
 
@@ -28,6 +29,7 @@ pub struct TextField {
     label: Option<String>,
     error: Option<Box<dyn Fn() -> String>>,
     check: Option<Check>,
+    checked: Option<Checked>,
     is_focused: Signal<bool>,
     disabled: Option<Condition>,
     on_submit: Option<Submit>,
@@ -78,6 +80,7 @@ impl TextField {
             label: None,
             error: None,
             check: None,
+            checked: None,
             is_focused,
             disabled: None,
             on_submit: None,
@@ -237,8 +240,8 @@ impl From<TextField> for Element {
         let is_focused = field.is_focused;
         let disabled = Disabled::when(field.disabled);
         disabled.end_focus(is_focused);
-        let checked = field.check;
-        let checked = checked.map(|check| check.follow(field.value, is_focused, disabled.clone()));
+        let follow = |check: Check| check.follow(field.value, is_focused, disabled.clone());
+        let checked = field.checked.or_else(|| field.check.map(follow));
         let error = field.error;
         let error = memo(move || {
             let problem = checked.and_then(Checked::told);

@@ -13,13 +13,33 @@ published version, 0.1.0.
 - **What an app has kept on a phone.** `saved`, `storage`, `secret` and a database are read by the
   next version of the framework as they were left.
 
-The other crates (`aratu-ui`, `aratu-render` and so on) are published because `aratu` needs them.
-They change in any version, and so do the items marked `#[doc(hidden)]`.
+The other crates (`aratu-ui`, `aratu-render` and so on) are there because `aratu` needs them. They
+change in any version, and so do the items marked `#[doc(hidden)]`.
+
+## Versions and betas
+
+|                | What it is                             | Made when something is merged into |
+| -------------- | -------------------------------------- | --------------------------------- |
+| `0.2.0`        | a version, for apps that people have   | `main`                            |
+| `0.2.0-beta.3` | the third try of what will be `0.2.0`  | `develop`                         |
+
+Each has [a page](https://github.com/Salve-Software/aratu/releases) that says what is new and what an app
+has to change, with the tool for each kind of computer. An app names the one that it takes, and stays with
+it until somebody writes another:
+
+```toml
+aratu = { git = "https://github.com/Salve-Software/aratu", tag = "v0.2.0" }
+```
+
+`aratu new` writes the version of the tool that makes the app. What is new in a beta may still change
+before its version. The code of a branch has no number: it is called `0.0.0-dev`.
 
 ## Which number changes
 
 Aratu follows [Semantic Versioning](https://semver.org), and all the crates have the same version.
-While it is `0.x.y`:
+While it is `0.x.y`, the numbers mean what they mean to
+[cargo](https://doc.rust-lang.org/cargo/reference/semver.html): `x` goes up when an app may have to change
+something, and `y` when it goes on as it is.
 
 | Change                                                          | Number |
 | --------------------------------------------------------------- | ------ |
@@ -36,7 +56,7 @@ compare what a screen says, not its pixels.
 1. The new way comes first, in a version `y`, and the old one is marked `#[deprecated]` with a note
    that says what to write instead.
 2. The old one works for at least one version `x` more, unless it cannot be made to work.
-3. The version that removes it says so in `CHANGELOG.md`, with the code before and after.
+3. The page of the version that removes it says so, with the code before and after.
 
 ## What is required
 
@@ -49,9 +69,10 @@ compare what a screen says, not its pixels.
 
 ## How it is checked
 
-`cargo semver-checks` compares `aratu` with the last published version on every change, and the
-build fails if the number does not follow from the difference. The guide's app is built with the
-last published version of the tool and of the crate.
+Nobody chooses a number. It follows from what each commit says of itself, and `docs/API.md`, the list of
+every public function, is compared with that of the last version: the checks fail if something is gone or
+takes other types, and no commit says that apps have to change. What such a list does not show, as a default
+or an older iOS, is for who writes the commit. [How a version is made](contributing/releases.md) has the rest.
 
 ## When it is 1.0
 

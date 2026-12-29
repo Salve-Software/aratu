@@ -9,7 +9,7 @@ use aratu_reactive::is_tracking;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::locale::{LocalTime, local_time};
+use crate::locale::{LocalTime, local_time, locale};
 use crate::today;
 use moment::Moment;
 
@@ -97,6 +97,18 @@ impl Date {
             day: self.day.min(days_in_month(first.year, first.month)),
             ..first
         }
+    }
+
+    /// Returns the first day of its month, as for a sum of each month.
+    pub fn start_of_month(self) -> Self {
+        Self { day: 1, ..self }
+    }
+
+    /// Returns the first day of its week, which is the one with which the calendar of the user begins.
+    pub fn start_of_week(self) -> Self {
+        let first = locale().first_weekday;
+        let since = (self.weekday() + 7 - first % 7) % 7;
+        self.add_days(-i32::from(since))
     }
 
     fn month_index(self) -> i32 {
@@ -292,6 +304,7 @@ mod tests {
         assert_eq!(date(2026, 1, 31).add_months(1), date(2026, 2, 28));
         assert_eq!(date(2024, 1, 31).add_months(1), date(2024, 2, 29));
         assert_eq!(date(2026, 1, 15).add_months(-13), date(2024, 12, 15));
+        assert_eq!(date(2026, 3, 31).start_of_month(), date(2026, 3, 1));
         assert_eq!(date(2026, 12, 31).add_days(1), date(2027, 1, 1));
         assert_eq!(date(1970, 1, 1).days_since_epoch(), 0);
         assert_eq!(date(1970, 1, 1).weekday(), 3, "a Thursday");

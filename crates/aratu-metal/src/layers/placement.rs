@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use aratu_scene::{Placement, Rect, Track, Transform};
+use aratu_scene::{Layer, Placement, Rect, Track, Transform};
 use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect};
 use objc2_quartz_core::{CALayer, CATransform3D};
 
@@ -41,6 +41,15 @@ impl NodePlacement {
             },
         }
     }
+}
+
+pub(super) fn is_turned(layer: &Layer) -> bool {
+    let turns = |place: &Placement| {
+        let [_, across, down, _] = place.transform.matrix;
+        across != 0.0 || down != 0.0
+    };
+    let track = layer.track().map(Track::places).unwrap_or_default();
+    turns(&layer.placement()) || track.iter().any(turns)
 }
 
 pub(crate) fn play_track(

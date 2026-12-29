@@ -71,6 +71,13 @@ What is left comes from how a pixel is covered: Skia counts it in steps, and Ara
 - A text that turns from gray to white in an animation is emitted again at each tone, and its
   letters are rasterized the first time. An icon only changes its color.
 
+## Prior Art
+
+- [`SkMaskGamma`](https://skia.googlesource.com/skia/+/refs/heads/main/src/core/SkMaskGamma.h) of
+  Skia: tables that change the coverage of a letter by the luminance of its color.
+  [Android builds it](https://android.googlesource.com/platform/external/skia/+/refs/heads/main/android/include/config/SkUserConfig.h)
+  with a gamma of 1.4 and no contrast.
+
 ## References
 
 - [ADR-0003](adr-0003-sdf-quads-and-gamma-space-blending.md),

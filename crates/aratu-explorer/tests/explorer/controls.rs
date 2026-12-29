@@ -418,6 +418,25 @@ fn an_icon_to_tap_needs_a_name() {
 }
 
 #[test]
+fn the_ground_of_what_is_tapped_may_have_its_name() {
+    let island = |has_name: bool| {
+        move || {
+            let ground = row().absolute().inset(0.0).background(Rgba::hex(0x1d4e57));
+            let ground = if has_name {
+                ground.accessibility_label("The island")
+            } else {
+                ground
+            };
+            let pin = row().size(20.0, 20.0).background(Rgba::WHITE);
+            let island = row().height(200.0).on_double_tap(|_| ());
+            page().child(island.child(ground).child(pin))
+        }
+    };
+    assert_eq!(rules_of(island(false)), [Rule::UnnamedControl]);
+    assert_eq!(rules_of(island(true)), []);
+}
+
+#[test]
 fn a_switch_and_a_field_need_a_name() {
     let settings = |has_names: bool| {
         move || {

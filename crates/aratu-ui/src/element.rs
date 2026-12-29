@@ -6,6 +6,7 @@ pub(crate) mod decoration;
 mod description;
 mod direction;
 mod disabled;
+mod edges;
 pub(crate) mod fields;
 pub(crate) mod handlers;
 pub(crate) mod layout;
@@ -27,7 +28,7 @@ use aratu_layout::Axis;
 use description::Description;
 use media::Media;
 use source::Source;
-use texts::TextContent;
+use texts::TextSpec;
 
 /// The description of an element and its children, consumed when it is mounted.
 #[must_use = "an element shows once it is a `child` of another one, which is what `child` returns"]
@@ -76,10 +77,16 @@ impl Element {
     }
 
     pub(crate) fn needs_hit_area(&self) -> bool {
+        self.is_handled() || self.has_parts()
+    }
+
+    pub(crate) fn is_handled(&self) -> bool {
         let handlers = self.handlers.as_ref();
-        let text = self.text.as_ref();
         handlers.is_some_and(|handlers| handlers.need_hit_area())
-            || text.is_some_and(|text| matches!(text.content, TextContent::Spans(_)))
+    }
+
+    pub(crate) fn has_parts(&self) -> bool {
+        self.text.as_ref().is_some_and(TextSpec::has_parts)
     }
 
     pub(crate) fn into_box(self) -> Self {

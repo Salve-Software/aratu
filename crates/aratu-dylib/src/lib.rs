@@ -6,36 +6,60 @@
 mod client;
 mod inspector;
 mod problem;
+mod replay;
+mod tool;
 
 #[cfg(feature = "auth")]
 use aratu_auth as _;
+#[cfg(feature = "biometrics")]
+use aratu_biometrics as _;
 #[cfg(feature = "camera")]
 use aratu_camera as _;
+#[cfg(feature = "charts")]
+use aratu_charts as _;
 #[cfg(feature = "components")]
 use aratu_components as _;
 #[cfg(feature = "database")]
 use aratu_database as _;
+#[cfg(feature = "location")]
+use aratu_location as _;
+#[cfg(feature = "maps")]
+use aratu_maps as _;
+#[cfg(feature = "media")]
+use aratu_media as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
 #[cfg(feature = "system")]
 use aratu_system as _;
+#[cfg(feature = "transfers")]
+use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick};
 #[cfg(feature = "web")]
 use aratu_web as _;
+#[cfg(feature = "writing")]
+use aratu_writing as _;
 
 /// Like `aratu_ui::run`, and connects to `aratu run`.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
-    let _connection = client::connect();
+    if let Some(session) = replay::asked() {
+        replay::tell(&session, config, with_tools(root));
+        return Ok(());
+    }
+    let _connection = client::connect(&config);
     aratu_ui::run(config, with_tools(root))
 }
 
-/// Like `aratu_ui::run_with`, and connects to `aratu run`.
+/// Like `aratu_ui::run_with`, and connects to `aratu run`. `on_frame` is not called as a session is played.
 pub fn run_with(
     config: Config,
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
-    let _connection = client::connect();
+    if let Some(session) = replay::asked() {
+        replay::tell(&session, config, with_tools(root));
+        return Ok(Report::default());
+    }
+    let _connection = client::connect(&config);
     aratu_ui::run_with(config, with_tools(root), on_frame)
 }
 

@@ -1,8 +1,8 @@
 # ADR-0063: Parts of a text set apart
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.1
+**Date:** 2026-12-28
+**Version:** 1.2
 
 ---
 
@@ -19,7 +19,7 @@ style ends and the next begins.
 ## Decision
 
 **`rich` shows spans, one after the other, as a single paragraph.** Each may have a weight, a slant, a
-font, a color, a line under it or through it, or be an icon. What a span does not say is as in the
+font, a color, a line under it or through it, a color behind it, or be an icon. What a span does not say is as in the
 element, where size, line height and alignment are, for all of it:
 
 ```rust
@@ -73,7 +73,8 @@ MacBook M4, `--release`, a label of 23 letters given another text, laid out and 
 The lines go through the letters that hang below them, where browsers leave a gap.
 
 With `selectable`, the text is selected and copied as one, without its icons. A click on a link opens
-it and a drag over it selects. A text of several spans cannot be written in.
+it and a drag over it selects. A text with styles that is written in has lines, and not spans
+(ADR-0139).
 
 Letters that join do so only within a span of one font. A color alone does not part them.
 
@@ -84,6 +85,7 @@ A text whose spans read a signal is laid out whole when it changes, also when on
 - [ADR-0023](adr-0023-text-from-cached-words.md),
   [ADR-0027](adr-0027-an-accessibility-tree-from-the-elements.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md),
-  [ADR-0062](adr-0062-icons-as-glyphs-and-drawings-from-svg.md)
+  [ADR-0062](adr-0062-icons-as-glyphs-and-drawings-from-svg.md),
+  [ADR-0139](adr-0139-a-text-with-styles-that-is-written-in.md)
 - `crates/aratu-text/src/spans.rs`, `crates/aratu-ui/src/rich.rs`, `crates/aratu-ui/src/host/links.rs`,
   `examples/search`

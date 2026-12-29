@@ -5,6 +5,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.os.Bundle;
 
+import dalvik.system.BaseDexClassLoader;
+
 /** What the {@code <application>} of the manifest tells about the app, in its {@code <meta-data>}. */
 final class AppManifest {
     private static final String LIBRARY = "dev.aratu.library";
@@ -15,16 +17,25 @@ final class AppManifest {
     private AppManifest() {}
 
     static synchronized void loadLibrary(Context context) {
-        if (isLibraryLoaded) {
-            return;
+        if (!isLibraryLoaded) {
+            System.loadLibrary(libraryName(context));
+            isLibraryLoaded = true;
         }
+    }
+
+    static synchronized boolean hasLibrary(Context context) {
+        ClassLoader loader = context.getClassLoader();
+        return loader instanceof BaseDexClassLoader
+                && ((BaseDexClassLoader) loader).findLibrary(libraryName(context)) != null;
+    }
+
+    private static String libraryName(Context context) {
         String name = read(context).getString(LIBRARY);
         if (name == null) {
             throw new IllegalStateException(
                     "the <application> of the manifest has no <meta-data> named " + LIBRARY);
         }
-        System.loadLibrary(name);
-        isLibraryLoaded = true;
+        return name;
     }
 
     static synchronized boolean asksForMainThread(Context context) {

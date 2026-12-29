@@ -65,8 +65,11 @@ impl LayerNodes {
         }
     }
 
-    pub(super) fn adopt(&mut self, first: Node<QuadStyle>) {
+    pub(super) fn adopt(&mut self, first: Node<QuadStyle>, has_turned: bool) {
         self.quads.adopt(first);
+        if has_turned {
+            self.quads.smooth_edges();
+        }
     }
 
     pub(super) fn reload_images(
@@ -79,8 +82,8 @@ impl LayerNodes {
     }
 
     #[cfg(test)]
-    pub(super) fn first_box(&self) -> Option<&Node<QuadStyle>> {
-        self.quads.get(0)
+    pub(super) fn box_at(&self, slot: usize) -> Option<&Node<QuadStyle>> {
+        self.quads.get(slot)
     }
 
     #[cfg(test)]
@@ -97,10 +100,17 @@ impl LayerNodes {
     pub(super) fn sync(
         &mut self,
         layer: &mut Layer,
-        &PlaceChange { is_stretched, lift }: &PlaceChange,
+        &PlaceChange {
+            is_stretched,
+            lift,
+            begins_to_turn,
+        }: &PlaceChange,
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
+        if begins_to_turn {
+            self.quads.smooth_edges();
+        }
         self.quads.lift = lift;
         self.pictures.lift = lift;
         *self.runs.lift_mut() = lift;

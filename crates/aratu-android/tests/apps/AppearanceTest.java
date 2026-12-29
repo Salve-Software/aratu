@@ -1,7 +1,6 @@
 package dev.aratu.tests;
 
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
@@ -9,10 +8,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * bars of the system.
  */
 public final class AppearanceTest extends AppTest {
-    private static final int DARK = 60;
-    private static final int LIGHT = 190;
-    private static final int BAR_ROWS = 100;
-
     public AppearanceTest() {
         super("dev.aratu.components");
     }
@@ -37,20 +32,20 @@ public final class AppearanceTest extends AppTest {
 
     private void followSystem() {
         choose("System");
-        waitFor("a light app in a light system", () -> looks(LIGHT, DARK));
+        waitFor("a light app in a light system", () -> looks(false));
         shell("cmd uimode night yes");
-        waitFor("a dark app in a dark system", () -> looks(DARK, LIGHT));
+        waitFor("a dark app in a dark system", () -> looks(true));
         check("the app follows the system", true);
         openInMode("yes");
-        waitFor("a dark app that opens in a dark system", () -> looks(DARK, LIGHT));
+        waitFor("a dark app that opens in a dark system", () -> looks(true));
         check("and starts as the system is", true);
     }
 
     private void chooseInApp() {
         choose("Dark");
-        waitFor("a dark app with light icons in its bar", () -> looks(DARK, LIGHT));
+        waitFor("a dark app with light icons in its bar", () -> looks(true));
         choose("Light");
-        waitFor("a light app with dark icons in its bar", () -> looks(LIGHT, DARK));
+        waitFor("a light app with dark icons in its bar", () -> looks(false));
     }
 
     private AccessibilityNodeInfo openSettings() {
@@ -72,20 +67,10 @@ public final class AppearanceTest extends AppTest {
         check(appearance + " is chosen", true);
     }
 
-    private AccessibilityNodeInfo looks(int background, int icons) {
-        Bitmap screen = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false);
-        boolean isDark = background < icons;
+    private AccessibilityNodeInfo looks(boolean isDark) {
+        Bitmap screen = takePicture();
         int edge = brightness(screen.getPixel(4, screen.getHeight() / 2));
-        boolean hasIcon = false;
-        for (int at = 0; at < screen.getWidth() * BAR_ROWS; at += 3) {
-            int shown = brightness(screen.getPixel(at % screen.getWidth(), at / screen.getWidth()));
-            hasIcon |= isDark ? shown > icons : shown < icons;
-        }
-        boolean isAsAsked = isDark ? edge < background : edge > background;
-        return isAsAsked && hasIcon ? findText("System") : null;
-    }
-
-    private static int brightness(int color) {
-        return (Color.red(color) + Color.green(color) + Color.blue(color)) / 3;
+        boolean isAsAsked = isDark ? edge < DARK : edge > LIGHT;
+        return isAsAsked && hasBarIcons(screen, isDark) ? findText("System") : null;
     }
 }

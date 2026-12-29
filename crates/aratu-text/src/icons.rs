@@ -15,6 +15,7 @@ const THINNEST: f32 = 0.25;
 #[derive(Clone, Copy, Debug)]
 pub struct Icon {
     source: Source,
+    on_android: Option<&'static str>,
     is_filled: bool,
     is_directional: bool,
 }
@@ -40,9 +41,27 @@ impl Icon {
     const fn of(source: Source) -> Self {
         Self {
             source,
+            on_android: None,
             is_filled: false,
             is_directional: false,
         }
+    }
+
+    /// The same icon with another drawing on Android, from the text of an SVG file, for what people there
+    /// know in another shape.
+    #[must_use]
+    pub const fn on_android(mut self, svg: &'static str) -> Self {
+        if cfg!(target_os = "android") {
+            self.source = Source::Svg(svg);
+        } else if cfg!(not(target_os = "ios")) {
+            self.on_android = Some(svg);
+        }
+        self
+    }
+
+    pub(crate) fn as_on_android(self) -> Self {
+        let source = self.on_android.map_or(self.source, Source::Svg);
+        Self { source, ..self }
     }
 
     /// The same icon with what its lines close filled, as a star that was given. One of the system

@@ -34,6 +34,18 @@ fn a_day_is_written_by_the_parts_that_are_named() {
 }
 
 #[test]
+fn a_week_begins_where_the_calendar_of_the_user_does() {
+    for (first_weekday, begins) in [(0, "2026-01-12"), (6, "2026-01-11"), (3, "2026-01-15")] {
+        Headless::set_locale(Locale {
+            first_weekday,
+            ..Locale::from("en")
+        });
+        let _app = Headless::new(100.0, 100.0, 1.0, || row().fill());
+        assert_eq!(day().start_of_week().to_string(), begins);
+    }
+}
+
+#[test]
 fn a_time_is_written_as_the_clock_of_the_user_shows_it() {
     let times = [(0, 5), (7, 30), (12, 0), (19, 45)];
     let times = times.map(|(hour, minute)| Time::new(hour, minute).expect("a time"));

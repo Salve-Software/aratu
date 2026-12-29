@@ -168,6 +168,16 @@ fn two_items_with_one_key_are_told() {
 }
 
 #[test]
+fn a_button_that_does_nothing_is_told() {
+    let report = told(|| open(|| page().child(button("Save"))), 100);
+    assert_eq!(rules_of(&report), [Rule::Warning], "{report}");
+    let Finding { problem, place, .. } = &report.findings[0].finding;
+    assert!(problem.contains("does nothing"), "{report}");
+    let file = &place.as_ref().expect("the line").file;
+    assert!(file.ends_with("explorer/exploring.rs"), "{report}");
+}
+
+#[test]
 fn a_panic_is_told_with_its_line_and_the_fewest_steps_to_it() {
     let report = told(panics_without_names, 1_500);
     assert_eq!(rules_of(&report), [Rule::Panic], "{report}");

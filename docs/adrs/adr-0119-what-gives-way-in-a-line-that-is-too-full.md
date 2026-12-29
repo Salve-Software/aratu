@@ -78,9 +78,12 @@ pixel. Mounting 100 cards takes 7,540 instructions each, where it took 7,560, an
   same. Changed trees are compared with new ones for all of it, in 600,000 stories.
 - Whoever comes from React Native finds a text that wraps where it ran out of its row.
 
+## Prior Art
+
+- [Automatic minimum size](https://www.w3.org/TR/css-flexbox-1/#min-size-auto) in CSS Flexible Box
+  Layout: how small a box may get.
+
 ## References
 
 - ADR-0012 (scrolling), ADR-0054 (the engine), ADR-0118 (agents)
 - `crates/aratu-layout/src/flow/least.rs`, `crates/aratu-layout/tests/too_full.rs`
-- [CSS Flexible Box Layout, automatic minimum
-  size](https://www.w3.org/TR/css-flexbox-1/#min-size-auto)

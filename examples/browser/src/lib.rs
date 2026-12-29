@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use aratu::components::icon_button;
 use aratu::web::Page;
 use aratu::{
     Config, Corners, Element, Error, Icon, Insets, Justify, Keyboard, Rgba, Shadow, Signal, Spring,
@@ -111,26 +112,6 @@ fn with_scheme(address: &str) -> String {
     }
 }
 
-fn icon_button(
-    image: impl Fn() -> Icon + 'static,
-    label: &str,
-    is_enabled: impl Fn() -> bool + Copy + 'static,
-    on_tap: impl Fn() + 'static,
-) -> Element {
-    row()
-        .size(40.0, 40.0)
-        .center()
-        .on_tap(move || {
-            if is_enabled() {
-                on_tap();
-            }
-        })
-        .accessibility_label(label)
-        .accessibility_disabled(move || !is_enabled())
-        .opacity(move || if is_enabled() { 1.0 } else { 0.3 })
-        .child(icon(image).font_size(22.0).color(text_color()))
-}
-
 fn address_field(page: Page) -> Element {
     let address = text_input(signal(String::new()))
         .placeholder("Search the web by address")
@@ -151,31 +132,24 @@ fn address_field(page: Page) -> Element {
 
 fn toolbar(browser: Browser) -> Element {
     let page = browser.page;
-    let back = icon_button(
-        || BACK,
-        "Back",
-        move || page.can_go_back(),
-        move || page.go_back(),
-    );
-    let forward = icon_button(
-        || FORWARD,
-        "Forward",
-        move || page.can_go_forward(),
-        move || page.go_forward(),
-    );
-    let reload = icon_button(
-        move || if page.is_loading() { STOP } else { RELOAD },
-        "Load again",
-        || true,
-        move || {
-            if page.is_loading() {
-                page.stop();
-            } else {
-                page.reload();
-            }
-        },
-    );
-    let more = icon_button(|| MORE, "More", || true, move || browser.open_sheet());
+    let back = icon_button(BACK, "Back", move || page.go_back());
+    let forward = icon_button(FORWARD, "Forward", move || page.go_forward());
+    let image = move || if page.is_loading() { STOP } else { RELOAD };
+    let name = move || {
+        if page.is_loading() {
+            "Stop"
+        } else {
+            "Load again"
+        }
+    };
+    let reload = icon_button(image, name, move || {
+        if page.is_loading() {
+            page.stop();
+        } else {
+            page.reload();
+        }
+    });
+    let more = icon_button(MORE, "More", move || browser.open_sheet());
     row()
         .center()
         .shrink(0.0)
@@ -186,8 +160,8 @@ fn toolbar(browser: Browser) -> Element {
             };
             covered + Insets::vertical(6.0) + Insets::horizontal(4.0)
         })
-        .child(back)
-        .child(forward)
+        .child(back.disabled(move || !page.can_go_back()))
+        .child(forward.disabled(move || !page.can_go_forward()))
         .child(address_field(page))
         .child(reload)
         .child(more)

@@ -185,6 +185,7 @@ pub(crate) struct Nodes<S> {
     loose: Vec<usize>,
     pub(super) made_around: Option<Rect>,
     pub(crate) lift: f32,
+    is_smooth: bool,
 }
 
 impl<S> Nodes<S> {
@@ -200,6 +201,7 @@ impl<S> Nodes<S> {
             loose: Vec::new(),
             made_around: None,
             lift: 0.0,
+            is_smooth: false,
         }
     }
 
@@ -237,6 +239,13 @@ impl<S> Nodes<S> {
             let nodes = group.iter().flat_map(|group| &group.nodes);
             (at << self.shift..).zip(nodes)
         })
+    }
+
+    pub(super) fn smooth_edges(&mut self) {
+        self.is_smooth = true;
+        for (_, node) in self.iter() {
+            node.layer.setAllowsEdgeAntialiasing(true);
+        }
     }
 
     pub(crate) fn node(&self, slot: usize) -> &CALayer {
@@ -328,7 +337,7 @@ impl<S> Nodes<S> {
     }
 
     fn fill_group(&mut self, at: usize) {
-        let count = self.slots_of(at).len();
+        let (count, is_smooth) = (self.slots_of(at).len(), self.is_smooth);
         if let Some(group) = &mut self.groups[at]
             && group.nodes.len() < count
         {
@@ -337,6 +346,9 @@ impl<S> Nodes<S> {
                 let node = Node::hidden();
                 if height != 0.0 {
                     node.layer.setZPosition(height);
+                }
+                if is_smooth {
+                    node.layer.setAllowsEdgeAntialiasing(true);
                 }
                 node
             });

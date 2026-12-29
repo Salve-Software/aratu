@@ -62,12 +62,18 @@ final class EditorConnection extends BaseInputConnection {
 
     @Override
     public boolean deleteSurroundingText(int before, int after) {
-        return reportEdit(super.deleteSurroundingText(before, after));
+        return isErasedAtStart(before, after)
+                || reportEdit(super.deleteSurroundingText(before, after));
     }
 
     @Override
     public boolean deleteSurroundingTextInCodePoints(int before, int after) {
-        return reportEdit(super.deleteSurroundingTextInCodePoints(before, after));
+        return isErasedAtStart(before, after)
+                || reportEdit(super.deleteSurroundingTextInCodePoints(before, after));
+    }
+
+    private boolean isErasedAtStart(int before, int after) {
+        return before > 0 && after == 0 && editor.eraseAtStart();
     }
 
     @Override

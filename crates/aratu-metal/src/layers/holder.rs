@@ -12,7 +12,7 @@ use objc2_quartz_core::CALayer;
 use super::corners::CornerLayers;
 use super::layer_nodes::Resources;
 use super::nodes::{new_node, set_rect};
-use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
+use super::placement::{NodePlacement, is_turned, play_track, to_affine_transform, to_point};
 use super::stack::Place;
 use crate::slide;
 use crate::tracks::{self, Timing};
@@ -31,12 +31,14 @@ pub(super) struct Holder {
     stretch: [f32; 2],
     is_stretching: bool,
     origin: [f32; 2],
+    pub(super) has_turned: bool,
     placement: NodePlacement,
 }
 
 pub(super) struct PlaceChange {
     pub(super) is_stretched: bool,
     pub(super) lift: f32,
+    pub(super) begins_to_turn: bool,
 }
 
 pub(super) fn stretch_along(layer: &Layer, scale: f32) -> Along<'_> {
@@ -74,6 +76,7 @@ impl Holder {
             stretch: [0.0, 0.0],
             is_stretching: false,
             origin: [0.0, 0.0],
+            has_turned: false,
             placement: NodePlacement::ORIGIN,
         }
     }
@@ -177,10 +180,14 @@ impl Holder {
             let insert = around_content(clipper, &self.container);
             self.corners.follow(layer, resources.scale, insert);
         }
+        let may_turn = !self.has_turned && (is_moved || track_changed);
+        let begins_to_turn = may_turn && is_turned(layer);
+        self.has_turned |= begins_to_turn;
         let stretch = layer.stretch();
         PlaceChange {
             is_stretched: std::mem::replace(&mut self.stretch, stretch) != stretch,
             lift,
+            begins_to_turn,
         }
     }
 

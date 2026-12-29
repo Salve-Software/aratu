@@ -37,11 +37,14 @@ or an emulator are in [`docs/contributing/tests.md`](docs/contributing/tests.md)
 | [`tests.md`](docs/contributing/tests.md) | where tests live, and how they are named |
 | [`performance.md`](docs/contributing/performance.md) | 8.33 ms for a frame, and no claim without a number |
 | [`adr.md`](docs/contributing/adr.md) | when and how a decision is recorded |
+| [`releases.md`](docs/contributing/releases.md) | how a version is made, and what a commit has to say for it |
 
 ## Commits and pull requests
 
+- Pull requests go into `develop`. `main` has the last version.
 - [Conventional Commits](https://www.conventionalcommits.org): `fix(text): keep the caret on its line`.
-  The subject has at most 50 characters, and the body says why.
+  The subject has at most 50 characters, and the body says why. The next version is found by them: a `!`, as
+  in `feat(ui)!: name the time zone`, says that apps have to change something.
 - One subject for each commit. Each of them compiles and passes the tests of the crates it changes.
 - A bug fix begins with the test that fails.
 - What runs in every frame comes with its numbers before and after. A change that makes a frame

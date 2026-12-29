@@ -64,6 +64,11 @@ With another padding, what the child had answered is forgotten. Rules of the app
 - What is in a box may move while the box stays as large and did not change. That was already so
   with a part of a height, and nobody painted it anew: ADR-0010, version 1.4.
 
+## Prior Art
+
+- [Paddings](https://drafts.csswg.org/css-box-4/#padding-physical) and
+  [gaps](https://drafts.csswg.org/css-align-3/#gap-percent) in percent, in CSS.
+
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),
@@ -71,5 +76,3 @@ With another padding, what the child had answered is forgotten. Rules of the app
   [ADR-0095](adr-0095-children-laid-out-by-rules-of-the-app.md)
 - `crates/aratu-layout/src/said_spaces.rs`, `crates/aratu-layout/src/flow/fractions.rs`,
   `crates/aratu-layout/tests/spaces.rs`
-- CSS Box Model, "Percentages: relative to the inline size of the containing block"; CSS Box
-  Alignment, "Percentages in `gap`"

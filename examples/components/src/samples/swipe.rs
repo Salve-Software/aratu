@@ -5,9 +5,7 @@ const SPRING: Spring = Spring::new(3.0, 1.0);
 pub(crate) fn sample() -> Element {
     let boats = signal(vec!["Albatross", "Barnacle", "Curlew", "Dipper"]);
     let row = move |name| boat(boats, name);
-    column()
-        .min_height(232.0)
-        .each_value(move || boats.get(), row)
+    card().each_value(move || boats.get(), row)
 }
 
 fn boat(boats: Signal<Vec<&'static str>>, name: &'static str) -> Element {

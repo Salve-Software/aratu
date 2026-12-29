@@ -8,11 +8,17 @@ pub(crate) fn sample() -> Element {
         .child(caption("From"))
         .child(body("R$ 80").bold());
     let below = row().align(Align::Center).child(price);
+    let has_asked = signal(false);
+    let book = button("Book").on_tap(move || has_asked.set(true));
+    let question = dialog(has_asked, "Book for Saturday?")
+        .action("Not yet", ButtonKind::Secondary, || {})
+        .action("Book", ButtonKind::Primary, || {});
     page("A trip by boat")
         .child(poster())
         .child(facts())
         .child(body("Two hours through the mangrove, with coffee."))
-        .footer(below.child(button("Book")))
+        .child(question)
+        .footer(below.child(book))
         .into()
 }
 

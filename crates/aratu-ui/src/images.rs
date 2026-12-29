@@ -13,6 +13,8 @@
 //! # }
 //! ```
 
+mod picture;
+
 use std::borrow::Cow;
 
 use aratu_scene::Rgba;
@@ -21,6 +23,9 @@ use crate::Image;
 use crate::canvas::{Canvas, Sketch};
 
 pub use aratu_image::{Error, Size, crop, draw_over, mirror, resize, size_of, turn};
+#[doc(hidden)]
+pub use picture::{Carried, carry_to_pictures};
+pub use picture::{Picture, picture};
 
 const BEST: u8 = 100;
 
@@ -85,6 +90,13 @@ pub fn draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image
     let sketch = Sketch::of_image(size, scale, draw);
     let texels = sketch.drawing.paint(pixels);
     Image::new(width, height, texels).unwrap_or_else(|| blank(pixels, Rgba::TRANSPARENT))
+}
+
+/// Returns what puts an image where the screen reads it from, which takes as long as a copy: for one that
+/// is drawn in `background`, there.
+#[doc(hidden)]
+pub fn placer() -> fn(Image) -> Image {
+    crate::host::pictures::loading::placer()
 }
 
 #[cfg(test)]

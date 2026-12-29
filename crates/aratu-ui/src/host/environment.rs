@@ -1,9 +1,11 @@
 //! System settings as signals.
 
 use std::cell::Cell;
+#[cfg(feature = "hosted")]
+use std::cell::RefCell;
 use std::thread::LocalKey;
 
-use aratu_reactive::{Signal, context, provide, reading, signal, unowned, untrack};
+use aratu_reactive::{Signal, context, provide, reading, signal_per_app, untrack};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Config, Insets, Preferences};
 use aratu_text::FontFamily;
@@ -11,21 +13,28 @@ use aratu_text::FontFamily;
 use super::mirror::turned_insets;
 use super::reveal::Reveal;
 use super::{Host, baking, less_motion, read, rest, with};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::{clock, place, today};
 
 thread_local! {
-    static IS_RIGHT_TO_LEFT: Signal<bool> = unowned(|| signal(false));
-    static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
-    static BOTTOM_BAR: Signal<f32> = unowned(|| signal(0.0));
-    static WINDOW_SIZE: Signal<[f32; 2]> = unowned(|| signal([0.0; 2]));
-    static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
-    static SCHEME: Signal<Scheme> = unowned(|| signal(Scheme::default()));
-    static PREFERENCES: Signal<Preferences> = unowned(|| signal(Preferences::NONE));
-    static USER_LETTERS: Signal<UserLetters> = unowned(|| signal(UserLetters::AS_WRITTEN));
-    static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static IS_RIGHT_TO_LEFT: Signal<bool> = signal_per_app(|| false);
+    static SAFE_AREA: Signal<Insets> = signal_per_app(Insets::default);
+    static BOTTOM_BAR: Signal<f32> = signal_per_app(|| 0.0);
+    static WINDOW_SIZE: Signal<[f32; 2]> = signal_per_app(|| [0.0; 2]);
+    static LIFE: Signal<AppState> = signal_per_app(|| AppState::Active);
+    static SCHEME: Signal<Scheme> = signal_per_app(Scheme::default);
+    static PREFERENCES: Signal<Preferences> = signal_per_app(|| Preferences::NONE);
+    static USER_LETTERS: Signal<UserLetters> = signal_per_app(|| UserLetters::AS_WRITTEN);
+    static DISPLAY_SCALE: Signal<f32> = signal_per_app(|| 1.0);
     static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
     static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
+}
+
+#[cfg(feature = "hosted")]
+thread_local! {
+    static KEEPERS: RefCell<Vec<fn()>> = const { RefCell::new(Vec::new()) };
 }
 
 /// What the colors of an app go by.
@@ -136,7 +145,7 @@ pub(crate) fn user_letters() -> UserLetters {
     USER_LETTERS.with(|letters| letters.get())
 }
 
-fn preferences() -> Preferences {
+pub(crate) fn preferences() -> Preferences {
     PREFERENCES.with(|preferences| preferences.get())
 }
 
@@ -177,6 +186,20 @@ pub(crate) fn set_colors(config: &Config) {
     let appearances = [Appearance::Light, Appearance::Dark];
     WINDOW_COLORS.set(appearances.map(|now| config.background_in(now)));
     TEXT_COLORS.set(appearances.map(|now| config.text_color_in(now)));
+    renew_text_color();
+}
+
+// Behind the window, and in the texts without a color of their own, in the light and in the dark.
+#[derive(Clone, Copy)]
+pub(crate) struct WindowColors([Rgba; 2], [Option<Rgba>; 2]);
+
+pub(crate) fn window_colors() -> WindowColors {
+    WindowColors(WINDOW_COLORS.get(), TEXT_COLORS.get())
+}
+
+pub(crate) fn put_on_window_colors(WindowColors(window, text): WindowColors) {
+    WINDOW_COLORS.set(window);
+    TEXT_COLORS.set(text);
     renew_text_color();
 }
 
@@ -322,8 +345,31 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     }
     set_if_other(&LIFE, now);
     if now == AppState::Hidden {
+        #[cfg(feature = "hosted")]
+        tell_what_keeps_values();
         free_memory(scene);
     }
+}
+
+/// Calls `keep` each time that one of the apps of this thread goes out of sight or ends, for a crate
+/// that keeps values of all of them.
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub fn when_an_app_hides(keep: fn()) {
+    KEEPERS.with_borrow_mut(|keepers| keepers.push(keep));
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn tell_what_keeps_values() {
+    for keep in KEEPERS.with_borrow(Clone::clone) {
+        keep();
+    }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&WINDOW_COLORS, [Rgba::WHITE; 2]);
+    kept.cell(&TEXT_COLORS, [None; 2]);
 }
 
 pub(crate) fn reset_app_state() {

@@ -13,23 +13,37 @@ crate-type = ["dylib"]
 
 [features]
 auth = ["dep:aratu-auth"]
+biometrics = ["dep:aratu-biometrics"]
 camera = ["dep:aratu-camera"]
+charts = ["dep:aratu-charts"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
+location = ["dep:aratu-location"]
+maps = ["dep:aratu-maps"]
+media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
+transfers = ["dep:aratu-transfers"]
 web = ["dep:aratu-web"]
+writing = ["dep:aratu-writing"]
 
 [dependencies]
 aratu-auth = { workspace = true, optional = true }
+aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
+aratu-charts = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
+aratu-location = { workspace = true, optional = true }
+aratu-maps = { workspace = true, optional = true }
+aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
+aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-writing = { workspace = true, optional = true }
 libloading = "0.8"
 
 [lints]

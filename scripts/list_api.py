@@ -34,7 +34,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 # methods of `Element` belong there.
 CORE = [
     ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
-    ("layout", "Sizes, room and places", "layout.rs Align Justify Side Length Insets"),
+    ("layout", "Sizes, room and places", "layout.rs edges.rs Align Justify Side Length Insets"),
     ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
     ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
@@ -45,37 +45,46 @@ CORE = [
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
     ("languages", "The words of an app in several languages", "words languages direction.rs is_right_to_left"),
-    ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime locale Locale"),
+    ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime time_zone locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch is_online net.rs"),
-    ("device", "Its settings, its edges and the life of the app", "app_state AppState on_resume appearance Appearance set_appearance safe_area system_bars hide_system_bars window_safe_area provide_safe_area window_size display_scale text_scale prefers_reduced_motion prefers_bold_text prefers_more_contrast prefers_reduced_transparency Preferences on_link"),
-    ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role announce"),
-    ("tests", "The app without a window, driven as by a person", "Headless FrameWork Access AccessState AccessScroll Key Modifiers"),
+    ("device", "Its settings, its edges and the life of the app", "app_state AppState on_resume appearance Appearance set_appearance safe_area system_bars hide_system_bars window_safe_area provide_safe_area window_size display_scale text_scale prefers_reduced_motion prefers_bold_text prefers_more_contrast prefers_reduced_transparency Preferences"),
+    ("links", "Addresses that open the app", "on_link"),
+    ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role announce is_screen_reader_on"),
+    ("tests", "The app without a window, driven as by a person", "Headless BarIcons FrameWork Access AccessState AccessScroll Key Modifiers Replay Difference SessionEvent record_session end_session from_outside"),
     ("canvas", "Drawing by hand, in `aratu::canvas`", "canvas.rs"),
-    ("images", "Images in memory and their files, in `aratu::images`", "Image images.rs"),
+    ("images", "Images in memory and their files, and pictures of elements, in `aratu::images`", "Image images.rs"),
     ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),
     ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
     ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick"),
+    ("around", "An app in Swift, Java or Kotlin that shows this one as a screen of its own", "given answer"),
 ]
 COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button round_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar Calendar time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button round_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
 ]
 FEATURES = [
-    ("system", "Values on the disk, secrets, links, sharing, photos and the clipboard"),
+    ("system", "Values on the disk, secrets, links, sharing, photos, files and the clipboard"),
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
     ("camera", "Photos and a live preview"),
+    ("location", "Where the phone is, and how far one place is from another"),
+    ("maps", "A map of tiles, with pins, ways and zones"),
+    ("charts", "Charts of lines, areas, bars and parts"),
+    ("writing", "Texts with styles, and the field in which they are written"),
+    ("media", "Sounds and films"),
+    ("transfers", "Files that come and go while the app is out of sight, and after it has ended"),
     ("auth", "Signing in with the browser"),
+    ("biometrics", "The face, the finger or the code of who holds the phone"),
     ("web", "Web pages as elements"),
     ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
-BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
+BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector", "geo"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
+UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoState", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items", "Along", "Measured", "Spot"}
 UNSHOWN_METHODS = {
     "Signal": "id from_id readers direct_readers",
     "Memo": "id from_id",
@@ -83,7 +92,7 @@ UNSHOWN_METHODS = {
     "Node": "id from_id",
     "Corners": "bits",
     "Gradient": "stops along is_opaque strongest style mirrored",
-    "Image": "shared shared_pixels address byte_len",
+    "Image": "shared shared_pixels address byte_len is_held_elsewhere",
 }
 # Said of each control in the sources, and once at the top of its topic.
 OF_ALL_CONTROLS = re.compile(r"^[^.]* being described\. (It becomes|They become) an element when (it is|they are) given to a parent\.")
@@ -166,8 +175,10 @@ def simplified(signature):
     text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
-    text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoItems<T, Kind>", "~Vec<T>")
+    text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoState<T, Kind>", "~T")
+    text = re.sub(r"impl IntoItems<(\w+), \w*Kind>", r"~Vec<\1>", text)
     text = text.replace("impl IntoPace", "f32 | Duration | (f32, Curve) | Spring")
+    text = text.replace("impl IntoNumberRange<V::Number, Kind>", "~RangeInclusive<V::Number>")
     text = text.replace("<P: Pair>", "").replace("impl IntoIterator<Item = P>", "[(name, value)]")
     if "<W: Words>" in text:
         text = text.replace("<W: Words>", "").replace("Option<W>", "Option<text>")

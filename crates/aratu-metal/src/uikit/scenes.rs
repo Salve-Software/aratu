@@ -1,15 +1,17 @@
 //! The application and scene delegates.
 
-use objc2::ClassType;
-use objc2::DefinedClass;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 
+use block2::DynBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
-use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, extern_protocol, msg_send};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
+    extern_protocol, msg_send,
+};
 use objc2_core_foundation::CGRect;
-use objc2_foundation::{NSArray, NSString};
+use objc2_foundation::{NSArray, NSData, NSString};
 
 use super::appearance::dress;
 use super::bars::RootController;
@@ -20,6 +22,7 @@ use super::status_bar::listen_to_status_bar;
 use super::view::AratuView;
 use super::{Responder, VIEW};
 use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
+use crate::net::background;
 
 const STATE_KEY: &str = "dev.aratu.state";
 
@@ -42,11 +45,9 @@ extern_protocol!(
 );
 
 fn state_activity(saved: &[u8]) -> Retained<AnyObject> {
-    let key = NSString::from_str(STATE_KEY);
-    // SAFETY: Foundation methods with these signatures; the bytes are copied by the call.
+    let (key, data) = (NSString::from_str(STATE_KEY), NSData::with_bytes(saved));
+    // SAFETY: Foundation methods with these signatures.
     unsafe {
-        let data: Retained<AnyObject> =
-            msg_send![class!(NSData), dataWithBytes: saved.as_ptr(), length: saved.len()];
         let information: Retained<AnyObject> =
             msg_send![class!(NSDictionary), dictionaryWithObject: &*data, forKey: &*key];
         let activity: Allocated<AnyObject> = msg_send![class!(NSUserActivity), alloc];
@@ -58,19 +59,12 @@ fn state_activity(saved: &[u8]) -> Retained<AnyObject> {
 
 fn saved_state(session: &AnyObject) -> Option<Vec<u8>> {
     let key = NSString::from_str(STATE_KEY);
-    // SAFETY: the object under the key is the `NSData` put there, whose bytes are copied while it
-    // is alive.
+    // SAFETY: the object under the key is the `NSData` put there.
     unsafe {
         let activity: Option<Retained<AnyObject>> = msg_send![session, stateRestorationActivity];
         let information: Option<Retained<AnyObject>> = msg_send![&*activity?, userInfo];
-        let data: Option<Retained<AnyObject>> = msg_send![&*information?, objectForKey: &*key];
-        let data = data?;
-        let length: usize = msg_send![&*data, length];
-        let bytes: *const u8 = msg_send![&*data, bytes];
-        if bytes.is_null() {
-            return Some(Vec::new());
-        }
-        Some(std::slice::from_raw_parts(bytes, length).to_vec())
+        let data: Option<Retained<NSData>> = msg_send![&*information?, objectForKey: &*key];
+        data.map(|data| data.to_vec())
     }
 }
 
@@ -140,7 +134,6 @@ define_class!(
                 VIEW.set(view.clone());
                 if let Some(view) = &view {
                     let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
-                    view.add_probe();
                     listen_to_status_bar(view);
                     recognize_drags(view, mtm);
                 }
@@ -222,6 +215,16 @@ define_class!(
         #[unsafe(method(applicationDidReceiveMemoryWarning:))]
         fn short_of_memory(&self, _app: &AnyObject) {
             notify_host(|host| host.memory_warning());
+        }
+
+        #[unsafe(method(application:handleEventsForBackgroundURLSession:completionHandler:))]
+        fn has_news_of_a_session(
+            &self,
+            _app: &AnyObject,
+            name: &NSString,
+            done: &DynBlock<dyn Fn()>,
+        ) {
+            background::came(name, done);
         }
 
         #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]

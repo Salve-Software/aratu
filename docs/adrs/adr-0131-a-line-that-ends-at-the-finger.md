@@ -66,6 +66,16 @@ the finger goes through:
 - On iOS 17 and on Android 11 and 12 the line ends where it did.
 - A finger that no `on_touch` has costs nothing. A frame asks once whether there is one ahead.
 
+## Prior Art
+
+- [`predictedTouches(for:)`](<https://developer.apple.com/documentation/uikit/uievent/predictedtouches(for:)>)
+  of UIKit,
+  [`MotionPredictor`](https://developer.android.com/reference/android/view/MotionPredictor) of
+  Android and [`getPredictedEvents()`](https://w3c.github.io/pointerevents/) on the web: where a
+  finger will be, told apart from where it was.
+- [The Kalman filter of Chromium](https://chromium.googlesource.com/chromium/src/+/HEAD/ui/base/prediction/kalman_predictor.cc),
+  one of the alternatives above.
+
 ## References
 
 - [ADR-0084](adr-0084-touches-as-they-come.md), [ADR-0085](adr-0085-drawings-by-the-app.md)

@@ -1,19 +1,28 @@
 //! Hidden UIKit fields that receive the text the app's own field shows.
 
+mod styled;
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject};
+use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{
-    ClassType, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, msg_send, sel,
+    ClassType, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, ffi, msg_send,
+    sel,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
 use super::view::{AratuView, EdgeInsets};
-use super::{FieldTraits, Responder, ScrollView, VIEW, View, hidden_keyboard, menu};
+use super::{
+    FieldTraits, Responder, ScrollView, StyledField, VIEW, View, app_of, controller_of,
+    hidden_keyboard, menu,
+};
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 use crate::host::{FieldAccess, FieldText, notify_host};
+use styled::Steps;
 
 const RETURN: isize = 0x28;
 const ESCAPE: isize = 0x29;
@@ -41,8 +50,20 @@ extern_class!(
     struct TextView;
 );
 
+// A `UITextView` hands them on to an object that its class does not tell of, so `msg_send!` would refuse
+// them in a build with debug assertions.
+fn set_trait(field: &AnyObject, setter: Sel, value: isize) {
+    type Setter = unsafe extern "C-unwind" fn(&AnyObject, Sel, isize);
+    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, or a
+    // `BOOL`, which goes in the same register.
+    unsafe {
+        let send = std::mem::transmute::<*const (), Setter>(ffi::objc_msgSend as *const ());
+        send(field, setter, value);
+    }
+}
+
 macro_rules! hidden_field {
-    ($name:ident, $objc:tt, $($super:ident),+) => {
+    ($name:ident, $objc:tt, [$($super:ident),+], {$($own:tt)*}) => {
         define_class!(
             // SAFETY: the native field may be subclassed, and this one has no `Drop`.
             #[unsafe(super($($super),+))]
@@ -63,7 +84,8 @@ macro_rules! hidden_field {
 
                 #[unsafe(method(canBecomeFirstResponder))]
                 fn can_become_first_responder(&self) -> bool {
-                    is_current(self)
+                    let turn = app_of(self).begin_turn();
+                    turn.is_some_and(|_turn| is_current(self))
                 }
 
                 // UIKit shows a handle of its own at the start of these, even of a field that is clear.
@@ -74,19 +96,28 @@ macro_rules! hidden_field {
 
                 #[unsafe(method_id(inputView))]
                 fn input_view(&self) -> Option<Retained<AnyObject>> {
-                    hidden_keyboard::view_instead()
+                    let turn = app_of(self).begin_turn();
+                    turn.and_then(|_turn| hidden_keyboard::view_instead())
                 }
 
                 #[unsafe(method(pressesBegan:withEvent:))]
                 fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
-                    if let Some(submitted) = editing_end(presses) {
+                    let (usage, held) = key_of(presses).unwrap_or_default();
+                    if let Some(submitted) = editing_end(usage, held)
+                        && let Some(_turn) = app_of(self).begin_turn()
+                    {
                         return notify_host(move |host| host.editing_finished(submitted));
+                    }
+                    if styled::press(self, usage, held) {
+                        return;
                     }
                     // SAFETY: `UIResponder` implements this method with this signature.
                     unsafe {
                         let _: () = msg_send![super(self), pressesBegan: presses, withEvent: event];
                     }
                 }
+
+                $($own)*
             }
         );
     };
@@ -95,32 +126,92 @@ macro_rules! hidden_field {
 hidden_field!(
     HiddenTextField,
     "AratuEditor",
-    TextField,
-    Control,
-    View,
-    Responder,
-    NSObject
+    [TextField, Control, View, Responder, NSObject],
+    {}
 );
 hidden_field!(
     HiddenTextView,
     "AratuPage",
-    TextView,
-    ScrollView,
-    View,
-    Responder,
-    NSObject
+    [TextView, ScrollView, View, Responder, NSObject],
+    {
+        #[unsafe(method(copy:))]
+        fn copy_styles(&self, sender: Option<&AnyObject>) {
+            if !styled::command(self, 'c') {
+                // SAFETY: a text view implements the method, as the two below, with this signature.
+                unsafe { msg_send![super(self), copy: sender] }
+            }
+        }
+
+        #[unsafe(method(cut:))]
+        fn cut_styles(&self, sender: Option<&AnyObject>) {
+            if !styled::command(self, 'x') {
+                // SAFETY: as above.
+                unsafe { msg_send![super(self), cut: sender] }
+            }
+        }
+
+        #[unsafe(method(paste:))]
+        fn paste_styles(&self, sender: Option<&AnyObject>) {
+            if !styled::command(self, 'v') {
+                // SAFETY: as above.
+                unsafe { msg_send![super(self), paste: sender] }
+            }
+        }
+
+        #[unsafe(method(toggleBoldface:))]
+        fn toggle_bold(&self, _sender: Option<&AnyObject>) {
+            styled::command(self, 'b');
+        }
+
+        #[unsafe(method(toggleItalics:))]
+        fn toggle_italic(&self, _sender: Option<&AnyObject>) {
+            styled::command(self, 'i');
+        }
+
+        #[unsafe(method(toggleUnderline:))]
+        fn toggle_underline(&self, _sender: Option<&AnyObject>) {
+            styled::command(self, 'u');
+        }
+
+        #[unsafe(method(canPerformAction:withSender:))]
+        fn can_perform(&self, action: Sel, sender: Option<&AnyObject>) -> bool {
+            styled::can_perform(self, action).unwrap_or_else(|| {
+                // SAFETY: `UIResponder` implements this method with this signature.
+                unsafe { msg_send![super(self), canPerformAction: action, withSender: sender] }
+            })
+        }
+
+        #[unsafe(method(deleteBackward))]
+        fn delete_backward(&self) {
+            if !styled::delete_at_start(self) {
+                // SAFETY: `UIKeyInput` has the method, which takes nothing.
+                unsafe { msg_send![super(self), deleteBackward] }
+            }
+        }
+
+        #[unsafe(method_id(undoManager))]
+        fn undo_manager(&self) -> Option<Retained<AnyObject>> {
+            if styled::is_styled(self) {
+                steps()
+            } else {
+                // SAFETY: `UIResponder` has the getter, which may return nil.
+                unsafe { msg_send![super(self), undoManager] }
+            }
+        }
+    }
 );
 
-fn editing_end(presses: &AnyObject) -> Option<bool> {
+fn key_of(presses: &AnyObject) -> Option<(isize, isize)> {
     // SAFETY: `presses` is an `NSSet` of `UIPress`, whose `key` is a `UIKey` or nil.
-    let (usage, held) = unsafe {
+    unsafe {
         let press: Option<Retained<AnyObject>> = msg_send![presses, anyObject];
         let key: Option<Retained<AnyObject>> = msg_send![&*press?, key];
         let key = key?;
-        let usage: isize = msg_send![&*key, keyCode];
-        let held: isize = msg_send![&*key, modifierFlags];
-        (usage, held)
-    };
+        Some((msg_send![&*key, keyCode], msg_send![&*key, modifierFlags]))
+    }
+}
+
+fn editing_end(usage: isize, held: isize) -> Option<bool> {
     match usage {
         ESCAPE => Some(false),
         RETURN if held & COMMAND != 0 => Some(true),
@@ -128,11 +219,19 @@ fn editing_end(presses: &AnyObject) -> Option<bool> {
     }
 }
 
+fn steps() -> Option<Retained<AnyObject>> {
+    let editor = CURRENT.with_borrow(Clone::clone)?;
+    let main = MainThreadMarker::new()?;
+    Some(editor.steps.get_or_init(|| Steps::manager(main)).clone())
+}
+
 struct Editor {
     field: Retained<AnyObject>,
     menu: OnceCell<Option<Retained<AnyObject>>>,
     reported: RefCell<FieldText>,
     traits: Cell<Option<FieldTraits>>,
+    styled: Cell<Option<StyledField>>,
+    steps: OnceCell<Retained<AnyObject>>,
 }
 
 thread_local! {
@@ -141,8 +240,20 @@ thread_local! {
     static CURRENT: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
 }
 
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    for editor in [&TEXT_FIELD, &TEXT_VIEW, &CURRENT] {
+        kept.ref_cell(editor, None);
+    }
+}
+
 /// Edits a field with a hidden UIKit one placed over it. Must run on the main thread.
-pub fn edit(field: &FieldText, kind: FieldTraits, frame: [f32; 4], size: f32) {
+pub fn edit(
+    field: &FieldText,
+    (kind, styled): (FieldTraits, Option<StyledField>),
+    frame: [f32; 4],
+    size: f32,
+) {
     let kept = if kind.uses_text_view() {
         &TEXT_VIEW
     } else {
@@ -156,6 +267,7 @@ pub fn edit(field: &FieldText, kind: FieldTraits, frame: [f32; 4], size: f32) {
     });
     if let Some(editor) = editor {
         CURRENT.set(Some(Rc::clone(&editor)));
+        editor.styled.set(styled);
         editor.show(field, kind, frame, size);
     }
 }
@@ -245,13 +357,12 @@ fn is_current(field: &AnyObject) -> bool {
 
 // What is shown over the app, as an alert, gives the keyboard back when it closes.
 pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
-    // SAFETY: UIKit has these getters, which may return nil.
-    let shown_over: Option<Retained<AnyObject>> = unsafe {
-        let window: Option<Retained<AnyObject>> = msg_send![view, window];
-        let root: Option<Retained<AnyObject>> =
-            window.and_then(|window| msg_send![&*window, rootViewController]);
-        root.and_then(|root| msg_send![&*root, presentedViewController])
-    };
+    let shown_over = controller_of(view).and_then(|controller| {
+        // SAFETY: a view controller has this getter, which may return nil.
+        let over: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*controller, presentedViewController] };
+        over
+    });
     if is_current(field) && shown_over.is_none() && !hidden_keyboard::is_quiet() {
         notify_host(|host| host.focus_lost());
     }
@@ -303,6 +414,8 @@ impl Editor {
                 menu: OnceCell::new(),
                 reported: RefCell::default(),
                 traits: Cell::new(None),
+                styled: Cell::new(None),
+                steps: OnceCell::new(),
             })
         }
     }
@@ -366,21 +479,24 @@ impl Editor {
             return;
         }
         let native = &*self.field;
-        let correction = isize::from(!kind.corrects);
-        // SAFETY: UIKit setters with these signatures; the first two are only called on a
-        // `UITextView`.
-        unsafe {
-            if kind.uses_text_view() {
+        if kind.uses_text_view() {
+            // SAFETY: a `UITextView` has these setters, and a scroll view the second one.
+            unsafe {
                 let _: () = msg_send![native, setEditable: !kind.read_only];
                 let _: () = msg_send![native, setScrollsToTop: false];
             }
-            let _: () = msg_send![native, setKeyboardType: kind.keyboard];
-            let _: () = msg_send![native, setAutocapitalizationType: kind.capitals];
-            let _: () = msg_send![native, setReturnKeyType: kind.return_key];
-            let _: () = msg_send![native, setAutocorrectionType: correction];
-            let _: () = msg_send![native, setSecureTextEntry: kind.secure];
-            let _: () = msg_send![native, reloadInputViews];
         }
+        let traits = [
+            (sel!(setKeyboardType:), kind.keyboard),
+            (sel!(setAutocapitalizationType:), kind.capitals),
+            (sel!(setReturnKeyType:), kind.return_key),
+            (sel!(setAutocorrectionType:), isize::from(!kind.corrects)),
+            (sel!(setSecureTextEntry:), isize::from(kind.secure)),
+        ];
+        for (setter, value) in traits {
+            set_trait(native, setter, value);
+        }
+        self.reload_keyboard();
     }
 
     fn stop(&self) {

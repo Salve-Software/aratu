@@ -1,8 +1,10 @@
 //! A photo over the whole screen, without the bars of the phone.
 
+use aratu_shell::{Appearance, BarIcons};
+
 use crate::{
     Config, Element, Error, Headless, Rgba, Signal, Stack, column, hide_system_bars, row, run,
-    safe_area, signal, stack, text,
+    safe_area, scroll, signal, stack, text,
 };
 
 fn photo(is_alone: Signal<bool>) -> Element {
@@ -96,4 +98,38 @@ fn a_picture_without_the_bars_has_the_island_alone() {
     };
     assert_eq!(marks(false), [true, true], "the island and the indicator");
     assert_eq!(marks(true), [true, false]);
+}
+
+const TEAL: Rgba = Rgba::rgb(15, 118, 110);
+
+fn page_with_header(color: Signal<Rgba>) -> Element {
+    let header = row()
+        .height(300.0)
+        .shrink(0.0)
+        .background(move || color.get());
+    let rows = (0..20).map(|_| row().height(80.0).shrink(0.0));
+    scroll().fill().child(header).children(rows)
+}
+
+#[test]
+fn the_clock_can_be_read_on_what_is_under_it() {
+    let color = signal(TEAL);
+    let config = Config {
+        dark_background: Some(Rgba::BLACK),
+        ..Config::default()
+    };
+    let mut app = Headless::launch(move || run(config, move || page_with_header(color)));
+    assert_eq!(app.status_bar_icons(), BarIcons::Light, "on a strong color");
+    color.set(Rgba::rgb(250, 220, 90));
+    app.settle();
+    assert_eq!(app.status_bar_icons(), BarIcons::Dark, "on a pale one");
+    color.set(TEAL);
+    app.drag([200.0, 700.0], [200.0, 200.0], 0.3);
+    app.settle();
+    let icons = app.status_bar_icons();
+    assert_eq!(icons, BarIcons::Dark, "the page is white below the header");
+    app.set_appearance(Appearance::Dark);
+    app.settle();
+    let icons = app.status_bar_icons();
+    assert_eq!(icons, BarIcons::Light, "and black on a dark phone");
 }

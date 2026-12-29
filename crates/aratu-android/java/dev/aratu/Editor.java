@@ -1,8 +1,5 @@
 package dev.aratu;
 
-import android.content.ClipData;
-import android.content.ClipDescription;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
@@ -38,6 +35,7 @@ final class Editor extends View {
     private int inputType = InputType.TYPE_CLASS_TEXT;
     private int action = EditorInfo.IME_ACTION_DONE;
     private boolean editable = true;
+    private boolean hasStyles;
     private String reportedText = "";
     private int reportedAnchor;
     private int reportedCursor;
@@ -77,6 +75,10 @@ final class Editor extends View {
                 return accessNodes.findFocus(focus);
             }
         };
+    }
+
+    void setHasStyles(boolean hasStyles) {
+        this.hasStyles = hasStyles;
     }
 
     boolean isMultiline() {
@@ -194,8 +196,9 @@ final class Editor extends View {
         } else if (actionId == android.R.id.cut) {
             return hasSelection && !isPassword() && editable;
         } else if (actionId == android.R.id.paste) {
-            ClipDescription clip = clipboard().getPrimaryClipDescription();
-            return active && editable && clip != null && clip.hasMimeType("text/*");
+            return active && editable && Clipboard.hasText(getContext());
+        } else if (actionId == android.R.id.undo || actionId == android.R.id.redo) {
+            return active && editable && hasStyles;
         }
         return actionId == android.R.id.selectAll
                 && active
@@ -208,14 +211,21 @@ final class Editor extends View {
         }
         int start = selectionStart();
         int end = selectionEnd();
-        if (actionId == android.R.id.selectAll) {
+        char letter = hasStyles ? letterOf(actionId) : 0;
+        if (letter != 0) {
+            app.keyPressed(KeyEvent.KEYCODE_UNKNOWN, letter, actionId == android.R.id.redo,
+                    false, true);
+            if (actionId != android.R.id.copy) {
+                return true;
+            }
+            Selection.setSelection(content, end);
+        } else if (actionId == android.R.id.selectAll) {
             Selection.selectAll(content);
         } else if (actionId == android.R.id.paste) {
-            ClipData clip = clipboard().getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) {
+            String pasted = Clipboard.read(getContext());
+            if (pasted == null) {
                 return false;
             }
-            String pasted = clip.getItemAt(0).coerceToText(getContext()).toString();
             content.replace(start, end, pasted);
             Selection.setSelection(content, start + pasted.length());
         } else if (actionId == android.R.id.cut) {
@@ -235,9 +245,47 @@ final class Editor extends View {
         return true;
     }
 
+    @Override
+    public boolean onKeyDown(int code, KeyEvent event) {
+        boolean isPlain = !hasStyles && event.hasModifiers(KeyEvent.META_CTRL_ON);
+        int action = isPlain ? actionOf(code) : 0;
+        return action != 0 && perform(action) || super.onKeyDown(code, event);
+    }
+
+    private static int actionOf(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_C:
+                return android.R.id.copy;
+            case KeyEvent.KEYCODE_X:
+                return android.R.id.cut;
+            case KeyEvent.KEYCODE_V:
+                return android.R.id.paste;
+            default:
+                return 0;
+        }
+    }
+
+    private static char letterOf(int actionId) {
+        if (actionId == android.R.id.copy) {
+            return 'c';
+        } else if (actionId == android.R.id.cut) {
+            return 'x';
+        } else if (actionId == android.R.id.paste) {
+            return 'v';
+        }
+        return actionId == android.R.id.undo || actionId == android.R.id.redo ? 'z' : 0;
+    }
+
+    boolean eraseAtStart() {
+        boolean isAtStart = hasStyles && selectionStart() == 0 && selectionEnd() == 0;
+        if (isAtStart) {
+            app.keyPressed(KeyEvent.KEYCODE_DEL, 0, false, false, false);
+        }
+        return isAtStart;
+    }
+
     private void copy(int start, int end) {
-        String selected = content.subSequence(start, end).toString();
-        clipboard().setPrimaryClip(ClipData.newPlainText(null, selected));
+        Clipboard.write(getContext(), content.subSequence(start, end).toString(), null);
     }
 
     private void share(int start, int end) {
@@ -286,10 +334,6 @@ final class Editor extends View {
 
     private InputMethodManager inputMethods() {
         return getContext().getSystemService(InputMethodManager.class);
-    }
-
-    private ClipboardManager clipboard() {
-        return getContext().getSystemService(ClipboardManager.class);
     }
 
     // Before Android 13 only this method gets the back key ahead of the input method.

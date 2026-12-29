@@ -1,0 +1,30 @@
+apply plugin: 'com.android.library'
+apply plugin: 'com.facebook.react'
+
+android {
+  namespace 'dev.aratu.notesscreen'
+  compileSdk rootProject.ext.compileSdkVersion
+  defaultConfig { minSdk rootProject.ext.minSdkVersion }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+// The app looks for `notes.aar` too, and would do so in its own folder.
+def libraries = file('libs')
+rootProject.allprojects {
+  repositories {
+    ivy {
+      url = libraries
+      patternLayout { artifact '[artifact].[ext]' }
+      metadataSources { artifact() }
+      content { includeGroup 'aratu.library' }
+    }
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'aratu.library:notes:1@aar'
+}

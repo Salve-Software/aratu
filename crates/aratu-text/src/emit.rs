@@ -123,7 +123,7 @@ impl TextSystem {
         }
     }
 
-    fn emit_rows(
+    pub(crate) fn emit_rows(
         &mut self,
         paragraph: &Paragraph,
         rows: Range<usize>,
@@ -131,6 +131,10 @@ impl TextSystem {
         scene: &mut Scene,
         out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
+        if let Some(lines) = &paragraph.styled {
+            return lines.emit(self, rows, (scale, scene, out));
+        }
+        let first = out.len();
         let mut emitter = Emitter {
             glyphs: &mut self.glyphs,
             scene,
@@ -157,7 +161,11 @@ impl TextSystem {
             emitter.add(fonts, placed, (color, tone));
         });
         emitter.result?;
-        self.emit_decorations(&bars, paragraph, scale, scene, out)
+        if !bars.is_empty() {
+            self.emit_decorations(&bars, paragraph, scale, scene, out)?;
+            out[first..].sort_by_key(|glyph| glyph.row);
+        }
+        Ok(())
     }
 
     fn emit_decorations(
@@ -168,9 +176,6 @@ impl TextSystem {
         scene: &mut Scene,
         out: &mut Vec<EmittedGlyph>,
     ) -> Result<(), AtlasFull> {
-        if bars.is_empty() {
-            return Ok(());
-        }
         let size = paragraph.font_size();
         let typesetter = self.typesetter.get_mut();
         let font = typesetter.first_font(&paragraph.content);
@@ -200,7 +205,6 @@ impl TextSystem {
                 left += wide;
             }
         }
-        out.sort_by_key(|glyph| glyph.row);
         Ok(())
     }
 }

@@ -1,6 +1,11 @@
 //! The interface between the system's view and its owner, shared by UIKit and AppKit.
 
+#[cfg_attr(hosted, path = "host/several.rs")]
+#[cfg_attr(not(hosted), path = "host/alone.rs")]
+pub mod turns;
+
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, DispatchTime};
@@ -12,6 +17,9 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
 use crate::native_views::MountedView;
+use turns::AppId;
+#[cfg(hosted)]
+use turns::Kept;
 
 /// What the user set for all apps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,6 +92,9 @@ pub struct FieldText {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AccessRole {
     Button,
+    Link,
+    Tab,
+    TabBar,
     Text,
     Header,
     Image,
@@ -229,9 +240,9 @@ pub trait Host {
     fn access_focused(&mut self, id: u64) {
         let _ = id;
     }
-    /// An assistive technology asked to scroll from the element at this index.
-    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
-        let _ = (at, direction);
+    /// An assistive technology asked to scroll from the element with this id.
+    fn access_scrolled(&mut self, id: u64, direction: isize) -> bool {
+        let _ = (id, direction);
         false
     }
     /// An assistive technology scrolled the scroll element with this id to a place, in points.
@@ -266,31 +277,54 @@ pub trait Host {
     }
     /// The window closed; nothing is called after this.
     fn closed(&mut self) {}
+    /// Called as the turns of the app begin, and as they end before those of another one.
+    #[cfg(hosted)]
+    fn set_current(&mut self, is_current: bool);
+    /// Returns whether a drag from a point moves something in the app, and so nothing around it.
+    #[cfg(hosted)]
+    fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool;
 }
 
 thread_local! {
-    static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
+    // Never dropped with the thread: as a process exits, the thread locals that an app needs may be gone.
+    static HOST: RefCell<ManuallyDrop<Option<Box<dyn Host>>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn set_host(host: Option<Box<dyn Host>>) {
-    HOST.set(host);
+    drop(ManuallyDrop::into_inner(
+        HOST.replace(ManuallyDrop::new(host)),
+    ));
 }
 
-/// Calls the host's `woken` on the main thread soon; can be called from any thread.
-pub fn wake() {
-    DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
+#[cfg(hosted)]
+fn take_host() -> Option<Box<dyn Host>> {
+    ManuallyDrop::into_inner(HOST.take())
+}
+
+#[cfg(hosted)]
+fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&HOST, ManuallyDrop::new(None));
+    kept.ref_cell(&DEFERRED, Vec::new());
+}
+
+/// Calls the `woken` of the host of an app on the main thread soon; can be called from any thread.
+pub fn wake(app: AppId) {
+    let wake = || with_host(|host| host.woken());
+    DispatchQueue::main().exec_async(move || app.run_soon(wake));
 }
 
 /// Calls the host's `due` on the main thread after a delay.
 pub fn start_timer(delay: Duration) {
     let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
-    let _ = DispatchQueue::main().after(when, || with_host(|host| host.timer_fired()));
+    let (app, fire) = (AppId::current(), || with_host(|host| host.timer_fired()));
+    let _ = DispatchQueue::main().after(when, move || app.run_soon(fire));
 }
 
 pub(crate) fn with_host(f: impl FnOnce(&mut dyn Host)) {
     HOST.with_borrow_mut(|host| {
-        if let Some(host) = host {
+        if let Some(host) = &mut **host {
             f(host.as_mut());
         }
     });
@@ -319,7 +353,8 @@ pub fn open_link(link: String) {
 
 pub(crate) fn notify_host(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     if is_busy() {
-        DispatchQueue::main().exec_async(move || with_host(f));
+        let app = AppId::current();
+        DispatchQueue::main().exec_async(move || app.run_soon(move || with_host(f)));
     } else {
         with_host(f);
     }

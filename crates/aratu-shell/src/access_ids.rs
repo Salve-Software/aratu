@@ -42,6 +42,7 @@ mod tests {
             row,
             frame: [0.0; 4],
             role: Role::Text,
+            role_name: "",
             label: String::new(),
             value: String::new(),
             hint: String::new(),

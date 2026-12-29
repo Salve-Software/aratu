@@ -14,8 +14,16 @@ identifier = "dev.aratu.browser"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 android.permissions = ["android.permission.INTERNET"]
 
+[package.metadata.aratu.launch]
+background = "#f8fafc"
+dark-background = "#0f172a"
+
+[[bin]]
+name = "browser"
+test = false
+
 [dependencies]
-aratu = { workspace = true, features = ["web"] }
+aratu = { workspace = true, features = ["components", "web"] }
 support = { path = "../support" }
 
 [lints]

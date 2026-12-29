@@ -173,7 +173,11 @@ impl Flow<'_> {
             if !asks.in_flow() {
                 continue;
             }
-            let margins = asks.margin_size(f32::NAN)[0];
+            let margins = if asks.margins.are_given() {
+                self.margins_beside(child, node)
+            } else {
+                0.0
+            };
             let [mut width, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
             let least = asks.apply_ratio(asks.least([f32::NAN, height]));
             let most = asks.apply_ratio(asks.most([f32::NAN, height]));
@@ -193,6 +197,16 @@ impl Flow<'_> {
             widest = widest.max(width + margins);
         }
         widest
+    }
+
+    #[inline(never)]
+    fn margins_beside(&mut self, child: usize, around: usize) -> f32 {
+        let (asks, around) = (self.style(child), self.style(around));
+        if asks.stacking.borrows_padding() {
+            self.lend_padding(child, around);
+        }
+        let [left, _, right, _] = asks.margins_in(around, f32::NAN);
+        left + right
     }
 
     pub(super) fn width_inside(&mut self, node: usize, style: PixelStyle<'_>, room: f32) -> f32 {

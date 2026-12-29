@@ -2,17 +2,17 @@
 
 mod answers;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use aratu_ui::{
     Element, HitTest, Ignorable, Insets, Rgba, Shadow, Signal, Spring, TextAlign, column, effect,
-    hide_keyboard, memo, on_back, overlay, prefers_reduced_motion, row, scroll, signal, spring,
-    untrack, window_safe_area, window_size,
+    hide_keyboard, memo, on_back, overlay, prefers_reduced_motion, row, scroll, show_keyboard,
+    signal, spring, untrack, window_safe_area, window_size,
 };
 
 use crate::button::{ButtonKind, button};
-use crate::sheet::{SCRIM, SCRIM_OPACITY};
+use crate::sheet::{SCRIM, SCRIM_OPACITY, keyboard_height};
 use crate::text::{caption, heading};
 use crate::theme;
 use answers::Answers;
@@ -32,8 +32,8 @@ pub struct Dialog {
     actions: Vec<(String, ButtonKind, Handler)>,
 }
 
-/// A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere
-/// in the tree, where it takes no space.
+/// A dialog over the app while `is_open` is true. Any of its actions closes it, and a keyboard that it
+/// covered comes back. It can be anywhere in the tree, where it takes no space.
 pub fn dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog {
     Dialog {
         is_open,
@@ -69,11 +69,16 @@ impl From<Dialog> for Element {
     fn from(dialog: Dialog) -> Self {
         let is_open = dialog.is_open;
         let shown = signal(if is_open.get_untracked() { 1.0 } else { 0.0 });
+        let covers_keyboard = Cell::new(false);
         effect(move || {
             if is_open.get() {
+                covers_keyboard.set(untrack(keyboard_height) > 0.0);
                 hide_keyboard();
                 spring(shown, 1.0, MOTION);
             } else {
+                if covers_keyboard.take() {
+                    show_keyboard();
+                }
                 spring(shown, 0.0, MOTION);
             }
         });

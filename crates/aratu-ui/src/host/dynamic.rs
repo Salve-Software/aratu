@@ -6,6 +6,7 @@ use aratu_reactive::{Scope, Signal, describing, scope, signal, unowned};
 use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::another_item::coming_by_scrolling;
 use super::bindings::{Binding, bind};
 use super::pinned::pinned_copy;
 use super::{Host, with};
@@ -21,6 +22,7 @@ pub(super) enum DeferredWork {
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
         pinned: bool,
+        comes_with_the_list: bool,
     },
     Enter {
         pane: usize,
@@ -128,6 +130,7 @@ impl Host {
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, child, Some(wrapper));
         self.panes.mounting = None;
+        self.join_around(child);
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
             let is_hidden = region.is_hidden;
@@ -136,6 +139,18 @@ impl Host {
         self.pending.layout = true;
         self.touch(child);
         Some(bindings)
+    }
+
+    pub(super) fn join_around(&mut self, mut changed: usize) {
+        while let Some(around) = self.nodes.tree.follow_child(changed) {
+            changed = around;
+        }
+    }
+
+    pub(super) fn join_anew(&mut self, container: usize) {
+        if self.nodes.tree.follow_children(container) {
+            self.join_around(container);
+        }
     }
 
     fn unmount_region(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
@@ -211,6 +226,7 @@ impl Host {
         let children: Vec<usize> = (shape.into_iter().chain(fixed)).chain(listed).collect();
         self.nodes.tree.set_children(container, children);
         keyed.builders.clear();
+        self.join_anew(container);
         if self.drafts.has_covers(container) {
             self.raise_relative_children(container);
         }
@@ -240,13 +256,16 @@ impl Host {
 
     fn update_list(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
         let owner = self.panes[pane].owner;
+        let container = self.panes[pane].keyed.as_ref();
+        let container = container.map(|keyed| keyed.container);
+        let is_of_another_item = container.is_some_and(|node| self.is_of_another_item(node));
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
         let Some(list) = &keyed.new_order else {
             return;
         };
-        let animates = std::mem::replace(&mut keyed.settled, true);
+        let animates = std::mem::replace(&mut keyed.settled, true) && !is_of_another_item;
         let ids: FxHashSet<u64> = list.iter().copied().collect();
         let removed_ids: Vec<u64> = keyed
             .mounted
@@ -303,7 +322,7 @@ impl Host {
                     pane: index,
                     build: Rc::clone(&region.build),
                     owner: self.panes[index].owner,
-                    animates: region.settled,
+                    animates: region.settled && !self.is_of_another_item(region.wrapper),
                 }),
                 (false, Some(_)) => leaving.push(index),
                 _ => {}
@@ -357,6 +376,7 @@ pub(super) fn run_deferred(
                 build,
                 owner,
                 pinned,
+                comes_with_the_list,
             } => {
                 let build_row = || {
                     scope(|| {
@@ -364,9 +384,14 @@ pub(super) fn run_deferred(
                         (shown, describing(|| build(shown)))
                     })
                 };
-                let (scope, (shown, row)) = match owner {
+                let build_row = || match owner {
                     Some(owner) => owner.run(build_row),
                     None => unowned(build_row),
+                };
+                let (scope, (shown, row)) = if comes_with_the_list {
+                    build_row()
+                } else {
+                    coming_by_scrolling(build_row)
                 };
                 let row = if pinned { pinned_copy(row) } else { row };
                 let row = row.into_draft();

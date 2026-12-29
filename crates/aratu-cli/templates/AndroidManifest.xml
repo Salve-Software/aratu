@@ -9,6 +9,7 @@
         android:name="dev.aratu.AratuApplication"
         android:label="{name}"{icon}{languages}
         android:debuggable="{debuggable}"
+        {network}
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">
         <meta-data android:name="dev.aratu.library" android:value="{library}" />
@@ -18,12 +19,12 @@
             android:launchMode="singleTask"
             android:hardwareAccelerated="false"
             android:windowSoftInputMode="stateUnspecified|adjustResize"
-            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+            android:theme="{theme}"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|density|colorMode|uiMode|fontScale|fontWeightAdjustment"{orientation}>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-{links}        </activity>
+{links}{web_links}        </activity>
 {elements}    </application>
 </manifest>

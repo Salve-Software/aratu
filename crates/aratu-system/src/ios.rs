@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
+use std::thread;
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
@@ -13,7 +14,8 @@ use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
-use crate::{apple, photo_picker};
+use crate::directories::created;
+use crate::{apple, document_picker, photo_picker, photos};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -159,6 +161,12 @@ fn share(items: &NSArray<AnyObject>) {
             applicationActivities: activities
         ]
     };
+    if !photos::may_be_asked() {
+        let photos = NSString::from_str("com.apple.UIKit.activity.SaveToCameraRoll");
+        let without = NSArray::from_retained_slice(&[photos]);
+        // SAFETY: the setter takes the names of activities.
+        let _: () = unsafe { msg_send![&*sheet, setExcludedActivityTypes: &*without] };
+    }
     set_popover_source(&sheet);
     present(&sheet);
 }
@@ -198,7 +206,17 @@ pub(crate) fn request_review() {
 }
 
 pub(crate) fn copy(text: &str) {
-    pasteboard::write(text);
+    pasteboard::write(text, None);
+}
+
+pub(crate) fn copy_image(path: &Path) {
+    let (path, before) = (path.to_owned(), pasteboard::changes());
+    let nothing_was_copied_since = move || pasteboard::changes() == before;
+    thread::spawn(move || apple::copy_image(&path, nothing_was_copied_since));
+}
+
+pub(crate) fn save_to_photos(path: &Path, sender: ReplySender<bool>) {
+    photos::add(path, sender);
 }
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {
@@ -209,10 +227,36 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
     photo_picker::show(limit, sender);
 }
 
+pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
+    document_picker::pick(kinds, are_several, sender);
+}
+
+pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
+    document_picker::save(path, sender);
+}
+
 pub(crate) fn data_directory() -> PathBuf {
-    apple::directory(NSSearchPathDirectory::ApplicationSupportDirectory)
+    own_directory(NSSearchPathDirectory::ApplicationSupportDirectory)
 }
 
 pub(crate) fn cache_directory() -> PathBuf {
-    apple::directory(NSSearchPathDirectory::CachesDirectory)
+    own_directory(NSSearchPathDirectory::CachesDirectory)
+}
+
+pub(crate) fn local_directory() -> PathBuf {
+    let library = apple::directory(NSSearchPathDirectory::LibraryDirectory);
+    let name = apple::identifier().map_or_else(|| "Local".into(), |name| name.to_string());
+    let directory = created(library.join(name));
+    apple::leave_out_of_backups(&directory);
+    directory
+}
+
+// Those of the app are full of its own files, if another app is around this one.
+fn own_directory(kind: NSSearchPathDirectory) -> PathBuf {
+    let directory = apple::directory(kind);
+    #[cfg(feature = "hosted")]
+    if let Some(identifier) = apple::identifier() {
+        return directory.join(identifier.to_string());
+    }
+    directory
 }

@@ -13,6 +13,7 @@ use aratu_dev::{FromApp, ToApp};
 use crate::cargo::{BuildErrors, Built, Output, Progress, Toolchain};
 use crate::device::Device;
 use crate::project::Project;
+use crate::sessions::{Keeper, Kept};
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -46,9 +47,10 @@ impl Session {
         device.start()?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
+        let keeper = Keeper::new(project, &device);
         thread::spawn(move || {
             for stream in listener.incoming().map_while(Result::ok) {
-                let _ = forward(&stream, &on_event);
+                let _ = forward(&stream, keeper.begin(), &on_event);
             }
         });
         Ok(Self {
@@ -192,12 +194,15 @@ fn framework_version(built: &Built) -> Option<SystemTime> {
     framework.metadata().ok()?.modified().ok()
 }
 
-fn forward(stream: &TcpStream, on_event: &impl Fn(AppEvent)) -> io::Result<()> {
+fn forward(stream: &TcpStream, mut session: Kept, on_event: &impl Fn(AppEvent)) -> io::Result<()> {
     stream.set_nodelay(true)?;
     on_event(AppEvent::Connected(stream.try_clone()?));
     let mut stream = stream;
     while let Ok(message) = FromApp::read_from(&mut stream) {
-        on_event(AppEvent::Message(message));
+        match message {
+            FromApp::Session(told) => session.write(&told),
+            message => on_event(AppEvent::Message(message)),
+        }
     }
     on_event(AppEvent::Closed);
     Ok(())

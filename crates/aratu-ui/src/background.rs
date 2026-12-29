@@ -1,5 +1,6 @@
 //! Work on other threads, awaited on the UI thread.
 
+use std::any::type_name_of_val;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -9,8 +10,18 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use crate::host::environment;
-use crate::language::{self, user};
+use aratu_shell::{FontFamily, Locale};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::headless::device::{self, Folder};
+use crate::host::{environment, labels};
+use crate::language::{self, Languages, user};
+use crate::listen::{Reply, ask_outside};
+use crate::system::{self, DoesAs};
+use crate::tape;
+use crate::tape::at_work::{self, AtWork};
+use crate::tape::gate::Ticket;
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -25,6 +36,41 @@ struct Pool {
     job_added: Condvar,
     max_threads: usize,
     idle_timeout: Duration,
+}
+
+// What work has to know of the app that began it, which is in the thread locals of that one.
+struct OfApp {
+    font: Option<&'static FontFamily>,
+    languages: Languages,
+    locale: Option<Locale>,
+    does_as: DoesAs,
+    folder: Option<Folder>,
+    tape: Option<AtWork>,
+}
+
+impl OfApp {
+    fn here(door: Option<&Ticket>) -> Self {
+        Self {
+            font: environment::font_of_app(),
+            languages: language::of_app(),
+            locale: user::locale_of_test(),
+            does_as: system::of_app(),
+            folder: device::folder_of_app(),
+            tape: at_work::for_work(door),
+        }
+    }
+
+    fn tell_this_thread(self) {
+        if at_work::set(self.tape) {
+            language::forget();
+            labels::forget_text_system();
+        }
+        device::set_folder_for_work(self.folder);
+        system::set_for_work(self.does_as);
+        environment::set_font_of_work(self.font);
+        user::set_for_work(self.locale);
+        language::set_for_work(self.languages);
+    }
 }
 
 // More threads than cores, since most of this work waits for something.
@@ -85,6 +131,15 @@ impl Pool {
         }
     }
 
+    fn begin(&'static self, work: impl FnOnce() + Send + 'static) {
+        let (guard, app) = (work_guard(), OfApp::here(None));
+        self.submit(Box::new(move || {
+            app.tell_this_thread();
+            work();
+            drop(guard);
+        }));
+    }
+
     fn run<T: Send + 'static>(
         &'static self,
         work: impl FnOnce() -> T + Send + 'static,
@@ -92,10 +147,13 @@ impl Pool {
         let place = Arc::new(Mutex::new(Slot::Pending(None)));
         let wanted = Arc::downgrade(&place);
         let guard = work_guard();
+        let (ticket, pass) = tape::door_for_own(|| type_name_of_val(&work)).unzip();
+        let app = OfApp::here(ticket.as_ref());
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
                 return;
             }
+            app.tell_this_thread();
             let made = catch_unwind(AssertUnwindSafe(work));
             let Some(place) = wanted.upgrade() else {
                 return;
@@ -104,10 +162,14 @@ impl Pool {
             if let Slot::Pending(Some(waker)) = before {
                 waker.wake();
             }
+            if let Some(pass) = pass {
+                pass.arrive();
+            }
             drop(guard);
         }));
         Background {
             slot: Some(place),
+            ticket,
             not_send: PhantomData,
         }
     }
@@ -120,20 +182,24 @@ enum Slot<T> {
 
 /// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
-    let font = environment::font_of_app();
-    let (languages, locale) = (language::of_app(), user::locale_of_test());
-    POOL.run(move || {
-        environment::set_font_of_work(font);
-        user::set_for_work(locale);
-        language::set_for_work(languages);
-        work()
-    })
+    POOL.run(work)
+}
+
+/// Runs work on the thread pool that asks the system something, whose answer an app that is played again has
+/// from its tape, by this name.
+#[doc(hidden)]
+pub fn background_outside<T>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> Reply<T>
+where
+    T: Serialize + DeserializeOwned + Send + 'static,
+{
+    ask_outside(name, |sender| POOL.begin(move || sender.send(work())))
 }
 
 /// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {
     slot: Option<Arc<Mutex<Slot<T>>>>,
+    ticket: Option<Ticket>,
     not_send: PhantomData<*const ()>,
 }
 
@@ -141,6 +207,13 @@ impl<T> Future for Background<T> {
     type Output = T;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        if self
+            .ticket
+            .as_ref()
+            .is_some_and(|ticket| !ticket.lets_in(cx, 1))
+        {
+            return Poll::Pending;
+        }
         let place = self.slot.as_ref().expect("a result not given yet");
         let mut held = lock(place);
         if let Slot::Pending(waiting) = &mut *held {

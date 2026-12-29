@@ -76,6 +76,12 @@ impl DecodedImages {
         moving.map_or(0, |moving| moving.bytes)
     }
 
+    pub(super) fn awaits_next_frame(&self, id: u64) -> bool {
+        let is_asked = |moving: &Moving| moving.movement_unless_asked.is_none();
+        let mut moving = self.moving.iter();
+        moving.any(|moving| is_asked(moving) && moving.asked_as == id)
+    }
+
     pub(super) fn is_a_frame_late(&self) -> bool {
         self.moving.iter().any(Moving::waits_for_worker)
     }
@@ -104,7 +110,7 @@ impl DecodedImages {
         let Some(mut movement) = moving.movement_unless_asked.take() else {
             return true;
         };
-        if clock::is_overridden() {
+        if clock::is_of_test() {
             moving.next = movement.next();
             moving.movement_unless_asked = Some(movement);
             return moving.next.is_some();
@@ -122,7 +128,7 @@ impl Host {
     // In a test, the clock goes on for as long as workers take to decode, which nothing may show.
     #[cold]
     pub(crate) fn show_next_frames(&mut self, scene: &mut Scene) {
-        let waits = clock::is_overridden() && self.pictures.decoded.is_any_decoding();
+        let waits = clock::is_of_test() && self.pictures.decoded.is_any_decoding();
         let rests = waits || untrack(app_state) == AppState::Hidden;
         let mut moving = std::mem::take(&mut self.pictures.decoded.moving);
         moving.retain_mut(|moving| {

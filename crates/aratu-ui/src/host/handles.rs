@@ -10,6 +10,7 @@ use super::Host;
 use super::fields::field::Field;
 use super::flush::{intersection, snap};
 use crate::clock;
+use crate::system::{System, system};
 
 const HANDLE_REACH: f32 = 26.0;
 const CARET_HANDLE_REACH: f32 = 16.0;
@@ -142,7 +143,7 @@ pub(super) struct Handles {
 impl Default for Handles {
     fn default() -> Self {
         Self {
-            style: if cfg!(target_os = "ios") {
+            style: if system() == System::Iphone {
                 HandleStyle::Pins
             } else {
                 HandleStyle::Drops
@@ -251,7 +252,8 @@ impl Host {
         if !handles.is_shown || self.is_playing() {
             return [None, None];
         }
-        let recently = handles.is_held() || handles.touched.elapsed() < CARET_HANDLE_DURATION;
+        let since = clock::now().saturating_duration_since(handles.touched);
+        let recently = handles.is_held() || since < CARET_HANDLE_DURATION;
         let caret_too = handles.style == HandleStyle::Drops && recently;
         self.selection_ends()
             .map(|end| end.filter(|end| end.kind != EndKind::Caret || caret_too))

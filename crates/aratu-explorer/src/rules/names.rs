@@ -73,6 +73,15 @@ fn is_tapped(element: &Inspected) -> bool {
     taps.iter().any(|tap| element.hears.contains(tap))
 }
 
+// What lies under all of it, such as the ground of a map, may have the name for it.
+fn is_named_by_its_ground(screen: &Screen, at: usize, seen: Rect) -> bool {
+    screen.with_all_inside(at).any(|inside| {
+        let access = screen.access(inside);
+        let is_named = access.is_some_and(|access| !access.label.trim().is_empty());
+        is_named && (screen.part_seen(inside)).is_some_and(|ground| holds(ground, seen, 1.0))
+    })
+}
+
 // A veil that closes what is over it takes the most of the window, and a reader has another way.
 fn unnamed_control(screen: &Screen, at: usize, element: &Inspected, seen: Rect) -> Option<Finding> {
     let inside = &screen.elements[screen.with_all_inside(at)];
@@ -83,7 +92,8 @@ fn unnamed_control(screen: &Screen, at: usize, element: &Inspected, seen: Rect) 
         let looks = &inner.looks;
         !looks.lines.is_empty() || looks.is_box || matches!(inner.kind, "image" | "canvas")
     });
-    (is_tapped(element) && is_shown && !screen.is_most(seen) && !is_of_wheel).then(|| {
+    let has_another_way = screen.is_most(seen) || is_named_by_its_ground(screen, at, seen);
+    (is_tapped(element) && is_shown && !has_another_way && !is_of_wheel).then(|| {
         screen.finding(
             Rule::UnnamedControl,
             (at, seen),

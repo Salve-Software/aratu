@@ -13,7 +13,10 @@ use crate::store::Store;
 
 const LONGEST_BURST: Duration = Duration::from_millis(8);
 
-pub(crate) type Job = Box<dyn FnOnce(&mut Worker) + Send>;
+pub(crate) struct Job {
+    pub(crate) run: Box<dyn FnOnce(&mut Worker) + Send>,
+    pub(crate) is_alone: bool,
+}
 
 type Run = Box<dyn FnMut(Result<&mut Store, Error>) + Send>;
 
@@ -69,13 +72,15 @@ impl Worker {
     }
 
     pub(crate) fn run(mut self, jobs: &Receiver<Job>) {
-        while let Ok(job) = jobs.recv() {
-            job(&mut self);
+        while let Ok(Job { run, mut is_alone }) = jobs.recv() {
+            run(&mut self);
             let start = Instant::now();
-            while start.elapsed() < LONGEST_BURST
-                && let Ok(job) = jobs.try_recv()
+            while !is_alone
+                && start.elapsed() < LONGEST_BURST
+                && let Ok(next) = jobs.try_recv()
             {
-                job(&mut self);
+                (next.run)(&mut self);
+                is_alone = next.is_alone;
             }
             self.refresh();
             self.answers.drain(..).for_each(|answer| answer());

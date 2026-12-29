@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Rgba, Signal, TextAlign, Weight, animate,
-    icon, row, show, signal, text,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Mistake, Rgba, Signal, TextAlign, Weight,
+    animate, icon, row, show, signal, text, untrack,
 };
 
 use crate::progress::spinner;
@@ -13,6 +13,7 @@ use crate::theme;
 pub(crate) const PRESSED_SHADE: f32 = 0.16;
 const RELEASE_SECONDS: f32 = 0.25;
 const PADDING_ABOVE: f32 = 8.0;
+pub(crate) const MOST_GROWTH_IN_A_CIRCLE: f32 = 1.4;
 
 /// What a button is for, which gives it its colors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,9 +206,16 @@ impl From<Button> for Element {
                     on_tap();
                 }
             });
+        } else if cfg!(debug_assertions) && !untrack(|| state.is_off()) {
+            element.tell(Mistake::DeadButton);
         }
         if let Some(image) = button.icon {
             let image = icon(image).font_size(size + 4.0);
+            let image = if button.label.is_some() {
+                image
+            } else {
+                image.max_text_scale(MOST_GROWTH_IN_A_CIRCLE)
+            };
             element = element.child(image.color(color(ButtonState::ink)));
         }
         if let Some(label) = button.label {
@@ -241,6 +249,10 @@ pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
     on_tap: impl FnMut() -> R + 'static,
 ) -> Element {
     let press = signal(0.0);
+    let image = icon(image)
+        .font_size(24.0)
+        .max_text_scale(MOST_GROWTH_IN_A_CIRCLE)
+        .color(theme::text);
     row()
         .size(44.0, 44.0)
         .shrink(0.0)
@@ -250,12 +262,12 @@ pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
         .on_press(move |is_down| show_press(press, is_down))
         .on_tap(on_tap)
         .accessibility_label(label)
-        .child(icon(image).font_size(24.0).color(theme::text))
+        .child(image)
 }
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, column};
+    use aratu_ui::{Headless, column, take_warnings};
 
     use super::*;
 
@@ -290,6 +302,23 @@ mod tests {
         is_busy.set(true);
         app.tap("Save");
         assert_eq!(taps.get(), 1);
+    }
+
+    fn told_of(make: fn() -> Button) -> Vec<Mistake> {
+        take_warnings();
+        Headless::new(400.0, 800.0, 1.0, move || column().child(make()));
+        let told = take_warnings().into_iter();
+        told.map(|warning| warning.mistake).collect()
+    }
+
+    #[test]
+    fn a_button_that_does_nothing_is_told_in_development() {
+        assert_eq!(told_of(|| button("Save")), [Mistake::DeadButton]);
+        let send = || round_button(Icon::new(""), "Send");
+        assert_eq!(told_of(send), [Mistake::DeadButton]);
+        assert!(told_of(|| button("Save").on_tap(|| {})).is_empty());
+        assert!(told_of(|| button("Save").disabled(true)).is_empty());
+        assert!(told_of(|| button("Save").busy(|| true)).is_empty());
     }
 
     #[test]

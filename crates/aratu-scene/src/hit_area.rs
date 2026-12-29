@@ -23,12 +23,16 @@ impl HitArea {
 impl Scene {
     /// Returns the hit area of a box; `None` when it is hidden or moving along a track.
     pub fn hit_area(&self, of: Hit) -> Option<HitArea> {
-        self.hit_area_where(of, |_| true)
+        self.hit_area_where(of, Instant::now(), |_| true)
     }
 
-    /// Like `hit_area`, with only the boxes on top of it that `is_found` accepts.
-    pub fn hit_area_where(&self, of: Hit, is_found: impl Fn(Hit) -> bool) -> Option<HitArea> {
-        let now = Instant::now();
+    /// Like `hit_area` at a time, with only the boxes on top of it that `is_found` accepts.
+    pub fn hit_area_where(
+        &self,
+        of: Hit,
+        now: Instant,
+        is_found: impl Fn(Hit) -> bool,
+    ) -> Option<HitArea> {
         let depth = self.order.iter().position(|id| *id == of.layer)?;
         let own = &self[of.layer];
         let slot = own.quads.slot(of.quad)?;

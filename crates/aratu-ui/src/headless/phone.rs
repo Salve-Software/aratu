@@ -1,11 +1,12 @@
 //! What a phone has around an app: bars, and the keyboard that comes for a field.
 
 use aratu_scene::{Rect, Rgba};
-use aratu_shell::{Appearance, Insets};
+use aratu_shell::{Appearance, BarIcons, Insets, View};
 
 use super::Headless;
 use crate::host::{environment, keyboard};
-use crate::{appearance, bars};
+use crate::system::{System, system};
+use crate::{appearance, bars, clock};
 
 const ISLAND: [f32; 3] = [11.0, 126.0, 37.0];
 const HOME_INDICATOR: [f32; 3] = [13.0, 144.0, 5.0];
@@ -19,6 +20,7 @@ const ROW: f32 = 54.0;
 const KEY: [f32; 2] = [33.0, 42.0];
 const GAP: f32 = 6.0;
 const ABOVE_KEYS: f32 = 51.0;
+const LEAST_KEYBOARD: f32 = 100.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Phone {
@@ -104,6 +106,23 @@ impl Headless {
         bars::are_hidden()
     }
 
+    /// Returns how the phone draws the clock and the signs in its status bar, by what the app shows under them.
+    pub fn status_bar_icons(&self) -> BarIcons {
+        let (width, height, scale) = self.size;
+        let view = View {
+            width,
+            height,
+            scale,
+            safe_area: self.phone.bars,
+            bottom_bar: self.phone.bars.bottom,
+            appearance: appearance(),
+            text_scale: 1.0,
+            drawn_ahead: [0.0; 2],
+        };
+        let [top, _] = bars::icons_over(&self.scene, &view, clock::now(), Default::default());
+        top
+    }
+
     pub(super) fn keyboard_height(&self) -> f32 {
         let has_keyboard = self.phone.keyboard > 0.0;
         if has_keyboard && keyboard::is_wanted() {
@@ -149,6 +168,25 @@ impl Headless {
              goes in a `scroll`"
         );
         [x + width / 2.0, y + self.height_in_sight(frame) / 2.0]
+    }
+
+    pub(super) fn show_as_on_a_phone(&mut self, view: &View) {
+        self.size = (view.width, view.height, view.scale);
+        let has_keyboard = view.safe_area.bottom > LEAST_KEYBOARD;
+        let bars = Insets {
+            bottom: view.bottom_bar,
+            ..view.safe_area
+        };
+        self.phone = Phone {
+            bars,
+            covered: view.safe_area,
+            has_marks: system() == System::Iphone,
+            keyboard: if has_keyboard {
+                view.safe_area.bottom
+            } else {
+                0.0
+            },
+        };
     }
 
     pub(super) fn draw_phone(&self, pixels: Vec<u8>) -> Vec<u8> {

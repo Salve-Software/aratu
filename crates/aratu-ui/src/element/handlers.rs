@@ -127,7 +127,7 @@ impl Element {
         self
     }
 
-    /// Called on the second of two quick taps. `on_tap` is called for both.
+    /// Called on the second of two quick taps, and on the fourth. `on_tap` is called for each.
     pub fn on_double_tap<R: Ignorable>(
         mut self,
         mut handler: impl FnMut(TapPosition) -> R + 'static,

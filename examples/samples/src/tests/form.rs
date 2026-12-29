@@ -1,3 +1,5 @@
+use aratu::Role;
+
 use super::{in_light_and_dark, open, save};
 
 const NO_TITLE: &str = "Every book has a title";
@@ -43,6 +45,15 @@ fn what_is_wrong_is_not_saved_but_written_again() {
     app.advance(0.5);
     assert!(app.find("Dune is saved").is_some());
     assert!(!app.is_keyboard_shown());
+}
+
+#[test]
+fn a_reader_finds_the_link_in_the_text() {
+    let app = open("Form");
+    assert_eq!(
+        app.find("the rules").map(|link| link.role),
+        Some(Role::Link)
+    );
 }
 
 #[test]

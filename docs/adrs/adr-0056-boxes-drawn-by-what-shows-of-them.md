@@ -101,6 +101,12 @@ What it costs:
 `boxes_that_hide_others_look_as_if_each_was_drawn_whole`, a case for every backend, draws boxes of
 every kind over one another in one layer, and with a layer for each, where none is cut.
 
+## Prior Art
+
+- [The whole web at maximum FPS](https://hacks.mozilla.org/2017/10/the-whole-web-at-maximum-fps-how-webrender-gets-rid-of-jank/),
+  by Lin Clark: opaque shapes from front to back, so that the pixels behind them are skipped, as
+  WebRender draws a page. It is the first of the alternatives above.
+
 ## References
 
 - [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),

@@ -1,7 +1,9 @@
 //! The devices where an app can run.
 
 use std::fmt;
+use std::fs;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::process::Child;
 
 use anyhow::{Result, bail};
@@ -75,8 +77,15 @@ impl Device {
             }
             Self::Android(device) => {
                 project.identifiers.check(Platform::Android)?;
-                android::toolchain(device.target()?)
+                android::development_toolchain(device.target()?, project)
             }
+        }
+    }
+
+    pub(crate) fn copy_file(&self, from: &Path, to: &Path) -> Result<()> {
+        match self {
+            Self::Desktop | Self::Simulator(_) => Ok(fs::copy(from, to).map(drop)?),
+            Self::Android(device) => device.copy_file(from, to),
         }
     }
 
@@ -95,7 +104,10 @@ impl Device {
         tool: SocketAddr,
     ) -> Result<Child> {
         match self {
-            Self::Desktop => desktop::launch(toolchain, built, tool),
+            Self::Desktop => {
+                let address = (aratu_dev::ADDRESS_VARIABLE, tool.to_string().into());
+                desktop::launch(toolchain, built, &[address])
+            }
             Self::Simulator(simulator) => simulator.launch(project, built, tool),
             Self::Android(device) => device.launch(project, toolchain, built, tool),
         }

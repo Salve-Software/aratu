@@ -106,6 +106,13 @@ impl Lines {
         }
     }
 
+    // From the first letter of a row to its last one, without the blank where it wraps.
+    pub(crate) fn sides_of_row(&self, index: usize, across: RowAlignment) -> [f32; 2] {
+        let row = self.row(index);
+        let left = self.row_left(row.width, row.rtl, across);
+        [left, left + row.width]
+    }
+
     pub(super) fn room(&self, across: RowAlignment) -> f32 {
         let given = across.width.map(|width| width.max(0.0));
         given.unwrap_or_else(|| self.width())

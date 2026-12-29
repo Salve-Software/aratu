@@ -32,6 +32,8 @@ const AXIS_WEIGHTS: [f32; 9] = [
     30.925, 110.725, 274.315, 400.0, 510.0, 590.0, 700.0, 860.0, 1_000.0,
 ];
 const MAX_SIDE: f64 = 4096.0;
+// An iPhone says that an emoji is a ten thousandth of a pixel larger than it is.
+const EXCESS_OF_AN_EMOJI: f64 = 0.001;
 const EMOJI_FONT: &str = "AppleColorEmoji";
 const OUTLINE_SIZE: f32 = 2048.0;
 
@@ -321,11 +323,12 @@ fn draw_glyph(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32;
     } else {
         CGPoint::default()
     };
+    let up_to = |edge: f64| (edge - EXCESS_OF_AN_EMOJI).ceil();
     let left = bounds.origin.x.floor();
     let bottom = bounds.origin.y.floor();
-    let top = (bounds.origin.y + bounds.size.height).ceil();
+    let top = up_to(bounds.origin.y + bounds.size.height);
     let (width, height) = (
-        (bounds.origin.x + bounds.size.width).ceil() - left,
+        up_to(bounds.origin.x + bounds.size.width) - left,
         top - bottom,
     );
     if !(1.0..=MAX_SIDE).contains(&width) || !(1.0..=MAX_SIDE).contains(&height) {
@@ -653,5 +656,20 @@ mod tests {
         });
         assert!(found && within);
         assert!(starts > 1 && starts == ends, "{starts} and {ends}");
+    }
+
+    #[test]
+    fn an_emoji_has_as_many_pixels_as_its_size() {
+        for size in [24.0, 28.0, 34.0] {
+            let source = &find_fallback("🦀", 400, false, Some(size))[0];
+            let mut glyphs = [0; 2];
+            with_font(source, size, |font| {
+                map_to_glyphs(font, &[0xd83e, 0xdd80], &mut glyphs);
+                Some(())
+            });
+            let (image, _) = paint_glyph(source, glyphs[0], size * 3.0).expect("a crab");
+            let side = size as u32 * 3;
+            assert_eq!([image.width(), image.height()], [side; 2]);
+        }
     }
 }

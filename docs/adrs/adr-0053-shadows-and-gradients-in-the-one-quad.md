@@ -83,6 +83,14 @@ An element that is mounted later may take a slot that was freed under one mounte
 two overlap, its shadow may go under the other; a list of cards, whose shadows fall on a
 background, is not affected.
 
+## Prior Art
+
+- [Fast Rounded Rectangle Shadows](https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/),
+  by Evan Wallace: the shadow of a box as an integral, solved along one axis and sampled along the
+  other.
+- [`box-shadow`](https://drafts.csswg.org/css-backgrounds-3/#shadow-blur) of CSS: a blur that is
+  twice the deviation.
+
 ## References
 
 - [ADR-0003](adr-0003-sdf-quads-and-gamma-space-blending.md),
@@ -91,4 +99,3 @@ background, is not affected.
 - `crates/aratu-scene/src/quad.rs`, `crates/aratu-render/src/shaders/`,
   `crates/aratu-render/src/conformance.rs`, `crates/aratu-metal/src/boxes.rs`,
   `crates/aratu-ui/src/host/trim.rs`
-- Evan Wallace, "Fast Rounded Rectangle Shadows", https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/

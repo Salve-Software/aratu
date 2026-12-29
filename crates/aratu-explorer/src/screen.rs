@@ -64,7 +64,7 @@ pub(crate) fn part_in(rect: Rect, area: Rect) -> f32 {
 }
 
 pub(crate) fn is_control(access: &Access) -> bool {
-    matches!(access.role, Role::Button | Role::TextField) || access.state.adjustable
+    access.role.takes_taps() || access.role == Role::TextField || access.state.adjustable
 }
 
 // A drag of the whole window goes back or closes it, and brings nothing in.

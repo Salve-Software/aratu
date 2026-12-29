@@ -82,7 +82,7 @@ The goals beyond the phases:
 - [x] Fonts an app brings with it (ADR-0059)
 - [x] Parts of a text in bold, in a color, as links, with icons among them (ADR-0063)
 - [x] Such a text selected (ADR-0063)
-- [ ] Such a text written in
+- [x] Such a text written in, with headings, lists, boxes, links and names (`aratu-writing`, ADR-0139)
 - [x] The system's monospaced, serif and rounded fonts, by what they are (ADR-0059)
 - [x] Bold where a font has none, as Android makes it (ADR-0059)
 - [x] Letters and lines where a `TextView` puts them, for who asks (ADR-0100)
@@ -135,6 +135,8 @@ The goals beyond the phases:
 - [ ] An image that moves goes on where it was as it gets another size, and stands still for who
   asked the phone for that
 - [ ] Images past 4,096 pixels a side, in tiles
+- [x] A row that keeps its place as something else comes into its column, such as a bar that tells how far a
+  file is (ADR-0137)
 
 ## Phase 4 — Lists and scrolling
 
@@ -283,8 +285,12 @@ The goals beyond the phases:
 - [ ] The same on Linux and Windows
 - [x] Aratu inside of any activity: an app chooses its superclass, and one that exists has a screen
   made in Aratu, on a thread of its own or on the main one (ADR-0117)
-- [ ] The same inside of any view controller, on iOS
-- [ ] Several screens of Aratu at once on the main thread of Android, where there is room for one
+- [x] The same on iOS, in a framework with a view controller for apps in Swift and Objective-C: several
+  screens at once, what they are given and what they answer (ADR-0138); not tried on a phone yet
+- [x] One file for each phone, an `.xcframework` or an `.aar`, and a package that opens the screen from
+  React Native
+- [x] Several screens of Aratu at once on Android, on one thread with their signals and their data
+- [ ] A view of Aratu that is a part of an activity, as `AratuViewController` can be of a screen on iOS
 
 ## Phase 9 — Template OTA
 
@@ -295,7 +301,10 @@ The goals beyond the phases:
 
 - [x] CLI: create a project, build, run on several devices, reload on save (ADR-0067)
 - [x] An icon for each system, from one SVG or PNG
+- [x] A screen in the color of the app, with its logo, until it has drawn one, on both phones (ADR-0143)
 - [ ] App state kept when the framework or the manifest changes, as in a reload
+- [ ] An app with a database in development on Linux: the library of the framework hides SQLite there, as it did
+  on Android. Not tried yet
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
 - [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
@@ -303,6 +312,8 @@ The goals beyond the phases:
 - [x] A gallery with every component beside its code (`examples/components`)
 - [x] A short guide: install, a first screen, state, lists, navigation, publishing (`docs/GUIDE.md`)
 - [x] A policy of versions, so that the API does not break without a notice (`docs/VERSIONS.md`)
+- [x] Versions and betas that are made by merging, with the tool for each kind of computer (ADR-0150)
+- [ ] The crates on crates.io
 - [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)
 
 ## Phase 11 — Checks
@@ -319,20 +330,42 @@ The goals beyond the phases:
   of the week (`aratu-notifications`, ADR-0132)
 - [x] A local database whose queries follow the changes (`aratu-database`)
 - [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
+- [x] Sound and film, with the lock screen, calls and headphones (`aratu-media`, ADR-0134); not tried
+  on a phone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
 - [x] Requests with a query, a form or files, written without an escaped letter (`net::Request`)
 - [x] Whether there is a network, and requests that wait for one (ADR-0136)
 - [x] Photos and videos sent from the disk, with how much of them is gone (ADR-0136)
-- [ ] Requests that go on after the app has ended, and how much of a download is there
+- [x] Downloads and uploads that go on while the app is away and after it has ended, and how much of each is
+  there (`aratu-transfers`, ADR-0144); not tried on a phone yet
 - [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
+- [x] A clock and signs of the phone that can be read over a photo or a header in a strong color (ADR-0145)
 - [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
-- [ ] The picture of an element, such as a card or a receipt, for an app that shares it
+- [x] The picture of an element, such as a card or a receipt, for an app that shares it, puts it on the
+  clipboard or adds it to the photos (ADR-0128)
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
-- [ ] Files that the user picks or saves, where the phone is, and whether its owner holds it
-- [ ] Links of the web that open the app, by App Links and Universal Links
+- [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
+  (ADR-0129)
+- [x] Whether the owner of the phone holds it: by the face, the finger or the code
+  (`aratu-biometrics`, ADR-0129)
+- [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place
+  (`aratu-location`, ADR-0129)
+- [ ] Where the phone goes while the app is out of sight, as for a run
+- [x] Maps of images, drawn by Aratu: pins that are elements, clusters, ways and zones, where the user is,
+  and the way there in the app for maps of the phone (`aratu-maps`, ADR-0140)
+- [ ] Maps of vectors, in the colors of the app, with names that stay upright
+- [x] Charts of lines, areas, bars and parts of a whole, which a finger reads, drags and zooms
+  (`aratu-charts`, ADR-0141)
+- [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
+- [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
+  needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
+- [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
+  the tool (ADR-0142); not tried on a phone yet
+- [ ] SDKs of others on Android: an `.aar`, and what it needs from a repository
+- [ ] A widget of the home screen that has the data of the app, on both phones
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
 
@@ -359,10 +392,11 @@ Layout, text, gestures, animation and drawing are all Aratu's, and run without a
 use that for more than speed. Each starts as a small prototype, and goes on only if it passes. The
 last screen at startup, in phase 6, belongs to them too.
 
-- [ ] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
-  the start go to a file, which `Headless` plays frame by frame, back and forth, with the line of
-  code of each element. A bug of a user becomes a test. Private data is left out of the file.
-  Passes if a session of `examples/mail` gives the same frames in 100 replays
+- [x] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
+  the start go to a file, which is played without a window, forward and back, with the line of code of
+  each element. A bug of a user is a test, and what is private is not in the file (ADR-0133). A session of
+  `examples/mail` gives the same pixels in 100 replays. Those of an iPhone and of an Android phone are the
+  same on a Mac, with the letters and the scrolling of the phone, at each of some hundred calls
 - [x] An explorer that uses an app by itself, without a window, in the tests of each new project: six
   phones, a server that is late, fails or has nothing, and an app that is ended. It tells the line,
   what to do, and a test that fails (ADR-0124). Of 81 mistakes that were planted, 40 can be seen by
@@ -396,7 +430,7 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
 - [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
   Passes if a small model finishes each in ten minutes, without reading the sources. Two of four
   pass: it takes 13.1 minutes for reminders with a calendar and 10.8 for a chat
-- [ ] A field for a number, with its range, and a `calendar` that shows something for each day, which
-  take 45 to 150 lines by hand
+- [x] A field for a number, with its range, and a `calendar` that shows something for each day, which
+  took 45 to 150 lines by hand. Rows go to the edges of a `card` by themselves (ADR-0137)
 - [ ] The first build of a new project: 77 s on an M4 with a browser open, and it was 128
   (ADR-0125). `aratu-ui` waits 18 s for the crates that shape text alone. Passes if it takes 30

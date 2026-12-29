@@ -112,11 +112,7 @@ fn photos() -> Element {
         move || chosen.get(),
         |path| image(path).size(96.0, 96.0).fit(Fit::Cover).radius(8.0),
     );
-    let result = column()
-        .padding(16.0)
-        .gap(12.0)
-        .child(count)
-        .child(thumbnails);
+    let result = column().gap(12.0).child(count).child(thumbnails);
     section("Photos", [choose.into(), result])
 }
 

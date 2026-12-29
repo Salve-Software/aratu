@@ -40,6 +40,13 @@ Applications should pick signal units accordingly. The tests compare a single lo
 thirty shorter steps, cover overshoot, cancellation and scope disposal, and inject a synthetic
 first frame after idle.
 
+## Prior Art
+
+- [Damped Springs](https://www.ryanjuckett.com/damped-springs/), by Ryan Juckett: the oscillator
+  solved for its three cases, so that a step of any length ends on the same curve.
+- [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/), WWDC 2023: a
+  spring may begin with any speed, so what is taken over by one goes on without a jerk.
+
 ## References
 
 - ADR-0006, ADR-0012

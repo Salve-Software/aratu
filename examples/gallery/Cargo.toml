@@ -13,6 +13,13 @@ name = "Aratu Gallery"
 identifier = "dev.aratu.gallery"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#101418"
+
+[[bin]]
+name = "gallery"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

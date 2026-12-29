@@ -68,7 +68,12 @@ impl Shown {
             Content::Nodes(_) => [0.0, 0.0],
         };
         let change = (self.holder).sync(layer, corner, track_changed, resources, stats);
-        let PlaceChange { is_stretched, lift } = change;
+        let PlaceChange {
+            is_stretched, lift, ..
+        } = change;
+        if let (Content::Box(node), true) = (&self.content, change.begins_to_turn) {
+            node.layer.setAllowsEdgeAntialiasing(true);
+        }
         match &mut self.content {
             Content::Box(node) if has_new_content || is_stretched || layer.quads.is_empty() => {
                 let (rect, mut paints) = (first_rect(layer), resources.paints());
@@ -101,7 +106,7 @@ impl Shown {
             std::mem::replace(&mut self.content, nodes),
             &mut self.content,
         ) {
-            nodes.adopt(node);
+            nodes.adopt(node, self.holder.has_turned);
         }
     }
 
@@ -170,7 +175,7 @@ impl Shown {
     pub(super) fn first_box(&self) -> Option<&Node<QuadStyle>> {
         match &self.content {
             Content::Box(node) => Some(node),
-            Content::Nodes(nodes) => nodes.first_box(),
+            Content::Nodes(nodes) => nodes.box_at(0),
         }
     }
 }

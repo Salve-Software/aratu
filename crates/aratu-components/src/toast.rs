@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use aratu_ui::{
     Align, Element, Ignorable, Insets, Justify, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal,
-    Spring, TextAlign, Transition, Weight, after, announce, effect, overlay, row, signal,
-    spring_from, text, window_safe_area,
+    Spring, TextAlign, Transition, Weight, after, announce, effect, is_screen_reader_on, overlay,
+    row, signal, spring_from, text, window_safe_area,
 };
 
 use crate::beside::Beside;
@@ -19,6 +19,7 @@ const ABOVE_TABS: f32 = 20.0;
 const COMES_FROM: f32 = 24.0;
 const TIME_TO_READ: Duration = Duration::from_secs(3);
 const TIME_TO_ACT: Duration = Duration::from_secs(6);
+const TIME_TO_GET_THERE: Duration = Duration::from_mins(1);
 const FAR_ENOUGH: f32 = 20.0;
 const FAST_ENOUGH: f32 = 400.0;
 const MOTION: Spring = Spring::new(3.5, 0.9);
@@ -57,19 +58,23 @@ impl Toast {
         self
     }
 
-    /// Sets how long it stays, which is three seconds if not set, and six with an action.
+    /// Sets how long it stays, which is three seconds if not set, and six with an action. With an action it
+    /// stays a minute at least while a screen reader is on, whose user has to get to the button first.
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = Some(duration);
         self
     }
 
     fn time(&self) -> Duration {
-        let usual = if self.action.is_some() {
-            TIME_TO_ACT
+        if self.action.is_none() {
+            return self.duration.unwrap_or(TIME_TO_READ);
+        }
+        let time = self.duration.unwrap_or(TIME_TO_ACT);
+        if is_screen_reader_on() {
+            time.max(TIME_TO_GET_THERE)
         } else {
-            TIME_TO_READ
-        };
-        self.duration.unwrap_or(usual)
+            time
+        }
     }
 
     fn said(&self) -> String {

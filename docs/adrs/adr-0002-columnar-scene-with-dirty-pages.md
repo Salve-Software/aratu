@@ -84,6 +84,15 @@ Measured in the tests of `crates/aratu-render/tests/quads.rs` and in the `rects`
 
 ---
 
+## Prior Art
+
+- [Data-Oriented Design](https://www.dataorienteddesign.com/dodbook/), by Richard Fabian: data laid
+  out by how it is read, each field of all things side by side, and not all fields of one thing.
+- [Closing keynote of RustConf 2018](https://kyren.github.io/2018/09/14/rustconf-talk.html): an
+  index with a generation, so that an old handle never reaches what has its slot now.
+
+---
+
 ## References
 
 - `crates/aratu-scene/src/layer.rs`, `crates/aratu-scene/src/dirty.rs`

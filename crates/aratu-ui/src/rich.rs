@@ -8,14 +8,44 @@ use crate::Element;
 use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
 use crate::element::texts::{TextContent, text_element};
 use crate::host::gestures::handlers::TapHandler;
+use crate::host::text_grounds::{GROUNDS, Grounds};
 
 pub(crate) const OBJECT: &str = "\u{fffc}";
+
+pub(crate) type ShowText = Box<dyn FnMut(usize)>;
+
+// A text of several styles: its spans, or what shows it in the label of a node.
+pub(crate) enum Parts {
+    Spans(Prop<Vec<Span>>),
+    Composed(ShowText),
+}
+
+type ReadColor = Box<dyn Fn() -> Rgba>;
+
+// The colors of a span that something tells, as a theme does.
+#[derive(Default)]
+pub(crate) struct Inks {
+    letters: Option<ReadColor>,
+    ground: Option<ReadColor>,
+}
+
+impl Inks {
+    pub(crate) fn read(&self) -> [Option<Rgba>; 2] {
+        [&self.letters, &self.ground].map(|ink| ink.as_ref().map(|read| read()))
+    }
+
+    fn are_told(&self) -> bool {
+        self.letters.is_some() || self.ground.is_some()
+    }
+}
 
 /// A part of a `rich` text. Without properties of its own, it has the style of the text.
 pub struct Span {
     pub(crate) words: String,
     pub(crate) look: aratu_text::Span,
+    pub(crate) inks: Inks,
     pub(crate) tap: Option<TapHandler>,
+    pub(crate) grounds: Option<&'static Grounds>,
 }
 
 /// A `Span` with this text.
@@ -23,7 +53,9 @@ pub fn span(words: impl Into<String>) -> Span {
     Span {
         words: words.into(),
         look: aratu_text::Span::default(),
+        inks: Inks::default(),
         tap: None,
+        grounds: None,
     }
 }
 
@@ -62,8 +94,8 @@ impl Span {
         self
     }
 
-    pub fn color(mut self, color: Rgba) -> Self {
-        self.look.color = Some(color);
+    pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        (self.look.color, self.inks.letters) = parts_of(color.into_prop().0);
         self
     }
 
@@ -74,6 +106,13 @@ impl Span {
 
     pub fn underline(mut self) -> Self {
         self.look.underline = true;
+        self
+    }
+
+    /// Paints a color behind the letters, as of a word that is looked for.
+    pub fn background<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        (self.look.ground, self.inks.ground) = parts_of(color.into_prop().0);
+        self.grounds = Some(GROUNDS);
         self
     }
 
@@ -91,6 +130,26 @@ impl Span {
         self.tap = Some(Box::new(tap));
         self
     }
+
+    pub(crate) fn read_inks(&mut self) {
+        let [letters, ground] = self.inks.read();
+        self.look.color = letters.or(self.look.color);
+        self.look.ground = ground.or(self.look.ground);
+    }
+}
+
+fn parts_of(color: Prop<Rgba>) -> (Option<Rgba>, Option<ReadColor>) {
+    match color {
+        Prop::Fixed(color) => (Some(color), None),
+        Prop::Reactive(read) => (None, Some(read)),
+    }
+}
+
+pub(crate) fn take_inks(spans: &mut [Span]) -> Vec<(usize, Inks)> {
+    let all = spans.iter_mut().enumerate();
+    all.filter(|(_, span)| span.inks.are_told())
+        .map(|(number, span)| (number, std::mem::take(&mut span.inks)))
+        .collect()
 }
 
 #[diagnostic::do_not_recommend]
@@ -103,5 +162,6 @@ impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
 /// A text made of spans.
 #[track_caller]
 pub fn rich<Kind>(spans: impl IntoProp<Vec<Span>, Kind>) -> Element {
-    text_element(TextContent::Spans(Box::new(spans.into_prop().0)), 16.0)
+    let parts = Parts::Spans(spans.into_prop().0);
+    text_element(TextContent::Parts(Box::new(parts)), 16.0)
 }

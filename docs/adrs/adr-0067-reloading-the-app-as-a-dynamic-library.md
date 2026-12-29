@@ -66,6 +66,16 @@ too.
 A physical iPhone refuses a library that is not in the app it installed, so there the app will have
 to restart. This was not tried.
 
+## Prior Art
+
+- [Dynamic linking](https://bevy.org/learn/quick-start/getting-started/setup/#dynamic-linking) in
+  Bevy: in development the engine is a library of its own, and only the game is linked again.
+- [So you want to live-reload Rust](https://fasterthanli.me/articles/so-you-want-to-live-reload-rust),
+  by Amos: what keeps a library of Rust from being unloaded. Here none is.
+- [Hot reload](https://docs.flutter.dev/tools/hot-reload) in Flutter, which keeps the state of the
+  app, and [`subsecond`](https://docs.rs/subsecond/latest/subsecond/) of Dioxus, one of the
+  alternatives above.
+
 ## References
 
 - [ADR-0006](adr-0006-fine-grained-signals-instead-of-tree-diffing.md),

@@ -18,11 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use aratu_android::{
-    Bridge, Choreographer, Event, Guest, NextTurn, WindowEvent, give_turn,
-    start_only_threads_that_work,
+    Bridge, Choreographer, Event, Guest, NextTurn, WindowEvent, start_only_threads_that_work,
 };
 use aratu_render::WindowRenderer;
-use aratu_scene::Rgba;
 
 use crate::editor_mirror::EditorMirror;
 use crate::finger_trails::FingerTrails;
@@ -42,9 +40,31 @@ aratu_android::on_launch!(Painter::prewarm);
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     let bridge = Bridge::of_this_thread().ok_or(Error::NoActivity)?;
+    let wakes = Wakes::of(&bridge);
+    run_in(&bridge, config, app, wakes)
+}
+
+/// Opens an app in the activity of this thread, as one of several there. `start` makes it, and gets its
+/// waker. It is the current one of the thread from then on.
+#[cfg(feature = "hosted")]
+pub fn open_in_activity<A: App + 'static>(
+    start: impl FnOnce(Waker) -> Result<(Config, A), Error>,
+) -> Result<(), Error> {
+    let bridge = Bridge::of_this_thread().ok_or(Error::NoActivity)?;
+    let wakes = Wakes::of(&bridge);
+    let (config, app) = start(wakes.waker.clone())?;
+    run_in(&bridge, config, app, wakes).map(drop)
+}
+
+fn run_in(
+    bridge: &Bridge,
+    config: Config,
+    app: impl App + 'static,
+    wakes: Wakes,
+) -> Result<Report, Error> {
     start_only_threads_that_work();
-    take_role_of_thread(&bridge, AppState::Active);
-    let mut runner = Runner::new(bridge.clone(), config, app)?;
+    take_role_of_thread(bridge, AppState::Active);
+    let mut runner = Runner::new(bridge.clone(), config, app, wakes)?;
     let outcome = runner.life.outcome();
     runner.update_appearance();
     runner.draw_while_the_window_is_made();
@@ -53,15 +73,27 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
     outcome.take().unwrap_or_else(|| Ok(Report::default()))
 }
 
-fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
-    let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
-    brightness > 127_500
+struct Wakes {
+    waker: Waker,
+    is_woken: Arc<AtomicBool>,
+}
+
+impl Wakes {
+    fn of(bridge: &Bridge) -> Self {
+        let is_woken = Arc::new(AtomicBool::new(false));
+        let (told, wake) = (Arc::clone(&is_woken), bridge.waker());
+        let waker = Waker::new(move || {
+            told.store(true, Ordering::Release);
+            wake();
+        });
+        Self { waker, is_woken }
+    }
 }
 
 struct Runner<A> {
     bridge: Bridge,
     events: Vec<Event>,
-    woken: Arc<AtomicBool>,
+    is_woken: Arc<AtomicBool>,
     wake_at: Option<Instant>,
     session: Session<A>,
     painter: Painter,
@@ -79,7 +111,7 @@ struct Runner<A> {
 impl<A: App> Guest for Runner<A> {
     fn take_turn(&mut self) -> NextTurn {
         self.take_events();
-        if self.woken.swap(false, Ordering::Acquire) {
+        if self.is_woken.swap(false, Ordering::Acquire) {
             self.dispatch(Input::Woken);
         }
         if self.is_due() {
@@ -95,6 +127,11 @@ impl<A: App> Guest for Runner<A> {
         }
     }
 
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool) {
+        self.session.set_current(is_current);
+    }
+
     fn end(mut self: Box<Self>) {
         self.close();
         self.end_session();
@@ -102,17 +139,11 @@ impl<A: App> Guest for Runner<A> {
 }
 
 impl<A: App> Runner<A> {
-    fn new(bridge: Bridge, config: Config, app: A) -> Result<Self, Error> {
+    fn new(bridge: Bridge, config: Config, app: A, wakes: Wakes) -> Result<Self, Error> {
+        let Wakes { waker, is_woken } = wakes;
         let painter = Painter::start(config.backend)?;
-        let clock = Choreographer::new(give_turn).ok_or(Error::NoActivity)?;
-        let woken = Arc::new(AtomicBool::new(false));
-        let waker = {
-            let (woken, wake) = (Arc::clone(&woken), bridge.waker());
-            Waker::new(move || {
-                woken.store(true, Ordering::Release);
-                wake();
-            })
-        };
+        let own = bridge.clone();
+        let clock = Choreographer::new(move || own.give_turn()).ok_or(Error::NoActivity)?;
         let mut session = Session::new(config, app, waker);
         if let Some(link) = bridge.take_first_link() {
             session.open_link(&link);
@@ -132,7 +163,7 @@ impl<A: App> Runner<A> {
             place: Place::new(bridge.configuration()),
             bridge,
             events: Vec::new(),
-            woken,
+            is_woken,
             wake_at: None,
             session,
             painter,
@@ -174,10 +205,8 @@ impl<A: App> Runner<A> {
     }
 
     fn update_appearance(&self) {
-        let appearance = self.appearance();
-        let background = self.session.config().background_in(appearance);
-        let is_dark = appearance == Appearance::Dark;
-        self.bridge.set_appearance(is_dark, is_light(background));
+        self.bridge
+            .set_appearance(self.appearance() == Appearance::Dark);
     }
 
     fn follow_choice_of_appearance(&mut self) {

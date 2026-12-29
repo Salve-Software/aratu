@@ -2,6 +2,7 @@
 
 mod android;
 mod apple;
+mod background_audio;
 mod build;
 mod built;
 mod cache;
@@ -13,16 +14,20 @@ mod docs;
 mod doctor;
 mod icon;
 mod languages;
+mod launch;
 mod new;
 mod order;
 mod other_commands;
 mod output;
 mod project;
+mod rough_location;
 mod run;
 mod session;
+mod sessions;
 mod sqlite;
 mod symbols;
 mod watch;
+mod web_links;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -64,6 +69,24 @@ enum Command {
         #[arg(long, help = "Start the app and exit, without reloading")]
         once: bool,
     },
+    #[command(about = "Plays again what was done in the app, and tells it with the lines of code")]
+    Replay {
+        #[arg(help = "A file, or the number of one that `aratu run` wrote [default: the last]")]
+        session: Option<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            help = "Only show the app at this moment"
+        )]
+        at: Option<f64>,
+        #[arg(
+            long,
+            help = "Write a picture of the app after each thing that happened"
+        )]
+        pictures: bool,
+    },
     #[command(about = "Builds the app for release, and prints the path of the result")]
     Build {
         platform: Platform,
@@ -73,6 +96,19 @@ enum Command {
         profile: String,
         #[arg(long, help = "Build what the store takes: an `.aab` or an `.ipa`")]
         store: bool,
+        #[arg(
+            long,
+            conflicts_with = "store",
+            help = "Build what another app shows this one with: an `.aar` or an `.xcframework`"
+        )]
+        library: bool,
+    },
+    #[command(about = "Writes what a site needs so that its addresses open the app")]
+    Links {
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(long, help = "Look whether the site has it")]
+        check: bool,
     },
     #[command(about = "Puts the names of functions in the report of a crash")]
     Symbolicate {
@@ -108,12 +144,14 @@ enum Platform {
 enum Destination {
     Devices,
     Store,
+    AnotherApp,
 }
 
 fn main() -> ExitCode {
-    let done = match order::linker() {
-        Some(linker) => order::link(&linker),
-        None => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
+    let done = match (order::linker(), sqlite::linker()) {
+        (Some(linker), _) => order::link(&linker),
+        (None, Some(linker)) => sqlite::link(&linker),
+        (None, None) => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
     };
     match done {
         Ok(code) => code,
@@ -132,21 +170,39 @@ fn execute(command: Command) -> Result<()> {
             package,
             once,
         } => run::run(Project::load(package.as_deref())?, &devices, once),
+        Command::Replay {
+            session,
+            package,
+            at,
+            pictures,
+        } => {
+            let project = Project::load(package.as_deref())?;
+            sessions::replay(&project, session.as_deref(), at, pictures)
+        }
         Command::Build {
             platform,
             package,
             profile,
             store,
+            library,
         } => {
             let project = Project::load(package.as_deref())?;
-            let to = if store {
-                Destination::Store
-            } else {
-                Destination::Devices
+            let to = match (store, library) {
+                (true, _) => Destination::Store,
+                (_, true) => Destination::AnotherApp,
+                _ => Destination::Devices,
             };
             let path = build::build(&project, platform, to, &profile)?;
             println!("{}", path.display());
             Ok(())
+        }
+        Command::Links { package, check } => {
+            let project = Project::load(package.as_deref())?;
+            if check {
+                web_links::check(&project)
+            } else {
+                web_links::write(&project)
+            }
         }
         Command::Symbolicate { report, symbols } => symbols::symbolicate(&report, &symbols),
         Command::Docs { words } => docs::print(&words),

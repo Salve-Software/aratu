@@ -7,15 +7,19 @@ use aratu_ui::{NativeView, ReplySender};
 
 use crate::{Facing, Preview as SharedPreview};
 
-pub(crate) struct Preview;
+pub(crate) enum Preview {}
 
 impl Preview {
-    pub(crate) fn set_facing(&self, _facing: Facing) {}
+    pub(crate) fn set_facing(&self, _facing: Facing) {
+        match *self {}
+    }
 
-    pub(crate) fn set_torch(&self, _is_on: bool) {}
+    pub(crate) fn set_torch(&self, _is_on: bool) {
+        match *self {}
+    }
 
-    pub(crate) fn take_photo(&self, sender: ReplySender<Option<PathBuf>>) {
-        sender.send(None);
+    pub(crate) fn take_photo(&self, _sender: ReplySender<Option<PathBuf>>) {
+        match *self {}
     }
 }
 

@@ -174,7 +174,7 @@ impl Label {
         } else {
             self.paragraph.min_width()
         };
-        let down = rows as f32 * self.paragraph.line_height();
+        let down = self.paragraph.height();
         let ([x, y], [above, below]) = (self.origin, self.paragraph.overhang());
         let height = frame.h.max(down) + above + below;
         Rect::new(x, y - above, frame.w.max(across), height)
@@ -189,12 +189,10 @@ impl Label {
         if rows <= MAX_WHOLE_ROWS {
             return 0..rows;
         }
-        let height = self.paragraph.line_height();
         let [above, below] = self.paragraph.overhang();
-        let row = |y: f32| ((y - self.origin[1]) / height).max(0.0);
-        let first = row(area.y - below).floor() as usize;
-        let last = row(area.y + area.h + above).ceil() as usize;
-        first.min(rows)..last.min(rows)
+        let from = area.y - below - self.origin[1];
+        let to = area.y + area.h + above - self.origin[1];
+        self.paragraph.rows_between(from, to)
     }
 }
 
@@ -457,6 +455,9 @@ impl Host {
                     (from[0] - from[1]) / scale
                 });
                 self.cull_text(scene, (label, at), area, scale * detail);
+                if let Some(grounds) = self.labels.grounds {
+                    (grounds.place)(self, scene, label, scale);
+                }
             }
             CulledItem::Image(node) => {
                 let near = !pane.culls || self.is_near(pane, item);

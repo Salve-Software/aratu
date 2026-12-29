@@ -1,4 +1,7 @@
 use std::cell::RefCell;
+#[cfg(target_vendor = "apple")]
+mod taped;
+
 use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -208,6 +211,20 @@ fn rows_that_are_on_their_way_are_not_taken_for_none() {
     app.settle();
     let states = [(true, false), (false, true), (false, false)];
     assert_eq!(*told.borrow(), states);
+}
+
+#[cfg(feature = "hosted")]
+#[test]
+fn a_live_query_of_one_screen_follows_what_another_one_changes() {
+    let mut app = app();
+    let [list, editor] = [(); 2].map(|()| Database::open("shared.db", NOTES));
+    let titles = list.live::<(String,), _>("SELECT title FROM notes", ());
+    let insert = editor.execute("INSERT INTO notes (title) VALUES (?1)", ("Bread",));
+    wait(&mut app, insert).expect("a change");
+    assert_eq!(titles.with(Vec::clone), [("Bread".to_owned(),)]);
+    let other = Database::open("other.db", NOTES);
+    let count = other.query::<(i64,)>("SELECT count(*) FROM notes", ());
+    assert_eq!(wait(&mut app, count), Ok(vec![(0,)]));
 }
 
 #[test]

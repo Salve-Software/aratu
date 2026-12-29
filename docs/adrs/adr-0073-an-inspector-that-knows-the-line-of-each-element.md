@@ -50,6 +50,13 @@ An element that a loop makes, or `children` from an iterator, has the line of th
 it. What a component makes inside has a line of the framework, and `Outer` goes to the one of the
 app around it.
 
+## Prior Art
+
+- [RFC 2091](https://rust-lang.github.io/rfcs/2091-inline-semantic.html): `#[track_caller]`, made
+  for the messages of `unwrap`.
+- [Track widget creation](https://docs.flutter.dev/tools/devtools/inspector#track-widget-creation)
+  in Flutter: an app in development that knows where in the code each widget is made.
+
 ## References
 
 - [ADR-0006](adr-0006-fine-grained-signals-instead-of-tree-diffing.md),

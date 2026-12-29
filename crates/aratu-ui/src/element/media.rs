@@ -173,6 +173,7 @@ pub(crate) struct ImageSpec {
     pub(crate) pixels_per_point: f32,
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) state: Option<Signal<ImageState>>,
+    pub(crate) is_kept_loaded: bool,
 }
 
 impl Media {
@@ -212,6 +213,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
         pixels_per_point: 1.0,
         tint: None,
         state: None,
+        is_kept_loaded: false,
     })));
     element
 }
@@ -246,6 +248,11 @@ impl Element {
         self.with_picture("pixels_per_point", |picture| {
             picture.pixels_per_point = pixels;
         })
+    }
+
+    /// Loads the image also while it is out of sight, and keeps it then, as for what comes in sight fast.
+    pub fn keep_loaded(self) -> Self {
+        self.with_picture("keep_loaded", |picture| picture.is_kept_loaded = true)
     }
 
     /// Tells a signal whether the image is there, for what to show in its place: a child of the image

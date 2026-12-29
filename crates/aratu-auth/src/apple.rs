@@ -2,8 +2,8 @@
 
 use std::cell::RefCell;
 
-use aratu_system::load_framework;
-use aratu_ui::{ReplySender, reply};
+use aratu_system::load_system_framework;
+use aratu_ui::ReplySender;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
@@ -29,7 +29,7 @@ define_class!(
 );
 
 // A session does not keep its anchor.
-struct OpenPage {
+pub(crate) struct OpenPage {
     session: Retained<AnyObject>,
     _anchor: Retained<Anchor>,
 }
@@ -53,15 +53,13 @@ fn key_window() -> Option<Retained<AnyObject>> {
     }
 }
 
-pub(crate) async fn sign_in(url: &str, scheme: &str) -> Option<String> {
-    let (sender, link) = reply();
-    let _page = open(url, scheme, sender)?;
-    link.await.flatten()
-}
-
-fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> Option<OpenPage> {
+pub(crate) fn open(
+    url: &str,
+    scheme: &str,
+    sender: ReplySender<Option<String>>,
+) -> Option<OpenPage> {
     let main_thread = MainThreadMarker::new()?;
-    load_framework("AuthenticationServices");
+    load_system_framework("AuthenticationServices");
     let url = NSURL::URLWithString(&NSString::from_str(url))?;
     let sender = RefCell::new(Some(sender));
     let on_done = RcBlock::new(move |link: *mut NSURL, _error: *mut NSError| {
@@ -100,7 +98,7 @@ mod tests {
     fn the_class_for_a_page_comes_with_the_first_one_that_opens() {
         let class = || AnyClass::get(c"ASWebAuthenticationSession");
         assert!(class().is_none(), "each app would load it as it starts");
-        load_framework("AuthenticationServices");
+        load_system_framework("AuthenticationServices");
         assert!(class().is_some());
     }
 }

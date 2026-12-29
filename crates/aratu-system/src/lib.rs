@@ -1,6 +1,6 @@
-//! What an app asks of the system: links, sharing, the clipboard, photos, its directories, values
-//! kept on the disk and secrets. Nothing here needs a permission; the crates that do share
-//! `Permission`. Linux and Windows have only links and directories.
+//! What an app asks of the system: links, sharing, the clipboard, photos, files, its directories, values
+//! kept on the disk and secrets. The user is asked for nothing here but whether the app may add to their
+//! photos; other crates share `Permission`. Linux and Windows have only links and directories.
 #![cfg_attr(
     target_vendor = "apple",
     expect(unsafe_code, reason = "UIKit and AppKit are Objective-C")
@@ -15,6 +15,10 @@ mod awake;
 mod desktop;
 mod directories;
 #[cfg(target_os = "ios")]
+mod document_picker;
+mod files;
+mod framework;
+#[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_vendor = "apple")]
 mod keychain;
@@ -24,12 +28,18 @@ mod permission;
 mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
+#[cfg(target_vendor = "apple")]
+mod photos;
 mod secret;
+mod test_files;
 mod test_phone;
 
 use std::path::{Path, PathBuf};
 
-use aratu_ui::{Headless, Reply, reply, set_test_clipboard, test_clipboard};
+use aratu_ui::{
+    Headless, Reply, ask_outside, fact, set_test_clipboard, set_test_clipboard_image,
+    test_clipboard,
+};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -42,9 +52,13 @@ use macos as platform;
 
 #[cfg(target_vendor = "apple")]
 #[doc(hidden)]
-pub use apple::load_framework;
+pub use apple::load_system_framework;
 pub use awake::{is_kept_awake, keep_awake};
-pub use directories::{cache_directory, data_directory};
+pub use directories::{cache_directory, data_directory, local_directory};
+#[doc(hidden)]
+pub use files::{ask_for_file, ask_for_files};
+pub use files::{pick_file, pick_files, save_file};
+pub use framework::load_framework;
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::{key_window, present};
@@ -53,10 +67,11 @@ pub use permission::{Permission, open_settings};
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
+pub use test_files::{pick_files_with, save_files_with, saved_files, saved_photos};
 #[doc(hidden)]
 pub use test_phone::copy_photo;
 pub use test_phone::{
-    Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
+    Shared, answer_requests_with, copied, copied_image, open_urls_with, opened, pick_photos_with,
     reviews_requested, shared,
 };
 
@@ -71,23 +86,22 @@ pub async fn try_open_url(url: &str) -> bool {
 }
 
 fn open(url: &str) -> Reply<bool> {
-    let (sender, is_open) = reply();
-    if Headless::is_running() {
-        sender.send(test_phone::open(url));
-    } else {
-        platform::open_url(url, sender);
-    }
-    is_open
+    ask_outside("open a link", |sender| {
+        if Headless::is_running() {
+            sender.send(test_phone::open(url));
+        } else {
+            platform::open_url(url, sender);
+        }
+    })
 }
 
 /// Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that
 /// `opens` in `[package.metadata.aratu]` has.
 pub fn can_open_url(url: &str) -> bool {
-    if Headless::is_running() {
-        test_phone::is_taken(url)
-    } else {
-        platform::can_open_url(url)
+    if Headless::is_asked() {
+        return test_phone::is_taken(url);
     }
+    fact(|| format!("can open {url}"), || platform::can_open_url(url))
 }
 
 /// Lets the user send a text or a link to another app.
@@ -121,20 +135,42 @@ pub fn request_review() {
 /// Puts a text on the clipboard.
 pub fn copy(text: &str) {
     if Headless::is_running() {
-        set_test_clipboard(text);
+        set_test_clipboard(text, None);
     } else {
         platform::copy(text);
     }
 }
 
+/// Puts an image on the clipboard, from a file of the app.
+pub fn copy_image(path: impl AsRef<Path>) {
+    let path = path.as_ref();
+    if Headless::is_running() {
+        test_files::expect(path, "copy");
+        set_test_clipboard_image(path.to_owned());
+    } else {
+        platform::copy_image(path);
+    }
+}
+
 /// Returns the text on the clipboard, if there is one and the user allows it.
 pub async fn paste() -> Option<String> {
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_clipboard();
     }
-    let (sender, text) = reply();
-    platform::paste(sender);
-    text.await.flatten()
+    ask_outside("paste", platform::paste).await.flatten()
+}
+
+/// Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone
+/// asks the user before the first one.
+pub async fn save_to_photos(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
+    if Headless::is_asked() {
+        return test_files::add_to_photos(path).await;
+    }
+    let is_added = ask_outside("add to the photos", |sender| {
+        platform::save_to_photos(path, sender);
+    });
+    is_added.await.unwrap_or(false)
 }
 
 /// Lets the user choose up to `limit` photos. They are copied to the cache directory.
@@ -142,10 +178,8 @@ pub async fn pick_photos(limit: usize) -> Vec<PathBuf> {
     if limit == 0 {
         return Vec::new();
     }
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_phone::pick(limit);
     }
-    let (sender, photos) = reply();
-    platform::pick_photos(limit, sender);
-    photos.await.unwrap_or_default()
+    ask_for_files("pick photos", |sender| platform::pick_photos(limit, sender)).await
 }

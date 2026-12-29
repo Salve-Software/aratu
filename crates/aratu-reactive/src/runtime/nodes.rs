@@ -63,6 +63,8 @@ pub(super) struct Node {
     pub(super) kind: Kind,
     pub(super) state: State,
     pub(super) mark: u8,
+    #[cfg(feature = "hosted")]
+    pub(super) app: u32,
 }
 
 const _: () = assert!(size_of::<Node>() == 64);
@@ -91,6 +93,8 @@ impl Runtime {
         } else {
             State::Clean
         };
+        #[cfg(feature = "hosted")]
+        let app = self.apps.current;
         let fresh = |generation| Node {
             value,
             compute,
@@ -104,6 +108,8 @@ impl Runtime {
             kind,
             state,
             mark: 0,
+            #[cfg(feature = "hosted")]
+            app,
         };
         let id = if let Some(index) = self.free.pop() {
             let generation = self.nodes[index as usize].generation;

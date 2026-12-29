@@ -13,6 +13,7 @@ mod optimal;
 mod rows;
 mod spans;
 mod style;
+mod styled_lines;
 mod timings;
 mod tones;
 mod ways;

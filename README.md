@@ -19,15 +19,15 @@ physical phone, and the API still changes.
 | | iOS 16 | Android 11 | macOS 13 | Linux, Windows |
 | --- | --- | --- | --- | --- |
 | Renderer | Core Animation, Metal | surfaces, Vulkan | Core Animation, Metal | wgpu |
-| Window and input | UIKit | any activity | AppKit | winit |
+| Window and input | UIKit, any view controller | any activity | AppKit | winit |
 | Screen reader | VoiceOver | TalkBack | VoiceOver | no |
 | Native views, web pages | yes | yes | yes | no |
 | HTTP and WebSockets | yes | yes | yes | no |
 | Camera, notifications, sign-in | yes | yes | yes | no |
+| Sound and film | yes | yes | yes | no |
 
-The versions are the oldest that are supported. Purchases, notifications that a server sends, maps,
-and sound and video are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
-not.
+The versions are the oldest that are supported. Purchases and notifications that a server sends are
+missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
 
 ## Features
 
@@ -40,6 +40,9 @@ not.
 - **Text input.** The keyboard of the platform, with autocorrection, composition, secure entry, and
   its handles, magnifier and menu. The content moves in the same frames as the keyboard, also when
   a finger drags it away.
+- **Writing.** A field for notes, mails and comments: bold words, headings, lists, boxes to check, links and
+  names, with a bar over the keyboard. It is kept as Markdown, and is copied with its styles to other apps and
+  from them.
 - **Lists.** Virtualized, with fixed, variable or measured heights, sections, sticky headers and
   keyed rows that animate when they are inserted, moved or removed. A conversation starts at its
   end, and follows it.
@@ -53,15 +56,29 @@ not.
   more in `aratu-components`, with one theme.
 - **Async.** Futures that run on the UI thread and are cancelled with the component that started
   them, background work, timers, HTTP through the system, streamed answers and WebSockets.
-- **Services.** Notifications, the camera, sharing, haptics, the clipboard, photos, sign-in with the
-  browser, secrets, and SQLite with queries that follow the data.
+- **Sound and film.** An episode that goes on out of sight, with its buttons on the lock screen, short
+  sounds, and films in a feed. A call, headphones and a lost network are dealt with.
+- **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
+  photos, files, sign-in with the browser, the face or the finger of the user, secrets, and SQLite with
+  queries that follow the data.
+- **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
+  as clusters, ways and zones, and a camera that flies from place to place.
+- **Charts.** Lines, areas, bars, parts of a whole and small lines, from the items of the app: with round
+  steps, days and money as the user writes them, and colors that everybody can tell apart. A finger reads
+  them, and long data is dragged and zoomed.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
+- **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
+  the value that it is given and what it answers. Several of them can be open at once on iOS.
+- **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An
+  SDK is loaded after the first screen, so the app opens as fast as without it.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the
   stores, and `aratu symbolicate` for the reports of crashes.
+- **Sessions.** What was done in an app on a phone is played again on a computer, without a window, by
+  `aratu replay`: it tells each touch with its line of code, and what it changed. The file is a test.
 - **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
   the guide, an example and every public function, and a test uses the app and takes its picture
   without a window. One more test uses the app by itself, on eight phones, and says what is wrong
@@ -112,6 +129,12 @@ The effect runs again for each letter, which cancels the search that it started 
 [`docs/GUIDE.md`](docs/GUIDE.md) builds a first app with three screens, from the installation to the
 tests.
 
+## Versions
+
+Each [version](https://github.com/Salve-Software/aratu/releases) has a page with what is new and what an app
+has to change. `main` is the last one, and `develop` the next, which has betas until then.
+[`docs/VERSIONS.md`](docs/VERSIONS.md) says what an app can count on.
+
 ## Running
 
 Aratu needs stable Rust, 1.95 or newer.
@@ -133,7 +156,7 @@ cargo run --release -p shopping    # the app of the guide
 cargo run --release -p starter     # what `aratu new` makes
 cargo run --release -p components  # a gallery of the components, each beside its code
 cargo run --release -p notes       # notes in a database
-cargo run --release -p services    # notifications, camera, sign in, sharing and secrets
+cargo run --release -p services    # notifications, camera, sound, sign in, sharing and secrets
 ```
 
 On the iOS simulator or on Android, which needs the SDK and the NDK, with reloading when a file is
@@ -264,8 +287,16 @@ small scenes and in the list.
 | `aratu-components` | the ready-made components and their theme |
 | `aratu-system` | links, sharing, the clipboard, photos, values and secrets kept on the device |
 | `aratu-auth` | signing in with the browser of the system |
+| `aratu-biometrics` | the face, the finger or the code of who holds the phone |
 | `aratu-camera` | the camera, live and for photos |
+| `aratu-geo` | a place on the earth, and how far one is from another |
+| `aratu-location` | where the phone is, once or as it moves |
+| `aratu-maps` | a map of tiles, with pins, ways and zones |
+| `aratu-media` | sounds and films, also on the lock screen |
+| `aratu-charts` | charts of lines, areas, bars and parts |
+| `aratu-writing` | texts with styles, and the field in which they are written |
 | `aratu-database` | SQLite, with live queries |
+| `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
@@ -292,7 +323,8 @@ small scenes and in the list.
 ## Contributing
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, check and send a change. Design decisions are
-in [`docs/adrs/`](docs/adrs), and code conventions in [`docs/contributing/`](docs/contributing).
+in [`docs/adrs/`](docs/adrs), with the papers, specifications and projects that they build on, and
+code conventions in [`docs/contributing/`](docs/contributing).
 
 ## License
 

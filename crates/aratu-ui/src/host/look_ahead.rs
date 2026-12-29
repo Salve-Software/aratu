@@ -20,6 +20,11 @@ pub(super) struct LookAhead {
 }
 
 impl LookAhead {
+    // The next version of an app is in the same window, which does not tell its size again.
+    pub(super) fn go_as_far_as(&mut self, before: &Self) {
+        self.distance = before.distance;
+    }
+
     pub(super) fn begin_frame(&mut self) {
         self.is_due = self.is_behind;
         self.is_behind &= self.has_opened;

@@ -76,6 +76,12 @@ is in it, as a row that is swiped.
   selection. A finger there is not told to the page.
 - A listener that takes a finger of a pinch ends the pinch, and the other finger may scroll.
 
+## Prior Art
+
+- [Manage touch events in a `ViewGroup`](https://developer.android.com/develop/ui/views/touch-and-input/gestures/viewgroup):
+  who is around may watch a touch and take it at any moment, and who had it is told that it is
+  cancelled.
+
 ## References
 
 - [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md),

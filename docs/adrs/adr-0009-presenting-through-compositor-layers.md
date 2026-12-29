@@ -392,11 +392,18 @@ What turns or changes its size takes the long form in any case.
 
 ---
 
+## Prior Art
+
+- [Dramatically reduced power usage in Firefox 70 on macOS with Core
+  Animation](https://mozillagfx.wordpress.com/2019/10/22/dramatically-reduced-power-usage-in-firefox-70-on-macos-with-core-animation/),
+  by Markus Stange: an `IOSurface` as the contents of a `CALayer`. It started from the same problem,
+  a window that was composited whole for each small change.
+
+---
+
 ## References
 
 - `docs/benchmarks/2026-12-19-macos-tiles.md`, `docs/benchmarks/2026-12-20-macos-surface.md`,
   `docs/benchmarks/2026-12-20-macos-adaptive.md`, `docs/benchmarks/2026-12-22-metal-memory.md`
 - `bench/floor.py`, `bench/ab.py`, `bench/macos/present-floor/`
 - ADR-0005, ADR-0008, ADR-0016
-- Firefox's native layers on macOS (Core Animation with `IOSurface`), which started from the same
-  problem

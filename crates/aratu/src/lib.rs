@@ -4,21 +4,35 @@ pub mod prelude;
 
 #[cfg(feature = "auth")]
 pub use aratu_auth as auth;
+#[cfg(feature = "biometrics")]
+pub use aratu_biometrics as biometrics;
 #[cfg(feature = "camera")]
 pub use aratu_camera as camera;
+#[cfg(feature = "charts")]
+pub use aratu_charts as charts;
 #[cfg(feature = "components")]
 pub use aratu_components as components;
 #[cfg(feature = "database")]
 pub use aratu_database as database;
 #[cfg(feature = "explorer")]
 pub use aratu_explorer as explorer;
+#[cfg(feature = "location")]
+pub use aratu_location as location;
+#[cfg(feature = "maps")]
+pub use aratu_maps as maps;
+#[cfg(feature = "media")]
+pub use aratu_media as media;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
+#[cfg(feature = "transfers")]
+pub use aratu_transfers as transfers;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
+#[cfg(feature = "writing")]
+pub use aratu_writing as writing;
 
 #[cfg(feature = "dynamic")]
 use aratu_dylib as runner;
@@ -46,6 +60,8 @@ pub fn run_with(
 fn prepare() {
     #[cfg(feature = "notifications")]
     notifications::prepare();
+    #[cfg(feature = "transfers")]
+    transfers::prepare();
 }
 
 /// Defines the entry points of an app from its `run` function, in the root of its library.
@@ -62,7 +78,7 @@ fn prepare() {
 #[macro_export]
 macro_rules! main {
     ($run:expr) => {
-        $crate::android_main!($run);
+        $crate::app_entry!($run);
         $crate::reload_entry!($run);
     };
 }
@@ -105,6 +121,35 @@ macro_rules! languages {
 #[macro_export]
 macro_rules! reload_entry {
     ($run:expr) => {};
+}
+
+#[doc(hidden)]
+#[cfg(not(feature = "hosted"))]
+#[macro_export]
+macro_rules! app_entry {
+    ($run:expr) => {
+        $crate::android_main!($run);
+    };
+}
+
+#[doc(hidden)]
+#[cfg(feature = "hosted")]
+#[macro_export]
+macro_rules! app_entry {
+    ($run:expr) => {
+        #[cfg(target_os = "android")]
+        $crate::on_run!(|| $crate::open_in_activity($run));
+
+        #[cfg(target_os = "ios")]
+        #[allow(
+            unsafe_code,
+            reason = "`AratuViewController` finds the function by its name"
+        )]
+        #[unsafe(no_mangle)]
+        extern "C" fn aratu_open_view() -> *mut ::core::ffi::c_void {
+            $crate::open_view($run)
+        }
+    };
 }
 
 #[cfg(doctest)]

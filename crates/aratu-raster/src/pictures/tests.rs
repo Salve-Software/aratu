@@ -127,3 +127,36 @@ fn an_image_as_large_as_it_is_shown_is_copied() {
         assert_eq!(bytemuck::cast_slice::<u32, u8>(&pixels[1..21]), row);
     }
 }
+
+#[test]
+fn each_pixel_at_an_edge_that_two_share_is_in_one_of_them() {
+    let texel = [120, 60, 30, 128];
+    let style = ImageStyle::new(0, [0, 0, 1, 1]);
+    let clip = &Area::new([0, 0], [WIDTH, HEIGHT]);
+    for turn in 0..3_000 {
+        let turn = turn as f32;
+        let radians = if turn < 1_000.0 { 0.0 } else { turn * 0.0031 };
+        let place = Placement {
+            offset: [turn * 0.013, turn * 0.0071],
+            transform: Transform::around([40.0, 30.0], 0.6 + turn * 0.0003, radians),
+            ..Placement::default()
+        };
+        let mapping = Mapping::new(&place, 1.0, [0, 0]);
+        let bitmap = paint(|canvas| {
+            for (x, y) in [(-88.0, -98.0), (40.0, -98.0), (-88.0, 30.0), (40.0, 30.0)] {
+                let rect = Rect::new(x, y, 128.0, 128.0);
+                let picture = Picture::new(rect, &style, mapping, (&texel, [1, 1]));
+                picture.expect("a size").paint(canvas, clip, mapping);
+            }
+        });
+        let first = &bitmap.as_bytes()[..4];
+        let is_even = bitmap
+            .as_bytes()
+            .chunks_exact(4)
+            .all(|pixel| pixel == first);
+        assert!(
+            is_even,
+            "none is left out, and none painted twice: {place:?}"
+        );
+    }
+}

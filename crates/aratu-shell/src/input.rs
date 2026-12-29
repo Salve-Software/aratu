@@ -127,6 +127,7 @@ pub enum Keyboard {
     Text,
     Number,
     Decimal,
+    SignedNumber,
     Phone,
     Email,
     Url,
@@ -154,6 +155,14 @@ pub enum ReturnKey {
     Send,
 }
 
+/// A field whose text has styles, which the platform does not know: the field copies and pastes them, and
+/// takes steps back, by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StyledInput {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
 /// The focused text field, as given to the platform's text input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
@@ -168,6 +177,7 @@ pub struct TextInput {
     pub secure: bool,
     pub multiline: bool,
     pub read_only: bool,
+    pub styled: Option<StyledInput>,
     pub menu: Option<[f32; 4]>,
     pub loupe: Option<[f32; 4]>,
 }

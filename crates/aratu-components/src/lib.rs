@@ -36,10 +36,16 @@ mod wheel;
 pub use avatar::{Avatar, avatar};
 pub use badge::{Badge, badge, badge_dot};
 pub use button::{Button, ButtonKind, button, icon_button, round_button};
-pub use calendar::{Calendar, calendar};
+pub use calendar::look::DayLook;
+pub use calendar::{Calendar, calendar, calendar_view};
 pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};
 pub use dialog::{Dialog, dialog};
 pub use empty_state::{EmptyState, empty_state, error_state, loading_state};
+#[doc(hidden)]
+pub use field::number::FieldNumber;
+#[doc(hidden)]
+pub use field::number::range::{Ends, IntoNumberRange, NumberRange};
+pub use field::number::{NumberField, number_field};
 pub use field::{TextField, multiline_text_field, search_field, text_field};
 pub use form::{Form, form};
 pub use lists::{ListRow, card, list_row, separator};

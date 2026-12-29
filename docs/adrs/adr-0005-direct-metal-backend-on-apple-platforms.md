@@ -159,6 +159,14 @@ one set of buffers: what a frame still reads is changed by the next one (ADR-006
 
 ---
 
+## Prior Art
+
+- [Triple Buffering](https://developer.apple.com/library/archive/documentation/3DDrawing/Conceptual/MTLBestPracticesGuide/TripleBuffering.html),
+  in the best practices of Metal: three sets of what changes, so that neither the CPU nor the GPU
+  waits. It is one of the alternatives above.
+
+---
+
 ## References
 
 - `docs/benchmarks/2026-12-19-macos-rects.md`

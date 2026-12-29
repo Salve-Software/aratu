@@ -12,9 +12,9 @@ use aratu_shell::{App, Appearance, Input, Insets, Pointer, Preferences, TracePoi
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
-    Curve, Element, Node, Rgba, Transition, after, animate, column, element_ref, is_opening, list,
-    on_back, on_cleanup, on_link, prefers_reduced_motion, row, saved, scroll, show, signal, spawn,
-    text, unowned,
+    Curve, Element, Node, Rgba, Transition, after, after_or_at_end, animate, column, element_ref,
+    is_opening, list, on_back, on_cleanup, on_link, prefers_reduced_motion, row, saved, scroll,
+    show, signal, spawn, text, timer, unowned,
 };
 
 const VIEW: View = View {
@@ -269,6 +269,29 @@ fn an_app_that_ends_lets_go_of_all_that_it_had() {
     wakes.store(0, Ordering::Relaxed);
     count.set(1);
     assert_eq!(wakes.load(Ordering::Relaxed), 0, "nobody shows it now");
+}
+
+#[test]
+fn what_a_crate_leaves_for_later_comes_at_the_end_of_the_app_and_nothing_else() {
+    let came = Rc::new(RefCell::new(Vec::new()));
+    let note = |what: &'static str| {
+        let came = Rc::clone(&came);
+        move || came.borrow_mut().push(what)
+    };
+    let (scope_ends, given_back) = (note("the scope ends"), note("it is given back"));
+    let phone = start(move || {
+        on_cleanup(scope_ends);
+        column()
+    });
+    after_or_at_end(Duration::ZERO, note("in time"));
+    after_or_at_end(Duration::from_secs(10), given_back);
+    after_or_at_end(Duration::from_secs(10), note("cancelled")).cancel();
+    unowned(|| after(Duration::from_secs(10), note("what a screen left")));
+    timer::run_due(Instant::now());
+    assert_eq!(*came.borrow(), ["in time"]);
+    phone.end();
+    let at_the_end = ["in time", "the scope ends", "it is given back"];
+    assert_eq!(*came.borrow(), at_the_end);
 }
 
 #[test]

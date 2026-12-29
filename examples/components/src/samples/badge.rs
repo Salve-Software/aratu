@@ -8,9 +8,8 @@ pub(crate) fn sample() -> Element {
         .align(Align::Center)
         .child(column().flex(1.0).align(Align::Start).child(more.small()))
         .child(badge(unread).on(icon_button(icons::BELL, "Notifications", read_all)));
-    column()
+    card()
         .child(bar)
         .child(list_row("Inbox").badge(unread).chevron().on_tap(read_all))
-        .child(separator())
         .child(list_row("News").trailing(badge_dot(move || unread.get() > 0)))
 }

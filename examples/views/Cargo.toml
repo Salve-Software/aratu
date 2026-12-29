@@ -13,6 +13,10 @@ name = "Aratu Views"
 identifier = "dev.aratu.views"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[[bin]]
+name = "views"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = ["components", "web"] }
 support = { path = "../support" }

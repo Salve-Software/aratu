@@ -63,6 +63,11 @@ MacBook M4, `--release`, the best of 72 frames, before and now:
 - At the corners the light is that of four rows of the hole, within 8 levels in 255 of the whole
   integral.
 
+## Prior Art
+
+- [`box-shadow`](https://drafts.csswg.org/css-backgrounds-3/#box-shadow) in CSS: a list of shadows
+  with the first on top, a spread, and `inset`.
+
 ## References
 
 - [ADR-0053](adr-0053-shadows-and-gradients-in-the-one-quad.md),

@@ -74,6 +74,11 @@ bytes with the crate and with the overlays, tabs and repeated animations that ca
 An option of an element cannot be mixed with those of a component, as in `button(..).width(80.0)`:
 it takes `Element::from(button(..)).width(80.0)`, or a parent.
 
+## Prior Art
+
+- [Builders](https://rust-lang.github.io/api-guidelines/type-safety.html#c-builder), in the Rust API
+  Guidelines: a value with many options, made by a method for each.
+
 ## References
 
 - [ADR-0024](adr-0024-absolute-elements-in-one-overlay-per-pane.md),

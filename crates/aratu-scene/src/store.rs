@@ -310,6 +310,21 @@ impl<S: Copy + Default + PartialEq> Store<S> {
     }
 }
 
+impl<S: Copy> Store<S> {
+    pub(crate) fn shown_at(
+        &self,
+        [x, y]: [f32; 2],
+        [wider, taller]: [f32; 2],
+    ) -> impl Iterator<Item = (Rect, S)> + '_ {
+        let boxes = self.rects.iter().zip(&self.styles).rev();
+        let stretched = boxes.map(move |(rect, style)| {
+            let (w, h) = (rect.w + wider, rect.h + taller);
+            (Rect { w, h, ..*rect }, *style)
+        });
+        stretched.filter(move |(rect, _)| rect.contains(x, y))
+    }
+}
+
 impl Store<QuadStyle> {
     /// Returns the quads that take a tap at a point, from the topmost one down; `stretch` enlarges
     /// every quad.

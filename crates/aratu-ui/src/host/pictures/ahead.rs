@@ -1,5 +1,7 @@
 //! Images that are loaded before anything shows them.
 
+use aratu_scene::Scene;
+
 use super::decoded::ImageKey;
 use crate::element::media::ImageSource;
 use crate::host::{Host, with};
@@ -17,7 +19,7 @@ pub fn preload_image(source: impl Into<ImageSource>, size: [f32; 2]) {
 }
 
 impl Host {
-    pub(crate) fn start_preloads(&mut self, scale: f32) {
+    pub(crate) fn start_preloads(&mut self, scene: &Scene, scale: f32) {
         if self.pictures.preloads.is_empty() {
             return;
         }
@@ -25,7 +27,7 @@ impl Host {
         for Preload { source, size } in std::mem::take(&mut self.pictures.preloads) {
             let key = ImageKey::covering(&source, size, scale);
             let decoded = &mut self.pictures.decoded;
-            decoded.load_ahead(key, source, waker.as_ref());
+            decoded.load_ahead(scene, key, source, waker.as_ref());
         }
     }
 }

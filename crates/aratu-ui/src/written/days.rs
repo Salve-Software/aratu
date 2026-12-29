@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::pattern::{Pattern, Shown};
 use super::relative::{self, Unit};
 use super::{Writer, english, numbers, with};
+use crate::tape::fact;
 use crate::{Date, Moment, Time};
 
 const PARTS: &str = "`EEEE` is the weekday, `d` the day, `MMMM` or `MMM` or `M` the month, `y` the year \
@@ -161,7 +162,12 @@ impl Writer {
     fn pattern(&mut self, asked: &Asked) -> Pattern {
         let uses_24_hours = self.uses_24_hours;
         let skeleton = asked.skeleton(uses_24_hours);
-        let system = |tag: Option<&str>| aratu_shell::written::date_pattern(&skeleton, tag);
+        let system = |tag: Option<&str>| {
+            fact(
+                || format!("pattern {skeleton}, {tag:?}"),
+                || aratu_shell::written::date_pattern(&skeleton, tag),
+            )
+        };
         let pattern = self.ask(system, || english::pattern(*asked, uses_24_hours));
         Pattern::read(&pattern, self)
     }

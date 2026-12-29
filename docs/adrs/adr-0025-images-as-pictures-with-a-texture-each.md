@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -85,6 +85,18 @@ taken back (`Image::take_back`), which tells whether its pixels are still there;
 decoded as a new one. Only what the decoder made is lent, for the app may hold the pixels that it
 gave. An app that goes out of sight lends all that it keeps.
 
+### One request for an address, and one decode for a whole image (version 1.6)
+
+An image that showed at a second size was decoded once more, and asked for once more if it came from a
+server. The element of a map grows and shrinks all the time, and a photo that a finger enlarges does too.
+
+The decoder tells whether an image has all the pixels of its file. One that has them serves every size that
+would take more. Whoever wants an address that is asked for already waits for the same answer, whatever size
+they want, and each size is decoded from that one. So an avatar in a list and in a header is one request.
+
+Pixels that the app gave leave with the last element that shows them, if the app has them no more. They were
+kept among the 16 MB, where nothing could ask for them.
+
 ## Alternatives Considered
 
 - **Keeping more in the memory of the app**, as the image caches of apps do, a fifth or a quarter of
@@ -135,6 +147,11 @@ take it back, where decoding it takes 14 to 24 ms.
 An image is lent as it leaves the scene, and the compositor may still show it for a frame or two. If
 the system took its memory in that time, the picture would be empty in the last frame of its way out.
 Android has no such memory for an app, so there the images past the 16 MB are still let go.
+
+## Prior Art
+
+- [`object-fit`](https://drafts.csswg.org/css-images-3/#the-object-fit) of CSS: `cover`, `contain`
+  and `fill`.
 
 ## References
 

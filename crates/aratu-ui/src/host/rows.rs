@@ -7,6 +7,7 @@ use aratu_layout::{Axis, Length, Side, Style};
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
+use super::another_item::Renewed;
 use super::bindings::{Binding, RowSources};
 use super::dynamic::{DeferredWork, run_deferred};
 use super::keyed_rows::{ListChange, RowOrigin};
@@ -85,7 +86,8 @@ pub(super) struct Lists {
     pub(super) without_key: Vec<(usize, usize, usize)>,
     pub(super) anchored: Vec<usize>,
     pub(super) searching: Vec<usize>,
-    pub(super) renewed: Vec<usize>,
+    pub(super) renewed: Vec<Renewed>,
+    pub(super) is_scrolled_to: bool,
 }
 
 impl Rows {
@@ -454,6 +456,7 @@ impl Host {
                 strays.extend(rows.take_out(&mut scratch.free));
             }
             let measured = matches!(rows.heights, Heights::Measured(_));
+            let comes_with_the_list = rows.mounted.is_empty();
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
                 let kind = rows.kind_of(shows);
                 let is_alike = |slot: &usize| rows.mounted[*slot].kind == kind;
@@ -462,7 +465,10 @@ impl Host {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
                         (row.shown_index, row.key, row.origin) = (shows, None, None);
-                        self.lists.renewed.push(row.node);
+                        self.lists.renewed.push(Renewed {
+                            node: row.node,
+                            scope: row.scope,
+                        });
                         if rows.keys.is_some() {
                             self.lists.without_key.push((index, row.node, shows));
                         }
@@ -475,6 +481,7 @@ impl Host {
                         build: Rc::clone(&rows.build),
                         owner: pane.owner,
                         pinned: false,
+                        comes_with_the_list,
                     }),
                 }
             }

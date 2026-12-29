@@ -1,9 +1,18 @@
-use crate::{Capitalize, EditState, Keyboard, ReturnKey, TextInput};
+use crate::{Capitalize, EditState, Keyboard, ReturnKey, StyledInput, TextInput};
+
+#[derive(Debug, Default, PartialEq)]
+struct Kind {
+    keyboard: Keyboard,
+    capitalize: Capitalize,
+    return_key: ReturnKey,
+    flags: [bool; 4],
+    styled: Option<StyledInput>,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct EditorMirror {
     state: Option<EditState>,
-    kind: (Keyboard, Capitalize, ReturnKey, [bool; 4]),
+    kind: Kind,
     menu: Option<[f32; 4]>,
     loupe: Option<[f32; 4]>,
 }
@@ -16,17 +25,18 @@ pub(crate) enum EditorOverlay {
 
 impl EditorMirror {
     pub(crate) fn changed_input<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
-        let kind = (
-            input.keyboard,
-            input.capitalize,
-            input.return_key,
-            [
+        let kind = Kind {
+            keyboard: input.keyboard,
+            capitalize: input.capitalize,
+            return_key: input.return_key,
+            flags: [
                 input.autocorrect,
                 input.secure,
                 input.multiline,
                 input.read_only,
             ],
-        );
+            styled: input.styled,
+        };
         if self.state.as_ref() == Some(&input.state) && self.kind == kind {
             return None;
         }
@@ -152,6 +162,7 @@ mod tests {
             secure: false,
             multiline: false,
             read_only: false,
+            styled: None,
             menu: None,
             loupe: None,
             state: EditState {

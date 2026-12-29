@@ -1,0 +1,47 @@
+[package]
+name = "aratu-media"
+description = "Sounds and films, played by the system: in the app, in the background and on the lock screen."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+resources = "resources"
+
+[features]
+# Has several apps on one thread, for a test.
+hosted = ["aratu-ui/hosted"]
+
+[dependencies]
+aratu-system.workspace = true
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+objc2.workspace = true
+objc2-core-foundation.workspace = true
+objc2-foundation.workspace = true
+
+[dev-dependencies]
+aratu-shell.workspace = true
+
+[[test]]
+name = "apple"
+harness = false
+
+[[test]]
+name = "apps"
+required-features = ["hosted"]
+
+[lints]
+workspace = true

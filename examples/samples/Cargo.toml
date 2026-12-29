@@ -11,9 +11,24 @@ publish.workspace = true
 [package.metadata.aratu]
 name = "Samples"
 identifier = "dev.aratu.samples"
+background-audio = true
+
+[[bin]]
+name = "samples"
+test = false
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "database", "system"] }
+aratu = { workspace = true, features = [
+    "biometrics",
+    "charts",
+    "components",
+    "database",
+    "maps",
+    "media",
+    "system",
+    "transfers",
+    "writing",
+] }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]

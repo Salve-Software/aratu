@@ -12,7 +12,10 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::language::user::{self, WrittenBy};
+use crate::tape::fact;
 use numbers::NumberStyle;
 use pattern::Pattern;
 use relative::Unit;
@@ -39,6 +42,11 @@ const THAI: (&str, i32) = ("th", 543);
 
 fn with<R>(write: impl FnOnce(&mut Writer) -> R) -> R {
     WRITER.with_borrow_mut(|writer| write(writer.get_or_insert_with(Writer::of_user)))
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&WRITER, None);
 }
 
 pub(crate) fn forget() {
@@ -79,7 +87,10 @@ impl Writer {
             return Rc::clone(names);
         }
         let system = |tag: Option<&str>| {
-            let names = aratu_shell::written::date_names(part, tag)?;
+            let names = fact(
+                || format!("names of {part}, {tag:?}"),
+                || aratu_shell::written::date_names(part, tag),
+            )?;
             (names.len() == english::names(part).len()).then_some(names)
         };
         let names: Names = self.ask(system, || english::names(part)).into();

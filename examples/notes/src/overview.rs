@@ -6,18 +6,28 @@ use aratu::components::{
     caption, icons, list_row, page, separator, swipe_action, swipeable, text_field,
 };
 use aratu::database::Live;
-use aratu::{Element, Signal, Spring, Stack, column, list_of, saved, show, spawn};
+use aratu::writing::RichText;
+use aratu::{Element, Signal, Spring, Stack, answer, column, context, list_of, saved, show, spawn};
 
-use crate::Screen;
 use crate::store::{Note, Notes};
+use crate::{Screen, Wish};
 
 const SPRING: Spring = Spring::new(3.0, 1.0);
 
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
     let store = Notes::of_app();
-    let search = saved("search", String::new());
+    let wish = context::<Wish>().expect("what the root provides");
+    let search = saved("search", wish.search.clone());
     let notes = store.matching(search);
-    let rows = rows(notes, Rc::clone(&store), screens);
+    let picks = wish.picks;
+    let open = move |note: Note| {
+        if picks {
+            answer(title_of(&note));
+        } else {
+            screens.push(Screen::Editor(note.id));
+        }
+    };
+    let rows = rows(notes, Rc::clone(&store), open);
     let add = move || {
         let store = Rc::clone(&store);
         spawn(async move {
@@ -53,13 +63,13 @@ fn nothing(search: Signal<String>) -> Element {
     column().padding(32.0).center().child(caption(reason))
 }
 
-fn rows(notes: Live<Note>, store: Rc<Notes>, screens: Stack<Screen>) -> Element {
+fn rows(notes: Live<Note>, store: Rc<Notes>, open: impl Fn(Note) + Copy + 'static) -> Element {
     let row = move |note: Signal<Note>| {
         let id = note.get_untracked().id;
         let content = list_row(move || title_of(&note.get()))
             .subtitle(move || first_line(&note.get().body))
             .chevron()
-            .on_tap(move || screens.push(Screen::Editor(id)));
+            .on_tap(move || open(note.get_untracked()));
         let content = column()
             .child(Element::from(content).flex(1.0))
             .child(separator());
@@ -80,5 +90,6 @@ fn title_of(note: &Note) -> String {
 }
 
 fn first_line(body: &str) -> String {
-    body.lines().next().unwrap_or("Empty").to_owned()
+    let first = body.lines().next().unwrap_or("Empty");
+    RichText::from_markdown(first).plain()
 }

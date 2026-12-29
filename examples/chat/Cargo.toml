@@ -13,6 +13,14 @@ name = "Aratu Chat"
 identifier = "dev.aratu.chat"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#ffffff"
+dark-background = "#0b1120"
+
+[[bin]]
+name = "chat"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

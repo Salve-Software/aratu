@@ -9,6 +9,7 @@ mod over_keyboard;
 mod secure;
 mod selection;
 mod selection_color;
+mod steps;
 mod width;
 
 use std::cell::RefCell;

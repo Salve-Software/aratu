@@ -55,6 +55,13 @@ can mount extra rows if the estimate is far from their actual height. Measuremen
 indices for the lifetime of the list. A data reorder can reuse old estimates for offscreen
 indices until those rows are visited again.
 
+## Prior Art
+
+- P. M. Fenwick, [A new data structure for cumulative frequency
+  tables](https://doi.org/10.1002/spe.4380240306), 1994: the trees inside of the blocks.
+- [CSS Scroll Anchoring](https://drafts.csswg.org/css-scroll-anchoring-1/): what is read stays in
+  its place while the content before it changes.
+
 ## References
 
 - [ADR-0019](adr-0019-reactive-list-counts.md)

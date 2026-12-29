@@ -107,9 +107,13 @@ and 14 compilations in place of 51 and 29.
 - What is measured depends on the models, which change, and on chance: minutes of difference between
   two runs say nothing.
 
+## Prior Art
+
+- [AGENTS.md](https://agents.md), the name that most agents look for, and
+  [llms.txt](https://llmstxt.org/), one of the alternatives above.
+
 ## References
 
 - ADR-0006 (signals), ADR-0070 (components)
 - `docs/benchmarks/2026-12-26-agents.md`, `docs/benchmarks/2026-12-27-mistakes.md`,
   `bench/agents/README.md`
-- [AGENTS.md](https://agents.md), the name that most agents look for

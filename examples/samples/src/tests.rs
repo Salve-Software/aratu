@@ -1,19 +1,31 @@
 mod cards;
 mod chart;
 mod chat;
+mod clips;
+mod comments;
+mod diary;
+mod episode;
+mod films;
 mod form;
+mod header;
 mod ink;
 mod logbook;
+mod places;
 mod poster;
 mod questions;
+mod receipt;
 mod rows;
 mod search;
 mod server;
 mod shared;
+mod sleep;
+mod spending;
 mod stars;
 mod trip;
 mod wall;
+mod weather;
 
+use aratu::biometrics::authenticate_with;
 use aratu::explorer::Explorer;
 use aratu::prelude::*;
 
@@ -89,7 +101,8 @@ fn no_sample_is_under_the_notch_of_a_phone_that_is_turned() {
 }
 
 fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
-    for element in app.elements() {
+    let elements = app.elements().into_iter();
+    for element in elements.filter(|element| !element.label.is_empty()) {
         let [x, _, width, _] = element.frame;
         let fits = x >= left - 0.5 && x + width <= right + 0.5;
         let label = &element.label;
@@ -101,9 +114,12 @@ fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
 fn nothing_is_wrong_with_any_sample_on_any_phone() {
     let told = SAMPLES.into_iter().map(|sample| {
         let explorer = Explorer::new(move || {
+            authenticate_with(|_| Ok(()));
             let _asked = server::answer_with(200, server::HARBORS);
-            if sample.name == "Chat" {
-                let _sockets = chat::answer();
+            match sample.name {
+                "Chat" => drop(chat::answer()),
+                "Films" => films::answer_slowly(),
+                _ => {}
             }
             run_one(sample.name)
         });

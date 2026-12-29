@@ -158,8 +158,8 @@ impl Host {
             None => {}
         }
         self.add_label(scene, pane, node);
-        if let Some(spans) = rare.spans {
-            self.show_spans(node, *spans, bindings);
+        if let Some(parts) = rare.parts {
+            self.show_parts(node, *parts, bindings);
         }
         let dynamic = (rare.scroll, rare.show, rare.each);
         self.show_inside(scene, (pane, node), dynamic, bindings);
@@ -460,6 +460,7 @@ impl Host {
         self.fields.revision = old.fields.revision;
         self.fields.keyboard_height = old.fields.keyboard_height;
         self.view = old.view;
+        self.look.go_as_far_as(&old.look);
     }
 
     fn take_all_but_drafts(&mut self) -> Self {

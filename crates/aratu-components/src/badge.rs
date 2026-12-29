@@ -30,7 +30,7 @@ pub struct Badge {
     color: Read<Rgba>,
     label: Option<Read<String>>,
     pub(crate) is_fixed: bool,
-    is_on_corner: bool,
+    largest: f32,
 }
 
 #[derive(Clone)]
@@ -47,7 +47,7 @@ pub fn badge<Kind: 'static>(count: impl IntoText<Kind>) -> Badge {
         color: Rc::new(theme::danger),
         label: None,
         is_fixed: is_fixed::<Kind>(),
-        is_on_corner: false,
+        largest: f32::INFINITY,
     }
 }
 
@@ -58,7 +58,7 @@ pub fn badge_dot<Kind: 'static>(is_there: impl IntoProp<bool, Kind>) -> Badge {
         color: Rc::new(theme::danger),
         label: None,
         is_fixed: is_fixed::<Kind>(),
-        is_on_corner: false,
+        largest: f32::INFINITY,
     }
 }
 
@@ -80,7 +80,7 @@ impl Badge {
     /// A screen reader says it with the name of that.
     #[track_caller]
     pub fn on(mut self, element: impl Into<Element>) -> Element {
-        self.is_on_corner = true;
+        self.largest = corner::LARGEST;
         let inside = match &self.says {
             Says::Count(_) => COUNT_INSIDE,
             Says::Something(_) => DOT_INSIDE,
@@ -121,29 +121,24 @@ impl From<Badge> for Element {
             return row().hidden(true);
         }
         let words = Rc::new(badge.words());
-        let (color, is_on_corner) = (badge.color, badge.is_on_corner);
+        let (color, largest) = (badge.color, badge.largest);
         let told = Rc::clone(&words);
         let finished = move |badge: Element| {
             let words = Rc::clone(&told);
-            let badge = badge.accessibility_label(move || words().unwrap_or_default());
-            if is_on_corner {
-                badge.scale(corner::scale)
-            } else {
-                badge
-            }
+            badge.accessibility_label(move || words().unwrap_or_default())
         };
         if badge.is_fixed {
             return finished(match badge.says {
-                Says::Count(count) => pill(shown(&count()).unwrap_or_default(), &color),
-                Says::Something(_) => dot(&color),
+                Says::Count(count) => pill(shown(&count()).unwrap_or_default(), &color, largest),
+                Says::Something(_) => dot(&color, largest),
             });
         }
         let look: Box<dyn Fn() -> Element> = match &badge.says {
             Says::Count(count) => {
                 let last = last_of(count);
-                Box::new(move || pill(last, &color))
+                Box::new(move || pill(last, &color, largest))
             }
-            Says::Something(_) => Box::new(move || dot(&color)),
+            Says::Something(_) => Box::new(move || dot(&color, largest)),
         };
         let come = Transition::fade().scale(0.3).spring(MOTION);
         let is_there = move || words().is_some();
@@ -172,11 +167,12 @@ fn last_of(count: &Read<String>) -> Signal<String> {
     last
 }
 
-fn pill<Kind>(words: impl IntoText<Kind>, color: &Read<Rgba>) -> Element {
+fn pill<Kind>(words: impl IntoText<Kind>, color: &Read<Rgba>, largest: f32) -> Element {
     let [ground, under] = [(); 2].map(|()| Rc::clone(color));
-    let height = || HEIGHT * text_scale();
+    let height = move || HEIGHT * text_scale().min(largest);
     let words = text(words)
         .font_size(12.0)
+        .max_text_scale(largest)
         .weight(Weight::SEMIBOLD)
         .color(move || theme::readable_on(under()))
         .tabular_figures()
@@ -192,9 +188,9 @@ fn pill<Kind>(words: impl IntoText<Kind>, color: &Read<Rgba>) -> Element {
         .child(words)
 }
 
-fn dot(color: &Read<Rgba>) -> Element {
+fn dot(color: &Read<Rgba>, largest: f32) -> Element {
     let color = Rc::clone(color);
-    let size = || DOT * text_scale();
+    let size = move || DOT * text_scale().min(largest);
     row()
         .width(size)
         .height(size)

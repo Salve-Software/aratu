@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -35,6 +35,9 @@ factor for each axis, for a bar that fills from nothing. One below zero mirrors 
 - Core Animation gets the transform on the layer's container as a `CGAffineTransform`. A layer that
   is not turned moves by its container's position; a turned one keeps the position at the origin
   and moves by the transform's translation, so either way a moving layer sets one property.
+- The edges of a turned box are smooth on Core Animation too since version 1.2. UIKit leaves them as
+  steps, so the boxes of a layer that has turned allow `allowsEdgeAntialiasing`. Those of a picture are
+  sharp on every backend, as two pictures side by side would have a line between them (ADR-0140).
 - Panes compose: a pane inside a turned element turns with it. A scroll element inside cuts to
   the upright box around where it shows, since clips stay scissor rectangles.
 - Taps, the caret of a text field, drags and the accessibility tree map through the transform. A

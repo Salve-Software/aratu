@@ -1,5 +1,6 @@
 use aratu::database::delay_first_rows;
 use aratu::{Error, Headless};
+use serde_json::json;
 use support::Arguments;
 
 use super::{app, run};
@@ -46,6 +47,25 @@ fn a_search_shows_the_notes_with_the_text() {
     app.type_text("s");
     app.settle();
     assert!(app.find("No note has this text").is_some());
+}
+
+#[test]
+fn another_app_gets_the_note_that_it_asks_for() {
+    let mut app = open();
+    write_note(&mut app, "Groceries", "Mangoes");
+    write_note(&mut app, "Beach", "Sunscreen");
+    app.relaunch(|| {
+        Headless::give(json!({ "search": "bea", "picks": true }));
+        start()
+    });
+    app.settle();
+    assert!(app.find("Groceries").is_none());
+    app.tap("Beach");
+    assert_eq!(Headless::answers::<String>(), ["Beach"]);
+    assert!(
+        app.find("New note").is_some(),
+        "it stays until the other app closes it"
+    );
 }
 
 #[test]

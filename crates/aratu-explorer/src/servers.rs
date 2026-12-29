@@ -38,18 +38,20 @@ fn without_query(address: &str) -> &str {
 
 impl Exploration {
     pub(crate) fn hear_requests(&mut self, session: &Session) {
-        for request in net::take_asked() {
+        for (request, is_awaited) in net::take_asked_and_awaited() {
             self.map.uses_network = true;
             let address = without_query(&request.url).to_owned();
             let is_of_server = address.starts_with("http");
             if !self.asked.insert(address) {
                 continue;
             }
-            if net::has_responder() {
+            if !net::has_responder() {
+                if is_of_server {
+                    self.tell_of_no_server(session, &request.url);
+                }
+            } else if is_awaited {
                 let way = session.way.clone();
                 self.tasks.push_back(Task::Server(way, request));
-            } else if is_of_server {
-                self.tell_of_no_server(session, &request.url);
             }
         }
     }

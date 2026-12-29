@@ -11,12 +11,15 @@ pub(crate) fn sample() -> Element {
             is_saving.set(false);
         });
     };
+    let others = [
+        ("Cancel", ButtonKind::Secondary),
+        ("Learn more", ButtonKind::Plain),
+        ("Delete", ButtonKind::Danger),
+        ("Delete account", ButtonKind::PlainDanger),
+    ];
     column()
         .gap(12.0)
         .child(button("Save").on_tap(save).busy(is_saving))
-        .child(button("Cancel").kind(ButtonKind::Secondary))
-        .child(button("Learn more").kind(ButtonKind::Plain))
-        .child(button("Delete").kind(ButtonKind::Danger))
-        .child(button("Delete account").kind(ButtonKind::PlainDanger))
+        .children(others.map(|(label, kind)| button(label).kind(kind).on_tap(|| {})))
         .child(button("Not now").small().disabled(true))
 }

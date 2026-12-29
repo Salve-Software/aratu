@@ -21,6 +21,18 @@ pub fn tags_of_user() -> Option<Vec<String>> {
     })
 }
 
+/// Returns the name of the time zone of the user, from where the C library has it too.
+#[expect(unsafe_code, reason = "the C library has the properties of the system")]
+pub fn time_zone() -> Option<String> {
+    let mut name = [0_u8; libc::PROP_VALUE_MAX as usize];
+    let property = c"persist.sys.timezone";
+    // SAFETY: both texts are valid during the call, and no property is longer than the second one.
+    let length =
+        unsafe { libc::__system_property_get(property.as_ptr(), name.as_mut_ptr().cast()) };
+    let name = name.get(..usize::try_from(length).ok()?)?;
+    (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
+}
+
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where
 /// Monday is 0; and whether the clock has 24 hours. They are those of the user if no tag is given.
 pub fn read(tag: Option<&str>) -> Option<(Vec<String>, u8, bool)> {

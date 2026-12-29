@@ -76,7 +76,8 @@ fn center() -> Option<Retained<AnyObject>> {
 }
 
 pub(crate) fn prepare() {
-    let is_ready = DELEGATE.with_borrow(Option::is_some);
+    let is_of_app_around = cfg!(all(target_os = "ios", feature = "hosted"));
+    let is_ready = is_of_app_around || DELEGATE.with_borrow(Option::is_some);
     let Some(center) = center().filter(|_| !is_ready) else {
         return;
     };

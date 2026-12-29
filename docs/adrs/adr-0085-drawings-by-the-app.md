@@ -184,6 +184,11 @@ A line that gets one point longer, at a scale of 2.625, best of 200, in µs:
 - **A finger that follows a chart needs to know where the chart is in its canvas**, once there are
   words beside it. `examples/drawing` tells it to a signal as it draws.
 
+## Prior Art
+
+- [The canvas of HTML](https://html.spec.whatwg.org/multipage/canvas.html): paths that are filled
+  and stroked, one call after the other. There a call paints, and here it adds to a list.
+
 ## References
 
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),

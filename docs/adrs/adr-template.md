@@ -187,6 +187,15 @@ Example: Transactional Sales Squad + Infrastructure Squad
 
 ---
 
+## Prior Art
+
+> **📝 Instructions:** Where does the idea come from? List the papers, specifications, articles and other projects this decision builds on, each with a link and what was taken from it, or what is different here. Leave the section out when there is no such source.
+
+- [Title of the Source](https://example.com), by [Author]: [What was taken from it]
+  - _Example: [Damped Springs](https://www.ryanjuckett.com/damped-springs/), by Ryan Juckett: the oscillator solved for its three cases_
+
+---
+
 ## References
 
 - [Link 1]

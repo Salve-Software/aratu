@@ -119,6 +119,12 @@ and the tests stand in for it: `sh crates/aratu-vulkan/test.sh`.
 A device without Vulkan does not run the app. No phone's driver has been tried yet. The emulator's
 got stuck when four tests made a device each at the same time, and there they run one by one.
 
+## Prior Art
+
+- [Handle device orientation with Vulkan
+  pre-rotation](https://developer.android.com/games/optimize/vulkan-prerotation): what a frame that
+  is not drawn as the panel stands may cost.
+
 ## References
 
 - [ADR-0005](adr-0005-direct-metal-backend-on-apple-platforms.md),
