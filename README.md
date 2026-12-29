@@ -129,6 +129,12 @@ The effect runs again for each letter, which cancels the search that it started 
 [`docs/GUIDE.md`](docs/GUIDE.md) builds a first app with three screens, from the installation to the
 tests.
 
+## Versions
+
+Each [version](https://github.com/Salve-Software/aratu/releases) has a page with what is new and what an app
+has to change. `main` is the last one, and `develop` the next, which has betas until then.
+[`docs/VERSIONS.md`](docs/VERSIONS.md) says what an app can count on.
+
 ## Running
 
 Aratu needs stable Rust, 1.95 or newer.

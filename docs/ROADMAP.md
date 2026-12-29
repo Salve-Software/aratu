@@ -312,6 +312,8 @@ The goals beyond the phases:
 - [x] A gallery with every component beside its code (`examples/components`)
 - [x] A short guide: install, a first screen, state, lists, navigation, publishing (`docs/GUIDE.md`)
 - [x] A policy of versions, so that the API does not break without a notice (`docs/VERSIONS.md`)
+- [x] Versions and betas that are made by merging, with the tool for each kind of computer (ADR-0150)
+- [ ] The crates on crates.io
 - [x] What each frame did in the systems' own traces, Perfetto and Instruments (ADR-0048)
 
 ## Phase 11 — Checks
