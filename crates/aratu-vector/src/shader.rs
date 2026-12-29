@@ -1,4 +1,6 @@
-//! Gradients: linear, radial and conic.
+//! What a shape is filled with: linear, radial and conic gradients, and pictures.
+
+use std::sync::Arc;
 
 use crate::{Affine, Point};
 
@@ -66,6 +68,11 @@ pub enum Shader {
         turn: f32,
         line: ColorStops,
     },
+    /// Rows of premultiplied RGBA, with a unit for each texel, which are smooth in between.
+    Picture {
+        size: [u32; 2],
+        texels: Arc<Vec<u8>>,
+    },
 }
 
 impl Shader {
@@ -83,6 +90,7 @@ impl Shader {
     pub fn color_at(&self, at: Point) -> Color {
         match (self, self.line()) {
             (Self::Solid(color), _) => *color,
+            (Self::Picture { size, texels }, _) => picture_color(*size, texels, at),
             (_, None) => [0.0; 4],
             (_, Some(line)) => (self.position_at(at)).map_or([0.0; 4], |at| line.color_at(at)),
         }
@@ -96,6 +104,7 @@ impl Shader {
                 (x - left).hypot(y - top) + inner < outer
             }
             Self::Solid(_) | Self::Linear { .. } | Self::Sweep { .. } => true,
+            Self::Picture { .. } => false,
         };
         let is_whole = |[.., alpha]: Color| alpha >= 1.0;
         is_everywhere
@@ -111,7 +120,7 @@ impl Shader {
 
     pub(crate) fn line(&self) -> Option<&ColorStops> {
         match self {
-            Self::Solid(_) => None,
+            Self::Solid(_) | Self::Picture { .. } => None,
             Self::Linear { line, .. } | Self::Radial { line, .. } | Self::Sweep { line, .. } => {
                 Some(line)
             }
@@ -120,7 +129,7 @@ impl Shader {
 
     pub(crate) fn position_at(&self, [x, y]: Point) -> Option<f32> {
         match self {
-            Self::Solid(_) => None,
+            Self::Solid(_) | Self::Picture { .. } => None,
             Self::Linear { from, slope, .. } => {
                 Some((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
             }
@@ -149,9 +158,30 @@ impl Shader {
             Self::Linear { slope, .. } => {
                 Some([a * slope[0] + b * slope[1], c * slope[0] + d * slope[1]])
             }
-            Self::Radial { .. } | Self::Sweep { .. } => None,
+            Self::Radial { .. } | Self::Sweep { .. } | Self::Picture { .. } => None,
         }
     }
+}
+
+fn picture_color(size: [u32; 2], texels: &[u8], at: Point) -> Color {
+    let sides = [0, 1].map(|axis| {
+        let last = size[axis] as f32 - 1.0;
+        let from_center = (at[axis] - 0.5).clamp(0.0, last.max(0.0));
+        let first = from_center as usize;
+        (first, (first + 1).min(last as usize), from_center.fract())
+    });
+    let [(left, right, across), (top, bottom, down)] = sides;
+    let texel = |x: usize, y: usize| -> [f32; 4] {
+        let at = (y * size[0] as usize + x) * 4;
+        let texel = texels.get(at..at + 4);
+        std::array::from_fn(|channel| texel.map_or(0.0, |texel| f32::from(texel[channel])))
+    };
+    let rows = [top, bottom].map(|y| (texel(left, y), texel(right, y)));
+    std::array::from_fn(|channel| {
+        let mix = |from: f32, to: f32, part: f32| from + (to - from) * part;
+        let [over, under] = rows.map(|(one, other)| mix(one[channel], other[channel], across));
+        mix(over, under, down) / 255.0
+    })
 }
 
 fn radial_position([(c0, r0), (c1, r1)]: &[(Point, f32); 2], [x, y]: Point) -> Option<f32> {
@@ -220,6 +250,18 @@ mod tests {
         assert_eq!([0.0, 0.49].map(|at| jump.color_at(at)), [RED; 2]);
         assert_eq!([0.5, 1.0].map(|at| jump.color_at(at)), [BLUE; 2]);
         assert_eq!(ColorStops::default().color_at(0.5), [0.0; 4]);
+    }
+
+    #[test]
+    fn a_picture_has_its_colors_in_the_middle_of_each_texel() {
+        let texels = Arc::new([[255, 0, 0, 255], [0, 0, 255, 255]].concat());
+        let picture = Shader::Picture {
+            size: [2, 1],
+            texels,
+        };
+        assert!(near(picture.color_at([0.5, 0.5]), RED));
+        assert!(near(picture.color_at([1.0, 0.1]), [0.5, 0.0, 0.5, 1.0]));
+        assert!(near(picture.color_at([9.0, -9.0]), BLUE));
     }
 
     #[test]
