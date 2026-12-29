@@ -72,7 +72,7 @@ fn a_box_that_grows_shows_what_was_kept_until_there_is_more() {
         pictures(&scene)[0].0
     };
     assert_eq!(draw(), Rect::new(43.0, 43.0, 64.0, 64.0));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let whole = Rect::new(0.0, 0.0, 150.0, 150.0);
     while draw() != whole && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));

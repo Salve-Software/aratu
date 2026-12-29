@@ -46,7 +46,11 @@ fn diary() -> Result<(), Error> {
     run(Config::default(), || {
         let told = signal(String::new());
         let write = move || {
-            spawn(async move { told.set(background(write_a_line).await) });
+            spawn(async move {
+                for _ in 0..3 {
+                    told.set(background(write_a_line).await);
+                }
+            });
         };
         text(move || told.get()).height(40.0).on_tap(write)
     })
@@ -57,11 +61,9 @@ fn what_work_finds_is_the_same_again() {
     fs::create_dir_all(folder_of_user()).expect("a folder of this test");
     let diary_of_user = folder_of_user().join("diary.txt");
     fs::write(&diary_of_user, "Low tide").expect("the file of this test");
-    let done = [40, 120, 200]
-        .into_iter()
-        .flat_map(|at| tap(at, 10.0, 20.0));
-    let length = Duration::from_millis(320);
-    let lived = tape_live([300.0, 400.0], done.collect(), length, diary);
+    let length = Duration::from_secs(1);
+    let done = tap(40, 10.0, 20.0).into();
+    let lived = tape_live([300.0, 400.0], done, length, diary);
     assert!(
         lived.read[0].starts_with("Low tide 0 1 2, "),
         "{:?}",
@@ -88,7 +90,7 @@ fn work_is_done_on_the_system_of_the_session() {
             text(move || told.get())
         })
     };
-    let tape = used(app, [], 100);
+    let tape = used(app, [], 300);
     assert_eq!(played(&tape, app).read(), ["Desktop"]);
     let own = format!("\"system\":\"{}\"", env::consts::OS);
     let line = tape.iter().position(|byte| *byte == b'\n').expect("a line");

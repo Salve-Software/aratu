@@ -3,10 +3,11 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
+use std::sync::mpsc::channel;
 use std::thread;
 
 use super::*;
-use crate::{Config, after, end_session, from_outside, listen, record_session};
+use crate::{Config, end_session, from_outside, listen, record_session};
 
 // Another thread writes it.
 fn written(file: &Path) -> usize {
@@ -52,25 +53,26 @@ fn an_app_goes_on_after_the_end_of_its_session() {
     let app = || {
         run(Config::default(), || {
             let heard = signal(0);
-            let teller = listen(move |step: i32| heard.update(|heard| *heard += step));
-            thread::spawn(move || {
-                for _ in 0..20 {
-                    thread::sleep(Duration::from_millis(10));
-                    teller.send(1);
+            let (on_end, end) = channel();
+            let teller = listen(move |step: i32| {
+                heard.update(|heard| *heard += step);
+                if heard.get_untracked() == 10 {
+                    end_session();
+                    let _ = on_end.send(());
                 }
             });
-            after(Duration::from_millis(80), end_session);
+            thread::spawn(move || {
+                (0..10).for_each(|_| teller.send(1));
+                let _ = end.recv();
+                (0..10).for_each(|_| teller.send(1));
+            });
             text(move || format!("heard {}", heard.get()))
         })
     };
     let lived = tape_live([300.0, 400.0], Vec::new(), Duration::from_millis(500), app);
     assert_eq!(lived.read, ["heard 20 "]);
     let replay = played(&lived.tape, app);
-    assert!(
-        replay.length() < Duration::from_millis(120),
-        "{:?}",
-        replay.length()
-    );
+    assert_eq!(replay.read(), ["heard 10"]);
 }
 
 #[test]

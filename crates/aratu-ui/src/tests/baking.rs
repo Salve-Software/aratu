@@ -48,6 +48,7 @@ fn page(color: Rgba) -> Element {
 
 #[test]
 fn a_baked_transition_goes_where_frames_would_take_it() {
+    clock::set_override(Some(clock::now()));
     let nav = Stack::new(Rgba::WHITE);
     let mut scene = Scene::new();
     mount(&mut scene, stack(nav, page), 400.0, 800.0, 1.0);
@@ -80,6 +81,7 @@ fn a_baked_transition_goes_where_frames_would_take_it() {
             );
         }
     }
+    clock::set_override(None);
 }
 
 #[test]
@@ -247,6 +249,8 @@ fn a_value_that_the_app_sets_while_a_track_plays_stays() {
 
 #[test]
 fn a_spring_aimed_elsewhere_sets_off_from_where_the_track_was() {
+    let start = clock::now();
+    clock::set_override(Some(start));
     let away = signal(0.0_f32);
     let mut scene = Scene::new();
     let card = row()
@@ -257,7 +261,7 @@ fn a_spring_aimed_elsewhere_sets_off_from_where_the_track_was() {
     spring(away, 200.0, Spring::new(3.0, 1.0));
     assert!(baking::bake(&mut scene));
 
-    std::thread::sleep(Duration::from_millis(40));
+    clock::set_override(Some(start + Duration::from_millis(40)));
     spring(away, 0.0, Spring::new(3.0, 1.0));
     let turned = away.get();
     assert!((2.0..150.0).contains(&turned), "on its way: {turned}");
@@ -268,6 +272,7 @@ fn a_spring_aimed_elsewhere_sets_off_from_where_the_track_was() {
         .map(|l| l.offset()[0])
         .fold(0.0, f32::max);
     assert!((shown - turned).abs() <= 1.0, "{shown} for {turned}");
+    clock::set_override(None);
 }
 
 #[test]

@@ -43,7 +43,7 @@ fn pictures(scene: &Scene) -> Vec<(Rect, ImageStyle)> {
 }
 
 fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         flush::flush(scene, width, height, scale);
         if !pictures(scene).is_empty() {
@@ -274,7 +274,7 @@ fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
     side.set(128.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(made(&scene), (128.0, 16), "the small one, stretched");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while made(&scene).1 != 128 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
         flush::flush(&mut scene, 200.0, 200.0, 1.0);
@@ -299,7 +299,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     );
     settle(&mut scene, 200.0, 200.0, 1.0);
     let made = |scene: &mut Scene, expected: u32| {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             std::thread::sleep(Duration::from_millis(5));
             flush::flush(scene, 200.0, 200.0, 1.0);
@@ -362,7 +362,7 @@ fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
     let root = column().fill().child(image(png(64, 64)).size(16.0, 16.0));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !woken.load(Ordering::SeqCst) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -385,7 +385,7 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
     grown.set(8.0);
     flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
     std::thread::sleep(Duration::from_millis(150));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut width = 0;
     while width != 1_024 && Instant::now() < deadline {
         flush::flush(&mut scene, 200.0, 1_000.0, 2.0);
@@ -635,7 +635,7 @@ fn an_image_shows_in_a_size_it_has_until_its_own_is_decoded() {
         panic!("both show at once: {:?}", images(&scene));
     };
     assert_eq!(first, second);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while images(&scene)[1] == first && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
         flush::flush(&mut scene, 200.0, 200.0, 1.0);

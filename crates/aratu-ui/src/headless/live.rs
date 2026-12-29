@@ -47,14 +47,17 @@ impl Phone {
         self.note_next_call();
     }
 
+    // After the last input there is as much time as the script has, also on a computer that is late with it.
     fn run(&mut self, mut script: VecDeque<(Duration, Input)>, length: Duration) {
-        let end = self.last_frame + length;
         let start = self.last_frame;
+        let mut end = start + length;
+        let last_input = script.back().map_or(length, |(at, _)| *at);
+        let time_after_it = length.saturating_sub(last_input);
         loop {
             let now = Instant::now();
             let next_frame = self.last_frame + REFRESH;
             let is_due = self.due.is_some_and(|due| due <= now);
-            if now >= end {
+            if now >= end && script.is_empty() {
                 return;
             }
             if self.woken.try_recv().is_ok() {
@@ -62,6 +65,7 @@ impl Phone {
                 self.input(Input::Woken);
             } else if let Some((_, input)) = script.pop_front_if(|(at, _)| start + *at <= now) {
                 self.input(input);
+                end = end.max(now + time_after_it);
             } else if (self.wants_frame || is_due) && next_frame <= now {
                 self.frame();
             } else {

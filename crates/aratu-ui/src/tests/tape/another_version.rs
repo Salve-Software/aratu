@@ -77,18 +77,25 @@ fn a_touch_that_finds_nothing_is_told() {
 fn a_session_goes_forward_and_back() {
     let tape = a_visit();
     let mut replay = Replay::of(&tape, shop_app).expect("a tape");
-    let mut look = |millis| {
-        replay.go_to(Duration::from_millis(millis));
+    let mut time_of = |name: &str| {
+        while !replay.read().contains(&name.to_owned()) {
+            assert!(replay.step(), "{name:?} comes in the session");
+        }
+        replay.time()
+    };
+    let (item, salt) = (time_of("Item 3"), time_of("Salt"));
+    let times = [Duration::ZERO, item, salt, replay.length()];
+    let mut look = |time| {
+        replay.go_to(time);
         (replay.read(), replay.picture().pixels().to_vec())
     };
-    let times = [40, 150, 350, 580];
     let first = times.map(&mut look);
     assert!(!first[0].0.contains(&"Item 3".to_owned()));
     assert!(first[1].0.contains(&"Item 3".to_owned()));
     assert!(first[2].0.contains(&"Salt".to_owned()));
     assert!(!first[3].0.contains(&"Bread".to_owned()));
     for (at, time) in times.into_iter().enumerate().rev() {
-        assert!(look(time) == first[at], "at {time} ms");
+        assert!(look(time) == first[at], "at {time:?}");
     }
 }
 
