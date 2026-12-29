@@ -160,7 +160,7 @@ impl Host {
         let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
         let outer = self.panes[pane.parent].place;
         let opacity = self.opacity_around(index);
-        let corner = pane.map.is_some().then(|| self.panes.corner(index));
+        let corner = pane.own_map().map(|_| self.panes.corner(index));
 
         let pane = &mut self.panes[index];
         pane.place.opacity = opacity * pane.shown_opacity();
@@ -190,7 +190,7 @@ impl Host {
             }
             None => outer.transform,
         };
-        if let Some((map, (corner, frame))) = pane.map.as_deref().zip(corner.zip(frame)) {
+        if let Some((map, (corner, frame))) = pane.own_map().zip(corner.zip(frame)) {
             let ([x, y], map) = (pane.place.offset, *map);
             let there = map_about([corner[0] + x, corner[1] + y], map);
             pane.place.transform = there.then(&pane.place.transform);

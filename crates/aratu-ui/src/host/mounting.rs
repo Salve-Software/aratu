@@ -16,7 +16,7 @@ use crate::element::Element;
 use crate::element::handlers::Handlers;
 use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
-use crate::element::motion::MotionSpec;
+use crate::element::motion::{MotionSpec, are_any_mapped};
 use crate::element::props::Prop;
 use crate::transition::Presence;
 
@@ -334,7 +334,7 @@ impl Host {
             Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
             None => {}
         }
-        match spec.map {
+        match spec.map.filter(|_| are_any_mapped()) {
             Some(Prop::Fixed(map)) => self.set_map(own, map),
             Some(Prop::Reactive(map)) => motions.push(Motion::Map(map)),
             None => {}

@@ -2,6 +2,7 @@
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aratu_reactive::{Signal, signal};
 use rustc_hash::FxHasher;
@@ -10,6 +11,14 @@ use super::Element;
 use super::props::{IntoProp, Prop, copied};
 use crate::Spring;
 use crate::transition::TransitionState;
+
+// Only `mapped` changes it, so the linker finds it false in an app that does not call that, and leaves out
+// what a map needs.
+static ARE_ANY_MAPPED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn are_any_mapped() -> bool {
+    ARE_ANY_MAPPED.load(Ordering::Relaxed)
+}
 
 #[derive(Default)]
 pub(crate) struct MotionSpec {
@@ -161,6 +170,7 @@ impl Element {
     /// `matrix` of CSS does, and not on whole pixels. Only what has a map may leap, or come and go at once.
     #[doc(hidden)]
     pub fn mapped<Kind>(mut self, map: impl IntoProp<[f32; 6], Kind>) -> Self {
+        ARE_ANY_MAPPED.store(true, Ordering::Relaxed);
         self.motion.get_or_insert_default().map = Some(map.into_prop().0);
         self
     }

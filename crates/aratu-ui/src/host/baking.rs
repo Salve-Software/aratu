@@ -23,6 +23,7 @@ use super::{Host, compact, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, PIECE_MARGIN, Trajectory};
 use crate::clock;
 use crate::element::live_drawing::LiveDrawing;
+use crate::element::motion::are_any_mapped;
 use crate::spring::Responses;
 use cuts::cuts_in;
 use drawings::{Drawings, Drawn, NEVER, draw_what_was_played, leave_out_what_draws};
@@ -261,7 +262,7 @@ impl Host {
                 return scene[layer].place(places[places.len() - 1]);
             }
             let mut track = track(places);
-            if more.may_leap {
+            if more.may_leap && are_any_mapped() {
                 track = track.cut_after(cuts_in(places));
             }
             if let Some(shapes) = more.shapes.filter(|_| LiveDrawing::are_any()) {
@@ -273,7 +274,7 @@ impl Host {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
                 let more = Extras {
-                    may_leap: pane.map.is_some(),
+                    may_leap: pane.own_map().is_some(),
                     shapes: path.shapes.take(),
                 };
                 play(layer, &path.placements, path.is_seen, more);

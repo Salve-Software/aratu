@@ -27,6 +27,7 @@ use super::way::Way;
 use super::{Host, compact, culling};
 use crate::Insets;
 use crate::element::lists::{KeyboardDismiss, ReadInsets};
+use crate::element::motion::are_any_mapped;
 use crate::element::props::Prop;
 use crate::transition::Presence;
 use marks::PaneMarks;
@@ -164,6 +165,10 @@ impl Pane {
         slide.map_or([x, y], |(BoxTransform { slide, .. }, frame)| {
             [x + slide[0] * frame.w, y + slide[1] * frame.h]
         })
+    }
+
+    pub(super) fn own_map(&self) -> Option<&[f32; 6]> {
+        self.map.as_deref().filter(|_| are_any_mapped())
     }
 
     pub(super) fn shown_opacity(&self) -> f32 {
@@ -636,6 +641,9 @@ impl Host {
     }
 
     pub(super) fn set_map(&mut self, pane: usize, map: [f32; 6]) {
+        if !are_any_mapped() {
+            return;
+        }
         match &mut self.panes[pane].map {
             Some(own) if **own == map => return,
             Some(own) => **own = map,
