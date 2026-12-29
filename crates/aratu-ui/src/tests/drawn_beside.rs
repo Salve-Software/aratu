@@ -4,8 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use aratu_scene::{OutlineStep, ShapeStep, ShapeTrack, Track};
-use aratu_vector::{Affine, Drawing, Gradient, Item, Paint, Shader, Shape, parse_path};
+use aratu_scene::{OutlineStep, ShapeKind, ShapeStep, ShapeTrack, Track};
+use aratu_vector::{Affine, Drawing, Gradient, Item, Paint, Shader, Shape, Stroke, parse_path};
 
 use crate::canvas::Sketch;
 use crate::host::baking::drawings::DRAWS_SHAPES;
@@ -18,17 +18,20 @@ const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 const FRAME: f64 = 1.0 / 120.0;
 
-fn bar_in(paint: Paint, height: f32) -> Sketch {
+fn shape(paint: Paint, height: f32) -> Shape {
     let mut steps = Vec::new();
     parse_path("M0 0H10V1H0Z", &mut steps);
-    let bar = Shape {
+    Shape {
         steps,
         map: Affine([1.0, 0.0, 0.0, height, 0.0, 0.0]),
         stroke: None,
         even_odd: false,
         paint,
         opacity: 1.0,
-    };
+    }
+}
+
+fn sketch_of(shapes: Vec<Shape>) -> Sketch {
     let blue = Gradient {
         shader: Shader::Solid([0.0, 0.0, 1.0, 1.0]),
         map: Affine::default(),
@@ -36,11 +39,15 @@ fn bar_in(paint: Paint, height: f32) -> Sketch {
     };
     let drawing = Drawing {
         size: [10.0, 40.0],
-        items: vec![Item::Shape(bar)],
+        items: shapes.into_iter().map(Item::Shape).collect(),
         gradients: vec![blue],
         ..Drawing::default()
     };
     Sketch::drawn(drawing, [10.0, 40.0])
+}
+
+fn bar_in(paint: Paint, height: f32) -> Sketch {
+    sketch_of(vec![shape(paint, height)])
 }
 
 fn bar(height: f32) -> Sketch {
@@ -277,6 +284,41 @@ fn plain_shapes_go_to_the_compositor_and_the_app_sleeps_while_they_change() {
     };
     assert_eq!(height_of(&shape.steps[0]), 31.0);
     assert!(page.app.scene().images.is_empty());
+}
+
+#[test]
+fn a_shape_that_shows_for_some_of_the_steps_goes_to_the_compositor_too() {
+    let _phone = AsOnAnIphone::begin();
+    let time = signal(0.0);
+    let mut app = Headless::new(80.0, 60.0, 1.0, move || {
+        let source = move || {
+            let fill = shape(Paint::Color([0, 0, 255]), 9.0);
+            let line = Shape {
+                stroke: Some(Stroke::new(1.0)),
+                map: Affine::default(),
+                ..fill.clone()
+            };
+            let has_line = time.get() > 0.5_f32;
+            let behind = has_line.then_some(line).into_iter();
+            ImageSource::Drawing(sketch_of(behind.chain([fill]).collect()))
+        };
+        let drawing = image(source).alike_while(|| false).size(10.0, 40.0);
+        column().child(drawing.mapped([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]))
+    });
+    animate(time, 1.0, (1.0, Curve::LINEAR));
+    app.play(0.1);
+    assert!(!animation::needs_frames());
+    let shapes = shapes_of(&app);
+    let is_line = |shape: &ShapeTrack| matches!(shape.kind, ShapeKind::Line { .. });
+    assert_eq!(
+        shapes.iter().map(is_line).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let shows = |step: usize| {
+        let steps = shapes.iter().map(|shape| &shape.steps[step]);
+        steps.map(|step| height_of(step) > 0.0).collect::<Vec<_>>()
+    };
+    assert_eq!([shows(30), shows(90)], [[false, true], [true, true]]);
 }
 
 #[test]

@@ -123,21 +123,22 @@ impl Recorder {
     fn look_again(&mut self) -> Option<()> {
         let ShapeTracks { room, shapes } = &mut self.tracks;
         let (_, looks) = looks_now(&self.drawing).filter(|(now, _)| now == room)?;
-        for (at, Look { kind, step }) in looks.into_iter().enumerate() {
+        let mut at = 0;
+        for Look { kind, step } in looks {
             self.outline_steps_left = self.outline_steps_left.checked_sub(step.outline.len())?;
-            if at == shapes.len() {
-                shapes.push(ShapeTrack {
-                    kind,
-                    steps: vec![unseen(step.clone()); self.steps],
-                });
-            } else if shapes[at].kind != kind {
-                return None;
+            let same_kind = shapes[at..].iter().position(|shape| shape.kind == kind);
+            if let Some(left_out_now) = same_kind {
+                at += left_out_now;
+            } else {
+                let steps = vec![unseen(step.clone()); self.steps];
+                shapes.insert(at, ShapeTrack { kind, steps });
             }
             let steps = &mut shapes[at].steps;
             let as_before = steps.last().filter(|last| **last == step).cloned();
             steps.push(as_before.unwrap_or(step));
+            at += 1;
         }
-        Some(())
+        (shapes.len() <= MOST_SHAPES).then_some(())
     }
 }
 
