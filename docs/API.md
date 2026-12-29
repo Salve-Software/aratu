@@ -355,7 +355,9 @@ the colors of the theme, as it asks its user each time that an app pastes by any
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
+signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
+caret behind its digit: `aratu docs phone_number`.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
