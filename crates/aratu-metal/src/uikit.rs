@@ -15,6 +15,7 @@ mod keyboard_row;
 mod loupe;
 mod menu;
 mod notifications;
+mod paste;
 mod pen;
 mod preferences;
 mod scenes;
@@ -51,6 +52,7 @@ pub use hosted::{around, open_view};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
+pub use paste::{PasteButton, PasteLook};
 pub use pen::{next_presentation, set_shows_sooner};
 #[doc(hidden)]
 pub use scenes::add_to_delegate;

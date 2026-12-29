@@ -89,6 +89,8 @@ pub use aratu_fonts::FontFamily;
 #[doc(hidden)]
 #[cfg(target_vendor = "apple")]
 pub use aratu_metal::locale as written;
+#[cfg(target_os = "ios")]
+pub use aratu_metal::uikit::{PasteButton, PasteLook};
 pub use bars::{BarIcons, set_bar_icons, set_bars_hidden};
 pub use haptic::{Haptic, haptic};
 pub use input::{
