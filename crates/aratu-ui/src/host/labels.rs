@@ -221,7 +221,7 @@ impl Host {
                 drafts.bind(node, read.map(|read| Binding::Text(node, read)));
             }
             TextContent::Icon(shown) => {
-                let (shown, read) = shown.split(Icon::new(""));
+                let (shown, read) = shown.split(Icon::system(""));
                 icon = Some(shown);
                 drafts.bind(node, read.map(|read| Binding::Icon(node, read)));
             }
