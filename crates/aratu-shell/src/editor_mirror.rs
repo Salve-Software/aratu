@@ -14,6 +14,7 @@ struct Kind {
 
 #[derive(Debug, Default)]
 pub(crate) struct EditorMirror {
+    node: Option<usize>,
     state: Option<EditState>,
     kind: Kind,
     menu: Option<[f32; 4]>,
@@ -27,7 +28,12 @@ pub(crate) enum EditorOverlay {
 }
 
 impl EditorMirror {
+    #[cfg(any(target_vendor = "apple", test))]
     pub(crate) fn changed_input<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
+        self.replaced_by(input).map(|_| input)
+    }
+
+    pub(crate) fn replaced_by(&mut self, input: &TextInput) -> Option<Option<EditState>> {
         let kind = Kind {
             number: input.number,
             autofill: input.autofill,
@@ -46,9 +52,10 @@ impl EditorMirror {
         if self.state.as_ref() == Some(&input.state) && self.kind == kind {
             return None;
         }
-        self.state = Some(input.state.clone());
         self.kind = kind;
-        Some(input)
+        let had = self.state.replace(input.state.clone());
+        let is_same_field = self.node.replace(input.node) == Some(input.node);
+        Some(had.filter(|_| is_same_field))
     }
 
     pub(crate) fn changed_overlays(
@@ -62,6 +69,11 @@ impl EditorMirror {
         let menu = menu_changed.then_some(EditorOverlay::Menu(menu));
         let loupe = loupe_changed.then_some(EditorOverlay::Loupe(loupe));
         loupe.into_iter().chain(menu)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn state(&self) -> Option<&EditState> {
+        self.state.as_ref()
     }
 
     pub(crate) fn heard(&mut self, state: &EditState) {
@@ -158,6 +170,7 @@ mod tests {
 
     fn input(text: &str) -> TextInput {
         TextInput {
+            node: 0,
             number: None,
             autofill: Autofill::Off,
             caret: [0.0; 4],
@@ -250,6 +263,20 @@ mod tests {
             mirror.changed_input(&input("")).is_some(),
             "the app cleared it"
         );
+    }
+
+    #[test]
+    fn what_the_editor_had_is_told_for_the_same_field() {
+        let mut mirror = EditorMirror::default();
+        assert_eq!(mirror.replaced_by(&input("a")), Some(None));
+        assert_eq!(mirror.replaced_by(&input("a")), None);
+        let had = Some(input("a").state);
+        assert_eq!(mirror.replaced_by(&input("A")), Some(had));
+        let next = TextInput {
+            node: 1,
+            ..input("b")
+        };
+        assert_eq!(mirror.replaced_by(&next), Some(None));
     }
 
     #[test]

@@ -79,6 +79,7 @@ mod mac {
 
     fn field(text: &str) -> TextInput {
         TextInput {
+            node: 0,
             number: None,
             autofill: Autofill::Off,
             caret: [10.0, 20.0, 1.0, 16.0],

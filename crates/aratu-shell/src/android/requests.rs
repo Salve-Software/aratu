@@ -8,8 +8,9 @@ use crate::{App, Autofill, Capitalize, FillableField, FormEvent, Keyboard, Retur
 
 const TEXT: i32 = 0x1;
 
-fn editor_state(input: &TextInput) -> EditorState {
+fn editor_state(input: &TextInput, number: i32) -> EditorState {
     EditorState {
+        number,
         text: input.state.text.clone(),
         selection: input.state.selection_in_utf16(),
         composing: None,
@@ -162,9 +163,9 @@ impl<A: App> Runner<A> {
         }
         match input {
             Some(Some(input)) => {
-                if let Some(input) = self.mirror.changed_input(&input) {
-                    let state = editor_state(input);
-                    let kind = [input_type(input), action(input.return_key)];
+                if let Some(had) = self.mirror.replaced_by(&input) {
+                    let state = editor_state(&input, self.overwritten.note(had));
+                    let kind = [input_type(&input), action(input.return_key)];
                     let (is_editable, has_styles) = (!input.read_only, input.styled.is_some());
                     bridge.start_editing(&state, kind, is_editable, has_styles, input.number);
                 }
@@ -211,6 +212,7 @@ mod tests {
 
     fn field(keyboard: Keyboard) -> TextInput {
         TextInput {
+            node: 0,
             number: None,
             autofill: Autofill::Off,
             caret: [0.0; 4],

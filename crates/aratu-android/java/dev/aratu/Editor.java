@@ -40,6 +40,7 @@ final class Editor extends View {
     private int action = EditorInfo.IME_ACTION_DONE;
     private boolean editable = true;
     private boolean hasStyles;
+    private int seen;
     private String reportedText = "";
     private int reportedAnchor;
     private int reportedCursor;
@@ -135,15 +136,18 @@ final class Editor extends View {
         reportChanges();
     }
 
-    void start(String text, int anchor, int cursor, int inputType, int action, boolean editable) {
-        boolean changed = !text.contentEquals(content)
-                || inputType != this.inputType
+    void start(String text, int anchor, int cursor, int inputType, int action, boolean editable,
+            int number) {
+        boolean isOther = !text.contentEquals(content);
+        boolean isOtherKind = inputType != this.inputType
                 || action != this.action
                 || editable != this.editable;
+        boolean mustRestart = isOtherKind || isOther && composingStart() >= 0;
+        seen = number;
         this.inputType = inputType;
         this.action = action;
         this.editable = editable;
-        if (changed) {
+        if (isOther) {
             content.replace(0, content.length(), text);
         }
         BaseInputConnection.removeComposingSpans(content);
@@ -155,7 +159,7 @@ final class Editor extends View {
             requestFocus();
             inputMethods().restartInput(this);
             insets.setKeyboardVisible(editable);
-        } else if (changed) {
+        } else if (mustRestart) {
             inputMethods().restartInput(this);
             if (!editable) {
                 insets.setKeyboardVisible(false);
@@ -334,7 +338,7 @@ final class Editor extends View {
         markReported();
         inputMethods().updateSelection(this, reportedAnchor, reportedCursor,
                 reportedComposingStart, reportedComposingEnd);
-        app.textEdited(reportedText, reportedAnchor, reportedCursor, reportedComposingStart,
+        app.textEdited(seen, reportedText, reportedAnchor, reportedCursor, reportedComposingStart,
                 reportedComposingEnd);
     }
 

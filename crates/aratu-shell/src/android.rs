@@ -24,6 +24,7 @@ use aratu_render::WindowRenderer;
 
 use crate::editor_mirror::EditorMirror;
 use crate::finger_trails::FingerTrails;
+use crate::late_edits::Overwritten;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::{App, AppState, Appearance, Config, Error, Input, View, Waker};
@@ -103,6 +104,7 @@ struct Runner<A> {
     trails: FingerTrails,
     keyboard: SoftKeyboard,
     mirror: EditorMirror,
+    overwritten: Overwritten,
     back: BackGesture,
     reader: ScreenReader,
     native_views: NativeViews,
@@ -171,6 +173,7 @@ impl<A: App> Runner<A> {
             trails: FingerTrails::default(),
             keyboard: SoftKeyboard::new(),
             mirror: EditorMirror::default(),
+            overwritten: Overwritten::default(),
             back: BackGesture::default(),
             reader: ScreenReader::default(),
             native_views: NativeViews::default(),

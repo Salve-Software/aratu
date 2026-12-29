@@ -42,6 +42,8 @@ mod insets;
 mod keyboard_animation;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_drag;
+#[cfg(any(target_os = "android", test))]
+mod late_edits;
 mod locale;
 mod native;
 mod network;

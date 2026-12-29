@@ -61,9 +61,14 @@ impl<A: App> Runner<A> {
                 None
             }
             Event::TextEdited(state) => {
+                let number = state.number;
                 let state = EditState::from_utf16(state.text, state.selection, state.composing);
-                self.mirror.heard(&state);
-                Some(Input::Edit(state))
+                if self.overwritten.had_seen_all(number) {
+                    self.mirror.heard(&state);
+                    return Some(Input::Edit(state));
+                }
+                let state = self.overwritten.join(number, state, self.mirror.state()?);
+                state.map(Input::Edit)
             }
             Event::FieldFilled { number, text } => Some(Input::Fill {
                 field: number,

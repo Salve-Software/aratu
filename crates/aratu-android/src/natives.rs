@@ -92,6 +92,7 @@ const NATIVES: [NativeMethod; 40] = [
     native_method! { fn present_keyboard_frame(vsync: jlong) },
     native_method! {
         fn text_edited(
+            number: jint,
             text: JString,
             anchor: jint,
             cursor: jint,
@@ -384,9 +385,11 @@ fn present_keyboard_frame<'local>(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "JNI adds two of its own")]
 fn text_edited<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
+    number: jint,
     text: JString<'local>,
     anchor: jint,
     cursor: jint,
@@ -396,6 +399,7 @@ fn text_edited<'local>(
     let composing = [composing_start, composing_end];
     let is_composing = composing.iter().all(|offset| *offset >= 0);
     let state = EditorState {
+        number,
         text: text.try_to_string(env)?,
         selection: [anchor, cursor],
         composing: is_composing.then_some(composing),

@@ -341,6 +341,7 @@ impl Host {
             system() == System::Iphone && typing.keyboard.is_pad() && field.is_editable();
         let hooks = self.fields.hooks.filter(|_| has_button);
         Some(TextInput {
+            node,
             number: field.number.filter(|_| autofill != Autofill::Off),
             autofill,
             caret: self.caret_area()?,

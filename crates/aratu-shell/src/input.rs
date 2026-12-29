@@ -234,6 +234,7 @@ pub enum FormEvent {
 /// number, and one whose keyboard has no return key the word of a button over it, which does the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
+    pub node: usize,
     pub number: Option<u32>,
     pub autofill: Autofill,
     pub caret: [f32; 4],

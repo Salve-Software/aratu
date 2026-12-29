@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.13
+**Version:** 1.14
 
 ---
 
@@ -153,7 +153,7 @@ Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or 
 A field of several lines has a `UITextView` behind it, as `UITextField` holds no line break. The
 code that tells and hears both is the same, on what `UITextInput` gives them.
 
-### Android (version 1.2)
+### Android (version 1.14)
 
 The input method keeps the text itself there, in the `Editor` of `aratu-android` (ADR-0030). It
 sends the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the
@@ -161,6 +161,24 @@ range being composed, and `Cx::set_text_input` gives the shell a `TextInput` wit
 same state whenever the field, its selection or the focus changes. In a field of one line, line
 breaks become spaces, as in a paste. A press on a focused field asks for the keyboard again, in case
 the user put it away.
+
+**That field is in another thread, so the two may write at once.** An app that puts a number in groups writes after
+each digit, while somebody types the next one. What the app gives the other field has a number, and what is written
+there comes back with the number of the last that it had seen. What was typed on top of an earlier text goes into the
+newer one, and only that. Where both changed the same letters, those of the app stay.
+
+**The input method begins again only if it has to**: for another kind of field, or as the app writes over a word that
+is being composed. It did that at each change of the app, and lost what was typed meanwhile. For the rest it is told
+where the caret is, as if somebody had moved it.
+
+The alphabet was typed four times at each of four speeds, where the app makes capitals of what is written (Gboard 18.8
+on the emulator with Android 17). Rounds that lost letters, of 16:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| On the keyboard of the screen, a letter in 50 to 150 ms | 7 | 0 |
+| On a keyboard that is plugged in, a letter in 15 to 120 ms | 5 | 0 |
+| The same if the app takes 80 ms for each, once it did not begin again | 12 | 0 |
 
 A line runs under what is being composed on every platform, both under text the input method
 marked in the field and under a composition shown at the cursor.
@@ -212,6 +230,12 @@ keyboard's own Return, and the screen went up with the caret when they reached i
   [`BringIntoViewSpec`](https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/BringIntoViewSpec.kt)
   of Compose: what is in sight does not move, and the rest by the least. The margin is ours, and that a label and
   an error count.
+
+- Flutter, [`TextInputPlugin`](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/android/io/flutter/plugin/editing/TextInputPlugin.java):
+  the input method begins again if the app changed what is being composed.
+- React Native,
+  [`ReactEditText`](https://github.com/facebook/react-native/blob/main/packages/react-native/ReactAndroid/src/main/java/com/facebook/react/views/textinput/ReactEditText.kt):
+  each change of a field has a number, and a text that is older than the last one is left out. Here it is joined.
 
 ## References
 

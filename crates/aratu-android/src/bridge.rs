@@ -115,14 +115,14 @@ impl Bridge {
     }
 
     /// Gives the input method a field to edit, with its `InputType`, the `IME_ACTION_` that its return key does,
-    /// whether the app copies and pastes styles itself, and its number if an autofill service may fill it in.
+    /// whether the app copies and pastes styles itself, and which one it is to an autofill service, if any.
     pub fn start_editing(
         &self,
         state: &EditorState,
         [input_type, action]: [i32; 2],
         is_editable: bool,
         has_styles: bool,
-        number: Option<u32>,
+        field: Option<u32>,
     ) {
         let [anchor, cursor] = state.selection;
         self.call(|env, delegate| {
@@ -130,7 +130,7 @@ impl Bridge {
             env.call_method(
                 delegate,
                 jni_str!("startEditing"),
-                jni_sig!("(Ljava/lang/String;IIIIZZI)V"),
+                jni_sig!("(Ljava/lang/String;IIIIZZII)V"),
                 &[
                     JValue::Object(&text),
                     JValue::Int(anchor),
@@ -139,7 +139,8 @@ impl Bridge {
                     JValue::Int(action),
                     JValue::Bool(is_editable),
                     JValue::Bool(has_styles),
-                    JValue::Int(number.unwrap_or_default().cast_signed()),
+                    JValue::Int(field.unwrap_or_default().cast_signed()),
+                    JValue::Int(state.number),
                 ],
             )?;
             Ok(())

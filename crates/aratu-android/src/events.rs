@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 use crate::input::InputEvent;
 use crate::native_views::ReturnedTouch;
 
-/// The content of a text field, with its ranges in UTF-16 units.
+/// The content of a text field, with its ranges in UTF-16 units. What an input method wrote has the number
+/// of what the app had given it last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorState {
+    pub number: i32,
     pub text: String,
     pub selection: [i32; 2],
     pub composing: Option<[i32; 2]>,
@@ -117,15 +119,12 @@ pub enum Event {
 
 impl Event {
     pub(crate) fn replaces(&self, earlier: &Self) -> bool {
-        matches!(
-            (self, earlier),
+        match (self, earlier) {
+            (Self::TextEdited(state), Self::TextEdited(earlier)) => state.number == earlier.number,
             (Self::InsetsChanged(..), Self::InsetsChanged(..))
-                | (Self::TextEdited(_), Self::TextEdited(_))
-                | (Self::ConfigurationChanged, Self::ConfigurationChanged)
-                | (
-                    Self::Window(WindowEvent::Resized),
-                    Self::Window(WindowEvent::Resized)
-                )
-        )
+            | (Self::ConfigurationChanged, Self::ConfigurationChanged)
+            | (Self::Window(WindowEvent::Resized), Self::Window(WindowEvent::Resized)) => true,
+            _ => false,
+        }
     }
 }
