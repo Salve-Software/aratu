@@ -91,6 +91,7 @@ mod mac {
                 composing: None,
             },
             keyboard: Keyboard::Text,
+            button: None,
             capitalize: Capitalize::Sentences,
             return_key: ReturnKey::Return,
             autocorrect: true,

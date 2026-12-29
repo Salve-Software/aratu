@@ -219,6 +219,13 @@ define_class!(
             };
             editor::report_changes_of(field);
         }
+
+        #[unsafe(method(pressReturn:))]
+        fn press_return(&self, _button: &AnyObject) {
+            if let Some(_turn) = app_of(self).begin_turn() {
+                notify_host(|host| host.editing_finished(true));
+            }
+        }
     }
 
     unsafe impl NSObjectProtocol for AratuView {}
@@ -361,6 +368,7 @@ pub(super) struct ViewState {
     pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
     pub(super) follow_until: Cell<f64>,
+    pub(super) follow_from: Cell<CGFloat>,
     pub(super) last_animation: RefCell<Option<Retained<CABasicAnimation>>>,
     pub(super) has_dragger: Cell<bool>,
     pub(super) drags_keyboard: Cell<bool>,

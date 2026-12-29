@@ -218,6 +218,7 @@ mod tests {
             size: 16.0,
             state: EditState::default(),
             keyboard,
+            button: None,
             capitalize: Capitalize::Never,
             return_key: ReturnKey::Return,
             autocorrect: false,

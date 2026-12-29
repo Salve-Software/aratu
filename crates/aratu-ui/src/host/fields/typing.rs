@@ -343,6 +343,7 @@ impl Host {
             size: label.paragraph.font_size(),
             state: field.edit_state(),
             keyboard: typing.keyboard,
+            button: None,
             capitalize: typing.capitalize,
             return_key: self.return_key(field),
             autocorrect: typing.autocorrect,

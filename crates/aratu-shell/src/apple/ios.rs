@@ -174,6 +174,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
                 number: input.number,
                 content: content_type(input.autofill),
                 keyboard: keyboard_type(input.keyboard),
+                button: input.button,
                 capitals: capitalization_type(input.capitalize),
                 return_key: return_key_type(input.return_key),
                 corrects: input.autocorrect,

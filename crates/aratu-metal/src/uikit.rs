@@ -56,13 +56,14 @@ pub use pen::{next_presentation, set_shows_sooner};
 pub use scenes::add_to_delegate;
 pub use scenes::run;
 
-/// How UIKit edits a field: with which `UITextInputTraits`, in how many lines, and with the number of one
-/// that it may fill in.
+/// How UIKit edits a field: with which `UITextInputTraits`, in how many lines, with which button over a
+/// keyboard that has no return key, and with the number of one that it may fill in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTraits {
     pub number: Option<u32>,
     pub content: Option<&'static str>,
     pub keyboard: isize,
+    pub button: Option<&'static str>,
     pub capitals: isize,
     pub return_key: isize,
     pub corrects: bool,

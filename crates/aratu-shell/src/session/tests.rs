@@ -404,6 +404,7 @@ fn the_earliest_frame_asked_for_and_the_last_text_input_are_taken_once() {
                 size: 16.0,
                 state: EditState::default(),
                 keyboard: Keyboard::Text,
+                button: None,
                 capitalize: Capitalize::Sentences,
                 return_key: ReturnKey::Return,
                 autocorrect: true,

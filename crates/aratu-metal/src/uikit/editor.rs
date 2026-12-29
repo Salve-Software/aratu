@@ -1,5 +1,6 @@
 //! Hidden UIKit fields that receive the text the app's own field shows.
 
+mod bar;
 mod form;
 mod styled;
 
@@ -116,6 +117,13 @@ macro_rules! hidden_field {
                 fn input_view(&self) -> Option<Retained<AnyObject>> {
                     let turn = app_of(self).begin_turn();
                     turn.and_then(|_turn| hidden_keyboard::view_instead())
+                }
+
+                #[unsafe(method_id(inputAccessoryView))]
+                fn input_accessory_view(&self) -> Option<Retained<AnyObject>> {
+                    let turn = app_of(self).begin_turn();
+                    let word = turn.and_then(|_turn| button().filter(|_| is_current(self)));
+                    word.and_then(bar::with_button)
                 }
 
                 #[unsafe(method(pressesBegan:withEvent:))]
@@ -263,6 +271,7 @@ pub(super) fn keep_per_app(kept: &mut Kept) {
     for editor in [&TEXT_FIELD, &TEXT_VIEW, &CURRENT] {
         kept.ref_cell(editor, None);
     }
+    bar::keep_per_app(kept);
     form::keep_per_app(kept);
 }
 
@@ -276,6 +285,7 @@ pub fn edit(
     let of_form = kind.number.and_then(form::editor_numbered);
     if let Some(editor) = of_form.or_else(|| shared_editor(kind)) {
         CURRENT.set(Some(Rc::clone(&editor)));
+        bar::set_hidden(kind.button.is_none());
         editor.styled.set(styled);
         editor.show(field, kind, frame, size);
     }
@@ -388,6 +398,20 @@ fn await_row(kind: Option<FieldTraits>) {
     let row = kind.and_then(|kind| RowOf::field(kind, form::has_new_password()));
     if let Some(view) = VIEW.with_borrow(Clone::clone) {
         view.await_row(row);
+    }
+}
+
+fn button() -> Option<&'static str> {
+    let editor = CURRENT.with_borrow(Clone::clone)?;
+    editor.traits.get()?.button
+}
+
+// UIKit has the other keys first, and brings or takes the bar over them some tenths of a second later.
+pub(super) fn bar_to_come() -> CGFloat {
+    match (button().is_some() && bar::may_come(), bar::is_there()) {
+        (true, false) => bar::HEIGHT,
+        (false, true) => -bar::HEIGHT,
+        _ => 0.0,
     }
 }
 

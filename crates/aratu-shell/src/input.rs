@@ -223,7 +223,7 @@ pub enum FormEvent {
 }
 
 /// The focused text field, as given to the platform's text input. One that a phone may fill in has a
-/// number.
+/// number, and one whose keyboard has no return key the word of a button over it, which does the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
     pub number: Option<u32>,
@@ -233,6 +233,7 @@ pub struct TextInput {
     pub size: f32,
     pub state: EditState,
     pub keyboard: Keyboard,
+    pub button: Option<&'static str>,
     pub capitalize: Capitalize,
     pub return_key: ReturnKey,
     pub autocorrect: bool,

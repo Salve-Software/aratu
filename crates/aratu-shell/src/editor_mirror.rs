@@ -5,6 +5,7 @@ struct Kind {
     number: Option<u32>,
     autofill: Autofill,
     keyboard: Keyboard,
+    button: Option<&'static str>,
     capitalize: Capitalize,
     return_key: ReturnKey,
     flags: [bool; 4],
@@ -31,6 +32,7 @@ impl EditorMirror {
             number: input.number,
             autofill: input.autofill,
             keyboard: input.keyboard,
+            button: input.button,
             capitalize: input.capitalize,
             return_key: input.return_key,
             flags: [
@@ -162,6 +164,7 @@ mod tests {
             frame: [0.0; 4],
             size: 16.0,
             keyboard: Keyboard::Text,
+            button: None,
             capitalize: Capitalize::Sentences,
             return_key: ReturnKey::Return,
             autocorrect: true,
