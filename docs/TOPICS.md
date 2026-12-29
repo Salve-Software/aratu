@@ -652,3 +652,14 @@ rule and its file:
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 ```
+
+## android
+
+For an SDK that is only for Java, and for what a phone has and Aratu does not. `aratu docs sdks-android` shows how
+the SDK and a class of your own get into the app, and how they are called.
+
+- `run_on_main_thread` is for most calls, as SDKs want that thread. There `env.find_class` finds the classes of the
+  app, and an exception ends it, as in an app of Java.
+- `callback` makes a `Consumer` of Java from a closure, for one answer. A `NativeClass` has methods that Java calls
+  again and again.
+- `with_context` works also while the app has no screen.

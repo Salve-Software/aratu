@@ -59,5 +59,8 @@ aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+
 [lints]
 workspace = true

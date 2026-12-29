@@ -81,6 +81,8 @@ FEATURES = [
     ("web", "Web pages as elements"),
     ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]
+# Modules of `aratu` that are only there on one system.
+OF_ONE_SYSTEM = [("android", "On Android: Java of your own and of SDKs, called from Rust")]
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector", "geo"]
 # What is public for the crates of the framework, or for other languages.
@@ -318,6 +320,11 @@ def written():
         shown = [name for name in dict.fromkeys(names) if name not in UNSHOWN]
         lines = [line for name in shown for line in reader.lines_of(name, reader.public)] + reader.lines_of_modules()
         topics.append((word, f"{about}, in `aratu::{word}`, with the feature `{word}`", lines))
+    for word, about in OF_ONE_SYSTEM:
+        reader = Reader("", {**ui, word: Crate(word)})
+        public = {shown: (name, crate) for shown, name, crate in uses(reader.own.files[reader.own.folder / f"{word}.rs"])}
+        lines = [line for name in public for line in reader.lines_of(name, public)]
+        topics.append((word, f"{about}, in `aratu::{word}`", lines))
     first = first_lines()
     if first.keys() != {word for word, _, _ in topics}:
         sys.exit(f"docs/TOPICS.md has other topics: {' '.join(first.keys() ^ {word for word, _, _ in topics})}")

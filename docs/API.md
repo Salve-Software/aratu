@@ -2069,3 +2069,23 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 - `.allow(rule: Rule, file: impl Into<String>)`: Leaves out what a rule says of a file, as in `.allow(Rule::SmallControl, "src/item.rs")`, for what is meant to be so.
 - `.explore()`: Uses the app, and ends the test if something is wrong.
 - `.report() -> Report`: Uses the app, and returns what is wrong.
+
+## android: On Android: Java of your own and of SDKs, called from Rust, in `aratu::android`
+
+For an SDK that is only for Java, and for what a phone has and Aratu does not. `aratu docs sdks-android` shows how
+the SDK and a class of your own get into the app, and how they are called.
+
+- `run_on_main_thread` is for most calls, as SDKs want that thread. There `env.find_class` finds the classes of the
+  app, and an exception ends it, as in an app of Java.
+- `callback` makes a `Consumer` of Java from a closure, for one answer. A `NativeClass` has methods that Java calls
+  again and again.
+- `with_context` works also while the app has no screen.
+
+- `callback<'local>(env: &mut Env<'local>, f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send) -> jni::errors::Result<JObject<'local>>`: Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that calls it. Only for the main thread, where the classes of the app can be found.
+- `run_on_main_thread(task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send)`: Runs `task` with the activity on the main thread, at once if this is that thread. An exception in it ends the app.
+- `with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the activity on this thread: that of its app, or else the last one in front. Returns `None` if there is no activity or `f` fails.
+- `with_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> Option<T>`: Calls `f` with the context of the app on this thread, also where there is no activity. Returns `None` if `f` fails.
+- `struct NativeClass`: A class of the app that calls functions of Rust. It is looked up once, by its name with dots.
+- `NativeClass::new(name: &'static JNIStr, natives: fn() -> &'static [NativeMethod<'static>])`
+- `.with<T>(f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the class and the activity. Returns `None` if there is no activity or `f` fails.
+- `.with_context<T>(f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the class and the context of the app, also where there is no activity. Returns `None` if `f` fails.

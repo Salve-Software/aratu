@@ -1,5 +1,7 @@
 //! Apps for iOS, Android and the desktop, with one code base in Rust.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod prelude;
 
 #[cfg(feature = "auth")]
