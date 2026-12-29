@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -85,9 +86,10 @@ define_class!(
             let data: Option<Retained<NSData>> =
                 unsafe { msg_send![photo, fileDataRepresentation] };
             let photo = data.filter(|_| error.is_none()).map(|data| data.to_vec());
-            let mut sender = self.ivars().lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(sender) = sender.take() {
-                thread::spawn(move || sender.send(photo.and_then(|photo| save(&photo))));
+            let sender = self.ivars().lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let (Some(sender), Some(photo)) = (sender, photo) {
+                let write = move || sender.send(save(&photo));
+                let _ = thread::Builder::new().name("aratu-photo".into()).spawn(write);
             }
         }
     }
@@ -111,13 +113,19 @@ impl PhotoDelegate {
 
 pub(crate) fn save(photo: &[u8]) -> Option<PathBuf> {
     let directory = cache_directory().join("photos");
-    let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     let is_jpeg = photo.starts_with(&[0xff, 0xd8]);
     let extension = if is_jpeg { "jpg" } else { "heic" };
-    let path = directory.join(format!("{}.{extension}", time.as_nanos()));
+    let path = directory.join(format!("{}.{extension}", unique_name()));
     fs::create_dir_all(directory).ok()?;
     fs::write(&path, photo).ok()?;
     Some(path)
+}
+
+fn unique_name() -> String {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let time = SystemTime::now().duration_since(UNIX_EPOCH);
+    let number = LAST.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{number}", time.unwrap_or_default().as_millis())
 }
 
 struct Shared(Retained<AnyObject>);
@@ -360,4 +368,22 @@ pub(crate) fn open_camera(sender: PathSender) {
 #[cfg(target_os = "macos")]
 pub(crate) fn open_camera(sender: PathSender) {
     sender.send(None);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn photos_that_are_saved_at_once_have_names_of_their_own() {
+        let names = || (0..1_000).map(|_| unique_name()).collect::<Vec<_>>();
+        let all: HashSet<_> = thread::scope(|scope| {
+            let threads: Vec<_> = (0..4).map(|_| scope.spawn(names)).collect();
+            let named = threads.into_iter().map(|it| it.join().expect("names"));
+            named.flatten().collect()
+        });
+        assert_eq!(all.len(), 4_000);
+    }
 }

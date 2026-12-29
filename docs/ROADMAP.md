@@ -346,7 +346,8 @@ The goals beyond the phases:
 - [x] Notifications that open a screen: now, later, and by the clock of the user on a day or on days
   of the week (`aratu-notifications`, ADR-0132)
 - [x] A local database whose queries follow the changes (`aratu-database`)
-- [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
+- [x] The camera: a photo, and a live preview (`aratu-camera`); on an iPhone, only the preview with the
+  back camera is tried yet
 - [x] Sound and film, with the lock screen, calls and headphones (`aratu-media`, ADR-0134); not tried
   on a phone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
