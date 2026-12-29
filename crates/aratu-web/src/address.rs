@@ -23,7 +23,7 @@ impl Address {
     fn read(text: &str) -> Option<Self> {
         let text = text.split('#').next()?;
         let (place, query) = text.split_at(text.find('?').unwrap_or(text.len()));
-        let is_odd = |letter: char| letter.is_control() || letter.is_whitespace() || letter == '\\';
+        let is_odd = |letter: char| letter <= ' ' || letter == '\\';
         if place.contains(is_odd) {
             return None;
         }
@@ -78,6 +78,10 @@ pub(crate) fn is_same_page(one: &str, other: &str) -> bool {
 pub(crate) fn is_same_site(one: &str, other: &str) -> bool {
     let site = |address| Address::read(address).map(|it| (it.scheme, it.host, it.port));
     site(one).is_some_and(|one| Some(one) == site(other))
+}
+
+pub(crate) fn has_host(address: &str) -> bool {
+    Address::read(address).is_some_and(|address| address.host.is_some())
 }
 
 pub(crate) fn is_of_the_web(address: &str) -> bool {
@@ -428,6 +432,15 @@ mod tests {
         assert!(is_same_site(page, "https://tides.example:443/"));
         assert!(!is_same_site(page, "https://a.tides.example/"));
         assert!(is_of_the_web(page) && !is_of_the_web("mailto:ana@tides.example"));
+        assert!(has_host(page) && has_host("file:///help.html"));
+        for address in [
+            "",
+            "about:blank",
+            "data:,low",
+            "blob:https://tides.example/7",
+        ] {
+            assert!(!has_host(address), "{address}");
+        }
     }
 
     #[test]

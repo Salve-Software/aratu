@@ -22,8 +22,6 @@ impl Source {
             name.eq_ignore_ascii_case("Content-Type")
                 && value == "application/x-www-form-urlencoded"
         };
-        let request = request.with_whole_body();
-        let request = request.map_err(|_| "a file of the request of this page cannot be read")?;
         let can_be_asked = match request.method {
             Method::Get => request.body.is_empty(),
             Method::Post => {
@@ -32,7 +30,7 @@ impl Source {
             }
             _ => false,
         };
-        if can_be_asked {
+        if can_be_asked && !request.has_files() {
             return Ok(Self::Request(request));
         }
         Err(

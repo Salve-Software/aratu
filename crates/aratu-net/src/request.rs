@@ -88,6 +88,11 @@ impl Request {
         self
     }
 
+    #[doc(hidden)]
+    pub fn has_files(&self) -> bool {
+        !self.contents.is_empty()
+    }
+
     /// Takes what is to be sent, for the platform that sends it.
     #[doc(hidden)]
     pub fn take_body(&mut self) -> Result<Body> {

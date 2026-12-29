@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use aratu_ui::ReplySender;
 use aratu_ui::net::Request;
 
-use crate::address::Place;
+use crate::address::{Place, has_host};
 use crate::rules::Rules;
 use crate::source::Source;
 use crate::{Error, platform};
@@ -132,7 +132,7 @@ impl Controller {
     // A page may also be back at what the app asked for before, with its headers or as a text, such as when
     // the next one did not come.
     pub(crate) fn follow(&mut self, url: &str) {
-        if url.contains("://") {
+        if has_host(url) {
             let asked = self.asked.iter().find(|asked| asked.shows(url));
             let found = || Source::Request(Request::get(url));
             self.source = Some(asked.cloned().unwrap_or_else(found));

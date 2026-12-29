@@ -1,6 +1,7 @@
 //! Pages of a headless app, which load from the servers of its test.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -501,6 +502,16 @@ mod mistakes {
         let _ = open(|| {
             let page = Page::new();
             page.load(Request::post(TERMS, "{}").header("Content-Type", "application/json"));
+            page
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "for Android has no other way")]
+    fn a_page_is_not_asked_with_a_file() {
+        let _ = open(|| {
+            let page = Page::new();
+            page.load(Request::get(TERMS).body(Path::new("boat.jpg")));
             page
         });
     }
