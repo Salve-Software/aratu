@@ -1,6 +1,6 @@
 //! Follows the keyboard, so that the content moves with it.
 
-use objc2::DefinedClass;
+use objc2::{DefinedClass, Message};
 use objc2_quartz_core::CAMediaTiming;
 use std::ptr::NonNull;
 
@@ -140,16 +140,25 @@ impl AratuView {
         self.set_covered_height(end);
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
+        let is_gone = end <= self.safe_area().bottom;
         let animation = self.keyboard_animation();
-        match &animation {
+        let like = animation.filter(|animation| self.is_new(animation) || is_gone);
+        match &like {
             Some(like) => slide::animate_along(like, self.bottom_inset() - before, lay_out),
             None => lay_out(),
         }
-        let vanishes = animation.is_some_and(|animation| animation.beginTime() != 0.0);
-        if vanishes {
+        if is_gone && like.is_some_and(|like| like.beginTime() != 0.0) {
             CATransaction::flush();
         }
         true
+    }
+
+    // UIKit adds none for a step that it makes at once, as for a row that comes over the keys.
+    fn is_new(&self, animation: &CABasicAnimation) -> bool {
+        let last = &self.ivars().last_animation;
+        let last = last.replace(Some(animation.retain()));
+        let is_last = last.is_some_and(|last| std::ptr::eq(&raw const *last, animation));
+        !is_last && animation.beginTime() == 0.0
     }
 
     fn keyboard_animation(&self) -> Option<Retained<CABasicAnimation>> {

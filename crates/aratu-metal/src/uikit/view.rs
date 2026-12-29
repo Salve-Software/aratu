@@ -10,6 +10,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 #[cfg(hosted)]
 use objc2_foundation::NSString;
+use objc2_quartz_core::CABasicAnimation;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 #[cfg(hosted)]
@@ -359,6 +360,7 @@ pub(super) struct ViewState {
     pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
     pub(super) follow_until: Cell<f64>,
+    pub(super) last_animation: RefCell<Option<Retained<CABasicAnimation>>>,
     pub(super) has_dragger: Cell<bool>,
     pub(super) drags_keyboard: Cell<bool>,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
