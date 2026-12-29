@@ -8,8 +8,9 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use super::gradle;
 use super::metadata::{Artifact, Needs, Release};
-use super::pom::Pom;
+use super::pom::{Pom, has_module};
 use super::version::Version;
 
 const GOOGLE: &str = "https://dl.google.com/android/maven2";
@@ -120,12 +121,27 @@ impl Repository {
     pub(super) fn needs(&mut self, releases: &[Release]) -> Result<Vec<Needs>> {
         let poms: Vec<_> = releases.iter().map(|it| described_by(it, "pom")).collect();
         self.bring(&poms)?;
+        let with_module = releases.iter().filter(|release| {
+            let pom = fs::read_to_string(self.file(&described_by(release, "pom")));
+            pom.is_ok_and(|pom| has_module(&pom))
+        });
+        let modules: Vec<_> = with_module.map(|it| described_by(it, "module")).collect();
+        self.bring(&modules)?;
         let needs = releases.iter().map(|it| self.needs_of(it));
         needs.collect()
     }
 
     fn needs_of(&mut self, release: &Release) -> Result<Needs> {
-        let mut needs = self.pom(release)?.needs(release);
+        let module = self.file(&described_by(release, "module"));
+        let mut needs = None;
+        if module.exists() {
+            let json = fs::read_to_string(&module)?;
+            needs = gradle::read(&json).with_context(|| module.display().to_string())?;
+        }
+        let mut needs = match needs {
+            Some(needs) => needs,
+            None => self.pom(release)?.needs(release),
+        };
         needs.constraints.extend(emptied_by(release));
         Ok(needs)
     }

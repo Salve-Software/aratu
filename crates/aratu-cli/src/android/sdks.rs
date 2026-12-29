@@ -1,6 +1,7 @@
 //! SDKs of others for Android, with all that they need, from the repositories of Maven.
 
 pub(super) mod archive;
+mod gradle;
 mod merge;
 mod metadata;
 mod pom;

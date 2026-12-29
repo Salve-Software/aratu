@@ -8,7 +8,12 @@ use super::metadata::{Artifact, Dependency, Excluded, Needs, Release};
 use super::version::Version;
 use crate::android::xml::Element;
 
+const HAS_MODULE: &str = "do_not_remove: published-with-gradle-metadata";
 const MOST_NESTED: usize = 8;
+
+pub(super) fn has_module(pom: &str) -> bool {
+    pom.contains(HAS_MODULE)
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Pom {
