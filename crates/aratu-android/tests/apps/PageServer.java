@@ -21,6 +21,7 @@ final class PageServer implements AutoCloseable {
     private static final Pattern VISITOR = Pattern.compile("\r\ncookie: visitor=(\\d+)", Pattern.CASE_INSENSITIVE);
 
     final List<String> asked = new CopyOnWriteArrayList<>();
+    volatile int visits;
     private final ServerSocket socket;
     private int visitors;
 
@@ -119,12 +120,13 @@ final class PageServer implements AutoCloseable {
         int number = cookie.find() ? Integer.parseInt(cookie.group(1)) : 0;
         boolean isKnown = number > 0 && number <= visitors;
         String newCookie = isKnown ? "" : "Set-Cookie: visitor=" + ++visitors + "; Max-Age=600\r\n";
+        visits++;
         return page("200 OK", newCookie, harborPage(isKnown ? "visitor " + number : "nobody"));
     }
 
     private String harborPage(String visitor) {
         return "<title>Harbor</title><meta name=viewport content='width=device-width'>"
-                + "<p>Known as " + visitor + "</p>"
+                + "<p>Visit " + visits + "</p><p>Known as " + visitor + "</p>"
                 + "<p id=found></p><script>found.textContent = 'Found ' + (localStorage.boat || 'nothing');"
                 + "localStorage.boat = 'a boat'</script>"
                 + "<p><a href='/leave'>Leave by a redirect</a></p>"

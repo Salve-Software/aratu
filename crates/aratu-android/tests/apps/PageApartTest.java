@@ -134,8 +134,10 @@ public final class PageApartTest extends BrowserTest {
         check("a frame may be from elsewhere", isAsked("GET /frame", "host: localhost"));
         for (String way : new String[] {"a redirect", "a window", "a form", "a form sent on"}) {
             server.asked.clear();
+            int before = server.visits;
             visit(server.harbor());
-            waitUntil("it is there again", () -> findStopped() == null && findText("Leave by a window") != null);
+            waitUntil("it is there again", () -> server.visits > before
+                    && findText("Visit " + server.visits) != null && findStopped() == null);
             tapInPage(() -> findNamed("Leave by " + way));
             waitFor("it to stop before " + way, this::findStopped);
             waitForText("Leave by " + way);
