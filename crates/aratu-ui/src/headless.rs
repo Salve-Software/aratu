@@ -2,6 +2,7 @@
 
 pub(crate) mod device;
 mod elsewhere;
+pub(crate) mod filling;
 mod launch;
 pub(crate) mod live;
 mod out_of_sight;
@@ -28,7 +29,7 @@ use aratu_shell::{
 
 use crate::element::source::Source;
 use crate::host::pictures::decoded::is_any_decoding;
-use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
+use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling, text_input};
 use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
@@ -290,6 +291,7 @@ impl Headless {
         environment::set_appearance(self.shown_appearance());
         self.lay_out();
         self.cover_app();
+        filling::hear(text_input::take_form_events());
     }
 
     fn forget_the_phone() {

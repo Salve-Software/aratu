@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use aratu_reactive::Signal;
-use aratu_shell::{EditState, Key, Modifiers, TextInput};
+use aratu_shell::{Autofill, EditState, Key, Modifiers, TextInput};
 use aratu_text::{Paragraph, Position, TextSystem};
 
 use super::field::Field;
@@ -336,6 +336,7 @@ impl Host {
         let autofill = self.fields.purpose;
         let typing = field.typing_for(autofill);
         Some(TextInput {
+            number: field.number.filter(|_| autofill != Autofill::Off),
             autofill,
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],

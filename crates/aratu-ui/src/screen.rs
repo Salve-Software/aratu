@@ -149,6 +149,9 @@ fn pass_requests(cx: &mut Cx) {
         Some(KeyboardRequest::Hide) => cx.hide_keyboard(),
         None => {}
     }
+    if let Some(form) = requests.form {
+        (form.tell)(cx);
+    }
     if requests.shows_another_screen {
         cx.screen_changed();
     } else if requests.says_something_else {

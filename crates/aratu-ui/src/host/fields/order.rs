@@ -124,6 +124,7 @@ impl Host {
         if std::mem::replace(&mut self.fields.is_order_known, true) {
             return;
         }
+        self.fields.order = self.fields.order.wrapping_add(1);
         let purpose = |hooks: &FormHooks| (hooks.purpose)(self);
         let purpose = self.fields.hooks.map_or(Autofill::Off, purpose);
         let now = (self.field_after_focused().is_some(), purpose);

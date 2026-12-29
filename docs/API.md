@@ -887,6 +887,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
 - `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.

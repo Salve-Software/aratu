@@ -60,6 +60,7 @@ pub(crate) struct Field {
     pub(crate) on_blur: Option<Submit>,
     pub(crate) typing: TypingSpec,
     pub(crate) return_key: Option<ReturnKey>,
+    pub(crate) number: Option<u32>,
     pub(crate) secure: bool,
     pub(crate) revealed: bool,
     pub(crate) multiline: bool,
@@ -108,6 +109,7 @@ impl Field {
             on_submit: spec.on_submit,
             on_blur: spec.on_blur,
             typing: spec.typing,
+            number: None,
             secure: spec.secure,
             revealed: false,
             multiline: spec.multiline,
@@ -132,6 +134,7 @@ impl Field {
 
     // A field that shows a text of its own has a new one when it is described with another.
     pub(crate) fn go_on_from(&mut self, before: Self) {
+        self.number = before.number;
         if self.value.is_none() && self.editing.text != before.editing.text {
             return;
         }

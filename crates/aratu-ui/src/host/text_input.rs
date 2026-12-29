@@ -3,12 +3,12 @@
 use std::time::Instant;
 
 use aratu_reactive::batch;
-use aratu_shell::{EditState, Input, Key, Modifiers, TextInput, clipboard};
+use aratu_shell::{EditState, FormEvent, Input, Key, Modifiers, TextInput, clipboard};
 
 use super::fields::selection::tell_selections;
 use super::fields::typing::{EditOutcome, Write};
 use super::kept::hooks;
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read, with};
 use crate::clock;
 use crate::headless::device::{set_test_clipboard, test_clipboard};
 use crate::tape::{self, fact};
@@ -94,6 +94,10 @@ pub(crate) fn compose(text: &str) {
 pub(crate) fn restore(state: EditState) {
     let edited = with(|host| host.restore_edit_state(state));
     apply_outcome(edited);
+}
+
+pub(crate) fn take_form_events() -> Vec<FormEvent> {
+    keeping_rest(Host::take_form_events)
 }
 
 pub(super) fn apply_outcome(edited: EditOutcome) {

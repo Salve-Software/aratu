@@ -192,9 +192,34 @@ pub struct StyledInput {
     pub can_redo: bool,
 }
 
-/// The focused text field, as given to the platform's text input.
+/// A field of the screen that a phone may fill in, with its number, which stays the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillableField {
+    pub number: u32,
+    pub autofill: Autofill,
+    pub keyboard: Keyboard,
+    pub frame: [f32; 4],
+    pub text: String,
+    pub is_multiline: bool,
+    pub is_enabled: bool,
+}
+
+/// What happens to the fields that a phone may fill in, once one of them had the focus.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FormEvent {
+    /// These are on the screen, in the order in which they are read.
+    Shown(Vec<FillableField>),
+    /// The one that is written in is somewhere else, as after its page was scrolled.
+    Moved { number: u32, frame: [f32; 4] },
+    /// Those with these numbers left, a field for a password among them, which the phone offers to save.
+    Done(Vec<u32>),
+}
+
+/// The focused text field, as given to the platform's text input. One that a phone may fill in has a
+/// number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
+    pub number: Option<u32>,
     pub autofill: Autofill,
     pub caret: [f32; 4],
     pub frame: [f32; 4],

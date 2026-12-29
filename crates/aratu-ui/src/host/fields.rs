@@ -3,6 +3,7 @@
 pub(crate) mod caret;
 pub(crate) mod field;
 mod focus;
+mod form;
 pub(crate) mod hooks;
 pub(crate) mod order;
 mod purpose;
@@ -32,6 +33,7 @@ use crate::clock;
 use crate::element::fields::{FieldSpec, Submit, widest_line};
 use crate::element::props::Prop;
 use field::{Field, FieldColors};
+use form::Form;
 use hooks::FormHooks;
 use selection::Tie;
 
@@ -44,8 +46,10 @@ pub(super) struct Fields {
     left: Vec<usize>,
     gone: Vec<(Submit, String)>,
     is_order_known: bool,
+    order: u32,
     leads_on: bool,
     purpose: Autofill,
+    pub(super) form: Form,
     pub(super) hooks: Option<&'static FormHooks>,
     pub(super) keyboard_request: Option<KeyboardRequest>,
     pub(super) blink_from: Instant,
@@ -69,8 +73,10 @@ impl Default for Fields {
             left: Vec::new(),
             gone: Vec::new(),
             is_order_known: true,
+            order: 0,
             leads_on: false,
             purpose: Autofill::Off,
+            form: Form::default(),
             hooks: None,
             keyboard_request: None,
             blink_from: clock::now(),

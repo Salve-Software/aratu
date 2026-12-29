@@ -394,6 +394,9 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         }
         host.come_to_rest(now, next_fade);
         host.wake_as_sight_changes(scene, now);
+        if let Some(hooks) = host.fields.hooks {
+            (hooks.follow)(host);
+        }
         if !has_settled {
             host.give_up();
         }

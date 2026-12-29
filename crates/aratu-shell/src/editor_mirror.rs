@@ -2,6 +2,7 @@ use crate::{Autofill, Capitalize, EditState, Keyboard, ReturnKey, StyledInput, T
 
 #[derive(Debug, Default, PartialEq)]
 struct Kind {
+    number: Option<u32>,
     autofill: Autofill,
     keyboard: Keyboard,
     capitalize: Capitalize,
@@ -27,6 +28,7 @@ pub(crate) enum EditorOverlay {
 impl EditorMirror {
     pub(crate) fn changed_input<'a>(&mut self, input: &'a TextInput) -> Option<&'a TextInput> {
         let kind = Kind {
+            number: input.number,
             autofill: input.autofill,
             keyboard: input.keyboard,
             capitalize: input.capitalize,
@@ -154,6 +156,7 @@ mod tests {
 
     fn input(text: &str) -> TextInput {
         TextInput {
+            number: None,
             autofill: Autofill::Off,
             caret: [0.0; 4],
             frame: [0.0; 4],
@@ -228,6 +231,7 @@ mod tests {
         );
         assert!(mirror.changed_input(&input("a")).is_some());
         let filled_in = TextInput {
+            number: Some(1),
             autofill: Autofill::Username,
             ..input("a")
         };

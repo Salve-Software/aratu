@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use aratu_shell::NativeView;
 
+use super::fields::hooks::FormHooks;
 use super::keyboard::KeyboardRequest;
 use super::{Host, keeping_rest};
 use crate::clock;
@@ -22,6 +23,7 @@ pub(crate) struct Wishes {
 pub(crate) struct Requests {
     pub(crate) native_views: Vec<(u32, Option<NativeView>)>,
     pub(crate) keyboard: Option<KeyboardRequest>,
+    pub(crate) form: Option<&'static FormHooks>,
     pub(crate) shows_another_screen: bool,
     pub(crate) says_something_else: bool,
 }
@@ -44,6 +46,7 @@ impl Host {
             needs_frame: !self.rest.holds || self.rest.has_work || self.needs_inertia_frames(),
             has_requests: has_views
                 || self.fields.keyboard_request.is_some()
+                || self.fields.form.has_news()
                 || self.accessibility.screen_changed
                 || self.accessibility.changed,
         }
@@ -67,6 +70,7 @@ pub(crate) fn take_requests() -> Requests {
     keeping_rest(|host| Requests {
         native_views: host.take_native_view_changes(),
         keyboard: host.take_keyboard_request(),
+        form: host.fields.hooks.filter(|_| host.fields.form.has_news()),
         shows_another_screen: std::mem::take(&mut host.accessibility.screen_changed),
         says_something_else: std::mem::take(&mut host.accessibility.changed),
     })

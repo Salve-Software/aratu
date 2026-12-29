@@ -1,6 +1,7 @@
 mod area;
 mod capitals;
 mod corrections;
+mod filled_in;
 mod focus;
 mod hint;
 mod input_method;
