@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use aratu_android::{ViewHandle, text_array};
+use aratu_android::{ViewHandle, run_on_main_thread, text_array};
 use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
@@ -61,6 +61,27 @@ const NATIVES: [NativeMethod; 9] = [
     },
 ];
 
+// Java knows the store of a private page by this number, and empties it once the page has ended.
+pub(crate) struct Store(jlong);
+
+impl Default for Store {
+    fn default() -> Self {
+        Self(next_id())
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let page = self.0;
+        run_on_main_thread(move |env, _activity| {
+            let class = env.find_class(jni_str!("dev/aratu/web/PrivateStore"))?;
+            let page = [JValue::Long(page)];
+            env.call_static_method(class, jni_str!("end"), jni_sig!("(J)V"), &page)?;
+            Ok(())
+        });
+    }
+}
+
 struct Client {
     id: jlong,
     events: Sender<PageEvent>,
@@ -76,8 +97,12 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     let id = next_id();
-    let rules = controller.borrow().rules.clone();
-    let view = NativeView::new(move |env, activity| create_view(env, activity, id));
+    let (rules, store) = {
+        let controller = controller.borrow();
+        let store = controller.store.as_ref().map(|store| store.0);
+        (controller.rules.clone(), store)
+    };
+    let view = NativeView::new(move |env, activity| create_view(env, activity, id, store));
     clients().push(Client {
         id,
         events,
@@ -96,13 +121,20 @@ fn create_view<'a>(
     env: &mut Env<'a>,
     activity: &JObject<'a>,
     id: jlong,
+    store: Option<jlong>,
 ) -> errors::Result<JObject<'a>> {
     let native = env.find_class(jni_str!("dev/aratu/web/Native"))?;
     // SAFETY: `native_method!` checks each signature, and the class declares these methods.
     unsafe { env.register_native_methods(&native, &NATIVES)? };
     let class = env.find_class(jni_str!("dev/aratu/web/PageView"))?;
-    let arguments = [JValue::Object(activity), JValue::Long(id)];
-    env.new_object(class, jni_sig!("(Landroid/content/Context;J)V"), &arguments)
+    let arguments = [
+        JValue::Object(activity),
+        JValue::Long(id),
+        JValue::Bool(store.is_some()),
+        JValue::Long(store.unwrap_or_default()),
+    ];
+    let signature = jni_sig!("(Landroid/content/Context;JZJ)V");
+    env.new_object(class, signature, &arguments)
 }
 
 fn clients() -> MutexGuard<'static, Vec<Client>> {

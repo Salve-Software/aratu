@@ -2012,6 +2012,7 @@ described: it ends with it.
 - `struct Page`: A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file that it cannot show, or to another app, opens there.
 - `Page::new()`: Creates an empty page.
 - `Page::from_url(url: impl Into<String>)`: Creates a page and loads a URL. iOS and Android only allow `https` by default.
+- `Page::private()`: Creates an empty page for a sign-in or a payment. It has no cookies, storage or cache of other pages, and its own are deleted when it ends. Make it while the screen is described.
 - `.element() -> Element`: Returns the element that shows the page. Set its size, and mount only one at a time.
 - `.load(request: impl Into<Request>)`: Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, which are for that site and not for one that it redirects to, or one by `post` with a `form`.
 - `.load_html(html: impl Into<String>)`

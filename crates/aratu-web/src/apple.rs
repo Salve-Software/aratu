@@ -9,7 +9,7 @@ mod messages;
 #[cfg_attr(not(target_os = "macos"), path = "apple/scrolling_ios.rs")]
 mod scrolling;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -49,13 +49,29 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::new(move |main| {
-        let rules = controller.borrow().rules.clone();
-        let web_view = WebView::new(main, events, rules);
+        let web_view = {
+            let controller = controller.borrow();
+            let store = controller.store.as_ref().map(Store::get);
+            WebView::new(main, events, controller.rules.clone(), store)
+        };
         let view = web_view.view.clone();
         controller.borrow_mut().attach(View::OfSystem(web_view));
         on_cleanup(move || controller.borrow_mut().detach());
         view
     })
+}
+
+// It is in memory only, and has to live as long as its page, which gets a new view each time that it is shown.
+#[derive(Default)]
+pub(crate) struct Store(OnceCell<Retained<AnyObject>>);
+
+impl Store {
+    fn get(&self) -> &AnyObject {
+        self.0.get_or_init(|| {
+            // SAFETY: this returns a new `WKWebsiteDataStore`, on the main thread.
+            unsafe { msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore] }
+        })
+    }
 }
 
 struct Heard {
@@ -126,7 +142,12 @@ pub(crate) struct WebView {
 }
 
 impl WebView {
-    fn new(main: MainThreadMarker, events: Sender<PageEvent>, rules: Rules) -> Self {
+    fn new(
+        main: MainThreadMarker,
+        events: Sender<PageEvent>,
+        rules: Rules,
+        store: Option<&AnyObject>,
+    ) -> Self {
         let delegate = Delegate::new(main, events.clone(), rules.clone());
         let observer = Observer::alloc(main).set_ivars(Heard {
             events,
@@ -138,6 +159,9 @@ impl WebView {
             let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
             let preferences: Retained<AnyObject> = msg_send![&*configuration, preferences];
             let () = msg_send![&*preferences, setElementFullscreenEnabled: true];
+            if let Some(store) = store {
+                let () = msg_send![&*configuration, setWebsiteDataStore: store];
+            }
             #[cfg(target_os = "ios")]
             let () = msg_send![&*configuration, setAllowsInlineMediaPlayback: true];
             let view: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];

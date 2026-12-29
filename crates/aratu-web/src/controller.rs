@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use aratu_ui::ReplySender;
 use aratu_ui::net::Request;
 
-use crate::Error;
 use crate::address::Place;
 use crate::rules::Rules;
 use crate::source::Source;
 use crate::view::View;
+use crate::{Error, platform};
 
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
 const MOST_REMEMBERED: usize = 4;
@@ -59,6 +59,7 @@ pub(crate) struct Controller<V = View> {
     listeners: Vec<(Listener, Handler)>,
     stop_handlers: Vec<Handler>,
     pub(crate) rules: Rules,
+    pub(crate) store: Option<platform::Store>,
 }
 
 impl<V> Default for Controller<V> {
@@ -74,6 +75,7 @@ impl<V> Default for Controller<V> {
             listeners: Vec::new(),
             stop_handlers: Vec::new(),
             rules: Rules::default(),
+            store: None,
         }
     }
 }

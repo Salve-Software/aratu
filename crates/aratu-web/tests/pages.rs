@@ -93,7 +93,7 @@ fn open(make: impl Fn() -> Page + 'static) -> (Headless, Page) {
 }
 
 fn sign_in(user: Signal<String>) -> Element {
-    let page = Page::new();
+    let page = Page::private();
     page.stop_at(["my-app://signed-in"], move |address| {
         let code = address
             .split(['=', '&'])
@@ -503,6 +503,12 @@ mod mistakes {
             page.load(Request::post(TERMS, "{}").header("Content-Type", "application/json"));
             page
         });
+    }
+
+    #[test]
+    #[should_panic(expected = "a private `Page` was made in a handler")]
+    fn a_private_page_ends_with_a_screen() {
+        let _ = Page::private();
     }
 
     #[test]

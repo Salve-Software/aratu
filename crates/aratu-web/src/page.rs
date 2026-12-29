@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use aratu_ui::net::Request;
 use aratu_ui::{
-    Element, Ignorable, Sender, Signal, ask_outside_as, listen_outside_as, native, now, signal,
-    unowned, untrack,
+    Element, Ignorable, Sender, Signal, ask_outside_as, listen_outside_as, native, now, owner,
+    signal, unowned, untrack,
 };
 
 use crate::address::Place;
@@ -13,7 +13,7 @@ use crate::controller::{Command, Controller, Handler};
 use crate::event::{LoadError, PageEvent, PageState, Scrolled, Seen};
 use crate::script::{self, Error};
 use crate::source::Source;
-use crate::view;
+use crate::{platform, view};
 
 /// A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file
 /// that it cannot show, or to another app, opens there.
@@ -62,6 +62,21 @@ impl Page {
     pub fn from_url(url: impl Into<String>) -> Self {
         let page = Self::new();
         page.load(url.into());
+        page
+    }
+
+    /// Creates an empty page for a sign-in or a payment. It has no cookies, storage or cache of other pages,
+    /// and its own are deleted when it ends. Make it while the screen is described.
+    #[track_caller]
+    pub fn private() -> Self {
+        debug_assert!(
+            owner().is_some(),
+            "a private `Page` was made in a handler, such as that of a tap, where nothing would end it and \
+             delete what it keeps. Make it while the screen is described, and call `page.load(…)` in the \
+             handler"
+        );
+        let page = Self::new();
+        page.controller().borrow_mut().store = Some(platform::Store::default());
         page
     }
 

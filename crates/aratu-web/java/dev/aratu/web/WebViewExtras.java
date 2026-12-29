@@ -1,10 +1,12 @@
 package dev.aratu.web;
 
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
@@ -14,9 +16,30 @@ import java.util.function.Consumer;
 final class WebViewExtras {
     private static final String GLUE = "org.chromium.support_lib_glue.SupportLibReflectionUtil";
     private static final String INTERFACE = "org.chromium.support_lib_boundary.%sBoundaryInterface";
+    private static final String STORES = "MULTI_PROFILE";
+    private static final String EMPTYING = "WEB_STORAGE_DELETE_BROWSING_DATA";
     private static final String WORDS = "WEB_MESSAGE_LISTENER";
 
     private WebViewExtras() {}
+
+    // Gives a new view a store of its own. False is for a web view from before 2025, which cannot empty one.
+    static boolean useStore(WebView view, String store) {
+        if (!offers(STORES, EMPTYING)) {
+            return false;
+        }
+        ask(providerOf(view), "WebViewProvider", "setProfile", store);
+        return true;
+    }
+
+    static void emptyStore(String store, Runnable onEmpty) {
+        Object stores = ask(factory(), "WebViewProviderFactory", "getProfileStore");
+        Object own = ask(stores, "ProfileStore", "getOrCreateProfile", store);
+        WebStorage storage = (WebStorage) ask(own, "Profile", "getWebStorage");
+        Object converter = ask(factory(), "WebViewProviderFactory", "getWebkitToCompatConverter");
+        Object emptied = ask(converter, "WebkitToCompatConverter", "convertWebStorage", storage);
+        Executor atOnce = Runnable::run;
+        ask(emptied, "WebStorage", "deleteBrowsingData", atOnce, onEmpty);
+    }
 
     // Has the pages of some sites say texts by an object with this name. The web view sees to it that no other has it.
     static boolean listen(WebView view, String name, String[] sites, Consumer<String> onText) {

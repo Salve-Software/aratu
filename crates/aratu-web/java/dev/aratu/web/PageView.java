@@ -36,19 +36,23 @@ final class PageView extends FrameLayout {
 
     private final long id;
     private final PageClient client;
+    private final PrivateStore store;
     private final List<Consumer<WebView>> listeners = new ArrayList<>();
     private MeasuredWebView webView;
     private FullScreen fullScreen;
+    private Runnable load;
     private int keyboardInset;
     private boolean isKeyboardMoving;
     private boolean isScrollFollowed;
+    private boolean isStoreReady;
     private boolean isTooOld;
     private boolean isLeaving;
 
-    PageView(Context context, long id) {
+    PageView(Context context, long id, boolean isPrivate, long page) {
         super(context);
         this.id = id;
         client = new PageClient(this, id);
+        store = isPrivate ? PrivateStore.of(page, WebViewExtras::emptyStore) : null;
         setBackgroundColor(Color.WHITE);
         setWindowInsetsAnimationCallback(new KeyboardCallback());
         createWebView();
@@ -57,6 +61,12 @@ final class PageView extends FrameLayout {
     @SuppressLint("SetJavaScriptEnabled")
     private void createWebView() {
         webView = new MeasuredWebView(getContext());
+        isStoreReady = store == null;
+        if (store != null && WebViewExtras.useStore(webView, store.name())) {
+            store.enter(this::loadWhatWaited);
+        } else {
+            isTooOld |= store != null;
+        }
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -105,18 +115,35 @@ final class PageView extends FrameLayout {
         }
     }
 
-    private void loadUnlessTooOld(String url, Runnable load) {
+    private void loadWhatWaited() {
+        isStoreReady = true;
+        if (load != null) {
+            load.run();
+            load = null;
+        }
+    }
+
+    private void loadOnceStoreIsReady(String url, Runnable load) {
         if (isTooOld) {
             Native.loadFailed(id, url, TOO_OLD, WebViewClient.ERROR_UNKNOWN);
-        } else {
+        } else if (isStoreReady) {
             load.run();
+        } else {
+            this.load = load;
         }
     }
 
     void replaceView() {
         removeView(webView);
-        webView.destroy();
+        destroyView();
         createWebView();
+    }
+
+    private void destroyView() {
+        webView.destroy();
+        if (store != null && !isTooOld) {
+            store.leave();
+        }
     }
 
     void listen(String name, String[] sites, int listener) {
@@ -152,12 +179,12 @@ final class PageView extends FrameLayout {
             named.put(headers[at], headers[at + 1]);
         }
         client.expect(url);
-        loadUnlessTooOld(url, () -> webView.loadUrl(url, named));
+        loadOnceStoreIsReady(url, () -> webView.loadUrl(url, named));
     }
 
     void loadForm(String url, byte[] form) {
         client.expect(url);
-        loadUnlessTooOld(url, () -> webView.postUrl(url, form));
+        loadOnceStoreIsReady(url, () -> webView.postUrl(url, form));
     }
 
     void openElsewhere(String link) {
@@ -165,7 +192,7 @@ final class PageView extends FrameLayout {
     }
 
     void loadHtml(String html, String address) {
-        loadUnlessTooOld(address, () -> webView.loadDataWithBaseURL(
+        loadOnceStoreIsReady(address, () -> webView.loadDataWithBaseURL(
                 address, html, "text/html", "utf-8", address));
     }
 
@@ -182,6 +209,7 @@ final class PageView extends FrameLayout {
     }
 
     void stop() {
+        load = null;
         webView.stopLoading();
     }
 
@@ -205,7 +233,7 @@ final class PageView extends FrameLayout {
         if (fullScreen != null) {
             fullScreen.dismiss();
         }
-        new Handler(Looper.getMainLooper()).post(webView::destroy);
+        new Handler(Looper.getMainLooper()).post(this::destroyView);
     }
 
     @Override

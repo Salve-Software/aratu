@@ -8,6 +8,9 @@ use aratu_ui::{NativeView, Sender};
 use crate::controller::{Command, Controller, Execute};
 use crate::event::PageEvent;
 
+#[derive(Default)]
+pub(crate) struct Store(());
+
 pub(crate) enum WebView {}
 
 impl Execute for WebView {
