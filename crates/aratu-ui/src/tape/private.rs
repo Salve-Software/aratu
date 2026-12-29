@@ -23,7 +23,7 @@ fn is_secret(name: &str) -> bool {
     SECRET_NAMES.iter().any(|part| name.contains(part))
 }
 
-fn hidden(value: &str) -> String {
+pub(crate) fn hidden(value: &str) -> String {
     char::from(HIDDEN).to_string().repeat(value.chars().count())
 }
 

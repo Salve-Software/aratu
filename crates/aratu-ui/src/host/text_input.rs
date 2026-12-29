@@ -25,7 +25,7 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
         return;
     }
     if key == Key::Character('v') && modifiers.command {
-        if let Some(pasted) = read_clipboard() {
+        if let Some(pasted) = read_clipboard(clipboard::read, is_secret_written) {
             type_text(&pasted);
         }
         return;
@@ -34,16 +34,19 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
     apply_outcome(edited);
 }
 
-fn read_clipboard() -> Option<String> {
+pub(crate) fn read_clipboard(
+    ask: fn() -> Option<String>,
+    is_secret: fn() -> bool,
+) -> Option<String> {
     if clock::is_of_test() {
         test_clipboard()
-    } else if tape::is_on() && is_secret_written() {
-        let read = clipboard::read().filter(|_| !tape::is_playing());
+    } else if tape::is_on() && is_secret() {
+        let read = ask().filter(|_| !tape::is_playing());
         let count = || read.as_ref().map(|text| text.chars().count());
         let count = fact(|| "letters on the clipboard".into(), count);
         read.or_else(|| Some(HIDDEN_LETTER.repeat(count?)))
     } else {
-        fact(|| "clipboard".into(), clipboard::read)
+        fact(|| "clipboard".into(), ask)
     }
 }
 
@@ -52,6 +55,10 @@ fn is_secret_written() -> bool {
         let field = host.fields.focused.map(|node| &host.fields[node]);
         field.is_some_and(|field| field.secure)
     })
+}
+
+pub(crate) fn has_secure_field() -> bool {
+    read(Host::has_secure_field)
 }
 
 pub(crate) fn without_secrets(input: &Input) -> Input {

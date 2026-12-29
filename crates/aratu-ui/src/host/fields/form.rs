@@ -165,6 +165,11 @@ impl Host {
         mem::take(&mut self.fields.form.events)
     }
 
+    pub(crate) fn has_secure_field(&self) -> bool {
+        let mut fields = self.fields.by_node.values();
+        fields.any(|field| field.secure)
+    }
+
     fn is_field_seen(&self, node: usize) -> bool {
         let mut outward = self.ancestors(Some(node));
         self.fields.by_node.contains_key(&node)

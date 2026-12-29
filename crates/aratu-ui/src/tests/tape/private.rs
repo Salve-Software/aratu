@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::Config;
+use crate::host::text_input::{has_secure_field, read_clipboard};
 
 const PASSWORD: &str = "maré-alta-42";
 
@@ -65,4 +66,24 @@ fn a_password_that_the_phone_fills_in_is_not_on_the_tape() {
     assert_eq!(replay.find("Name").expect("the field").value, "Ana");
     assert!(replay.find("12 letters").is_some(), "{:?}", replay.read());
     assert_eq!(replay.difference(), None);
+}
+
+#[test]
+fn what_is_pasted_where_a_password_is_asked_for_is_not_on_the_tape() {
+    let app = || {
+        run(Config::default(), || {
+            let password = signal(String::new());
+            let copied = || read_clipboard(|| Some(PASSWORD.into()), has_secure_field);
+            let paste = move || password.set(copied().unwrap_or_default());
+            let count = move || format!("{} letters", password.with(|it| it.chars().count()));
+            column()
+                .child(text("Paste").height(40.0).on_tap(paste))
+                .child(text_input(password).secure().height(40.0))
+                .child(text(count))
+        })
+    };
+    let tape = used(app, tap(40, 30.0, 20.0), 300);
+    assert!(!holds(&tape, PASSWORD) && !holds(&tape, "alta"));
+    let replay = played(&tape, app);
+    assert!(replay.find("12 letters").is_some(), "{:?}", replay.read());
 }

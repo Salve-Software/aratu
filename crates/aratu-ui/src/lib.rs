@@ -33,6 +33,7 @@ mod native;
 pub mod net;
 mod node;
 mod of_tests;
+mod paste;
 mod phrases;
 mod place;
 mod reorder;
@@ -187,6 +188,8 @@ pub use native::native;
 pub use net::fetch;
 pub use net::network::is_online;
 pub use node::Node;
+#[doc(hidden)]
+pub use paste::{PasteLook, copied_text, paste_control};
 #[doc(hidden)]
 pub use phrases::Phrase;
 #[doc(hidden)]
