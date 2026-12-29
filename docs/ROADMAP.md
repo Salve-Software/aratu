@@ -364,7 +364,8 @@ The goals beyond the phases:
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
   the tool (ADR-0142); not tried on a phone yet
-- [ ] SDKs of others on Android: an `.aar`, and what it needs from a repository
+- [x] SDKs of others on Android: an `.aar` or a `.jar`, and what it needs from the repositories of Maven, without
+  Gradle (ADR-0151)
 - [ ] A widget of the home screen that has the data of the app, on both phones
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
