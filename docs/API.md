@@ -2040,7 +2040,8 @@ A script in the page says something by `app.postMessage("…")`, and the app hea
 `page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.
 `page.evaluate("document.title").await` asks the page. `show(move || page.has_reached_end(), agree)` brings a button
 once the last line of the terms has been in sight. A page whose script brings the text after it has loaded is short
-until then, and counts as read: let such a page say by a message that it was.
+until then, and counts as read: let such a page say by a message that it was. On a Mac nobody tells how far a PDF is
+scrolled, so it is never read to its end there.
 
 In a test a page loads from `net::respond_with`, and `web::follow_link("/allow")` taps a link in it. An answer with the
 status 302 and a `Location` sends it on, to an address that a rule catches as well. `web::post_message("app", "…")`,
