@@ -21,7 +21,7 @@ mod nav_bar;
 mod number_field;
 mod progress_bar;
 mod radio_group;
-mod refresh;
+mod refreshable;
 mod reorder;
 mod search_field;
 mod segmented;
@@ -230,8 +230,8 @@ const LISTS: &[Sample] = &[
     sample(
         "Pull to refresh",
         "Loads a list again when it is pulled down and let go.",
-        include_str!("samples/refresh.rs"),
-        refresh::sample,
+        include_str!("samples/refreshable.rs"),
+        refreshable::sample,
     ),
     sample(
         "Swipe actions",

@@ -26,7 +26,7 @@ pub(super) const CONTROLS: &[Sample] = samples_in!(
     "components/src/samples":
     "avatar" "badge" "button" "calendar" "calendar_view" "card" "checkbox" "context_menu" "dialog"
     "disabled" "empty_state" "floating" "icon" "icon_button" "list_row" "looks" "menu" "nav_bar"
-    "number_field" "progress_bar" "radio_group" "refresh" "reorder" "search_field" "segmented"
+    "number_field" "progress_bar" "radio_group" "refreshable" "reorder" "search_field" "segmented"
     "sheet" "slider" "spinner" "stepper" "stops" "swipe" "switch" "tab_view" "text" "text_field"
     "theme" "time_picker" "toast" "wheel"
 );
