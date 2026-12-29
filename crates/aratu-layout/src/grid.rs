@@ -317,10 +317,15 @@ impl<'a> PixelStyle<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn relative_offset(self, whole: [f32; 2]) -> [f32; 2] {
         if self.rare().is_none() {
             return [0.0; 2];
         }
+        self.offset_by_insets(whole)
+    }
+
+    fn offset_by_insets(self, whole: [f32; 2]) -> [f32; 2] {
         let (before, after) = (self.insets_before(whole), self.insets_after(whole));
         [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
