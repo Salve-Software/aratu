@@ -26,7 +26,10 @@ impl Source {
         let request = request.map_err(|_| "a file of the request of this page cannot be read")?;
         let can_be_asked = match request.method {
             Method::Get => request.body.is_empty(),
-            Method::Post => matches!(&request.headers[..], [kind] if is_kind_of_form(kind)),
+            Method::Post => {
+                let is_form = matches!(&request.headers[..], [kind] if is_kind_of_form(kind));
+                is_form && request.body.is_ascii()
+            }
             _ => false,
         };
         if can_be_asked {

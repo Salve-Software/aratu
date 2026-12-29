@@ -20,7 +20,9 @@ import android.widget.FrameLayout;
 
 import dev.aratu.AratuDelegate;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -133,6 +135,43 @@ final class PageView extends FrameLayout {
         }
     }
 
+    void execute(String command, String[] texts, long number) {
+        switch (command) {
+            case "load":
+                load(texts);
+                break;
+            case "loadForm":
+                loadForm(texts[0], texts[1]);
+                break;
+            case "loadHtml":
+                loadHtml(texts[0], texts.length > 1 ? texts[1] : null);
+                break;
+            case "goBack":
+                webView.goBack();
+                break;
+            case "goForward":
+                webView.goForward();
+                break;
+            case "reload":
+                webView.reload();
+                break;
+            case "stop":
+                stop();
+                break;
+            case "followScroll":
+                followScroll();
+                break;
+            case "listen":
+                listen(texts[0], Arrays.copyOfRange(texts, 1, texts.length), (int) number);
+                break;
+            case "evaluate":
+                evaluate(texts[0], number);
+                break;
+            default:
+                throw new IllegalArgumentException(command);
+        }
+    }
+
     void replaceView() {
         removeView(webView);
         destroyView();
@@ -146,7 +185,7 @@ final class PageView extends FrameLayout {
         }
     }
 
-    void listen(String name, String[] sites, int listener) {
+    private void listen(String name, String[] sites, int listener) {
         Consumer<WebView> listen = view -> isTooOld |= !WebViewExtras.listen(
                 view, name, sites, text -> Native.said(id, listener, text));
         listeners.add(listen);
@@ -170,50 +209,40 @@ final class PageView extends FrameLayout {
         }
     }
 
-    void load(String url, String[] headers) {
+    private void load(String... urlAndHeaders) {
+        String url = urlAndHeaders[0];
         if ("javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
             return;
         }
         Map<String, String> named = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        for (int at = 0; at < headers.length; at += 2) {
-            named.put(headers[at], headers[at + 1]);
+        for (int at = 1; at < urlAndHeaders.length; at += 2) {
+            named.put(urlAndHeaders[at], urlAndHeaders[at + 1]);
         }
         client.expect(url);
         loadOnceStoreIsReady(url, () -> webView.loadUrl(url, named));
     }
 
-    void loadForm(String url, byte[] form) {
+    private void loadForm(String url, String form) {
         client.expect(url);
-        loadOnceStoreIsReady(url, () -> webView.postUrl(url, form));
+        byte[] sent = form.getBytes(StandardCharsets.US_ASCII);
+        loadOnceStoreIsReady(url, () -> webView.postUrl(url, sent));
     }
 
     void openElsewhere(String link) {
-        OtherApps.open(getContext(), link, page -> load(page, new String[0]));
+        OtherApps.open(getContext(), link, this::load);
     }
 
-    void loadHtml(String html, String address) {
+    private void loadHtml(String html, String address) {
         loadOnceStoreIsReady(address, () -> webView.loadDataWithBaseURL(
                 address, html, "text/html", "utf-8", address));
     }
 
-    void goBack() {
-        webView.goBack();
-    }
-
-    void goForward() {
-        webView.goForward();
-    }
-
-    void reload() {
-        webView.reload();
-    }
-
-    void stop() {
+    private void stop() {
         load = null;
         webView.stopLoading();
     }
 
-    void followScroll() {
+    private void followScroll() {
         isScrollFollowed = true;
         webView.follow(sides -> Native.pageScrolled(id, sides));
     }
@@ -226,7 +255,7 @@ final class PageView extends FrameLayout {
         webView.measure();
     }
 
-    void evaluate(String script, long scriptId) {
+    private void evaluate(String script, long scriptId) {
         webView.evaluateJavascript(script, result -> Native.scriptFinished(id, scriptId, result));
     }
 

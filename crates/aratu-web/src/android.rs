@@ -1,15 +1,15 @@
 //! `android.webkit.WebView`, which lives on the main thread, away from the thread of the app.
 
 use std::cell::RefCell;
+use std::iter;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use aratu_android::{ViewHandle, run_on_main_thread, text_array};
 use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
-use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
@@ -151,77 +151,43 @@ pub(crate) struct WebView {
 }
 
 impl WebView {
-    fn call(&self, method: &'static JNIStr) {
+    fn tell(&self, command: &'static str, texts: Vec<String>, number: jlong) {
         self.view.run(move |env, view| {
-            env.call_method(view, method, jni_sig!("()V"), &[])?;
+            let command = env.new_string(command)?;
+            let texts = text_array(env, &texts)?;
+            let arguments = [
+                JValue::Object(&command),
+                JValue::Object(&texts),
+                JValue::Long(number),
+            ];
+            let signature = jni_sig!("(Ljava/lang/String;[Ljava/lang/String;J)V");
+            env.call_method(view, jni_str!("execute"), signature, &arguments)?;
             Ok(())
         });
     }
 
     fn load(&self, request: Request) {
-        self.view.run(move |env, view| {
-            let url = env.new_string(&request.url)?;
-            if request.method == Method::Post {
-                let form = env.byte_array_from_slice(&request.body)?;
-                let arguments = [JValue::Object(&url), JValue::Object(&form)];
-                let signature = jni_sig!("(Ljava/lang/String;[B)V");
-                env.call_method(view, jni_str!("loadForm"), signature, &arguments)?;
-                return Ok(());
-            }
-            let headers = request.headers.into_iter();
-            let headers: Vec<String> = headers.flat_map(|(name, value)| [name, value]).collect();
-            let headers = text_array(env, &headers)?;
-            let arguments = [JValue::Object(&url), JValue::Object(&headers)];
-            let signature = jni_sig!("(Ljava/lang/String;[Ljava/lang/String;)V");
-            env.call_method(view, jni_str!("load"), signature, &arguments)?;
-            Ok(())
-        });
-    }
-
-    fn load_html(&self, html: Arc<str>, address: Option<String>) {
-        self.view.run(move |env, view| {
-            let html = env.new_string(html)?;
-            let address = match address {
-                Some(address) => env.new_string(address)?.into(),
-                None => JObject::null(),
-            };
-            let arguments = [JValue::Object(&html), JValue::Object(&address)];
-            let signature = jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V");
-            env.call_method(view, jni_str!("loadHtml"), signature, &arguments)?;
-            Ok(())
-        });
-    }
-
-    fn hear(&self, listener: &Listener) {
-        let sites: Vec<String> = listener.sites.iter().map(Place::site).collect();
-        let (name, number) = (listener.name.clone(), listener.number as jint);
-        self.view.run(move |env, view| {
-            let name = env.new_string(name)?;
-            let sites = text_array(env, &sites)?;
-            let arguments = [
-                JValue::Object(&name),
-                JValue::Object(&sites),
-                JValue::Int(number),
-            ];
-            let signature = jni_sig!("(Ljava/lang/String;[Ljava/lang/String;I)V");
-            env.call_method(view, jni_str!("listen"), signature, &arguments)?;
-            Ok(())
-        });
+        if request.method == Method::Post {
+            let form = String::from_utf8_lossy(&request.body).into_owned();
+            return self.tell("loadForm", vec![request.url, form], 0);
+        }
+        let headers = request.headers.into_iter();
+        let headers = headers.flat_map(|(name, value)| [name, value]);
+        self.tell("load", iter::once(request.url).chain(headers).collect(), 0);
     }
 
     fn evaluate(&self, script: &str, reply: ScriptReply) {
-        let script = wrap_script(script);
         let script_id = next_id();
         if let Some(client) = clients().iter_mut().find(|client| client.id == self.id) {
             client.scripts.push((script_id, reply));
         }
-        self.view.run(move |env, view| {
-            let script = env.new_string(script)?;
-            let arguments = [JValue::Object(&script), JValue::Long(script_id)];
-            let signature = jni_sig!("(Ljava/lang/String;J)V");
-            env.call_method(view, jni_str!("evaluate"), signature, &arguments)?;
-            Ok(())
-        });
+        self.tell("evaluate", vec![wrap_script(script)], script_id);
+    }
+
+    fn hear(&self, listener: &Listener) {
+        let sites = listener.sites.iter().map(Place::site);
+        let texts = iter::once(listener.name.clone()).chain(sites).collect();
+        self.tell("listen", texts, listener.number as jlong);
     }
 }
 
@@ -229,12 +195,15 @@ impl Execute for WebView {
     fn execute(&self, command: Command) {
         match command {
             Command::Load(Source::Request(request)) => self.load(request),
-            Command::Load(Source::Html { html, address }) => self.load_html(html, address),
-            Command::Back => self.call(jni_str!("goBack")),
-            Command::Forward => self.call(jni_str!("goForward")),
-            Command::Reload => self.call(jni_str!("reload")),
-            Command::Stop => self.call(jni_str!("stop")),
-            Command::FollowScroll => self.call(jni_str!("followScroll")),
+            Command::Load(Source::Html { html, address }) => {
+                let texts = iter::once(html.to_string()).chain(address).collect();
+                self.tell("loadHtml", texts, 0);
+            }
+            Command::Back => self.tell("goBack", Vec::new(), 0),
+            Command::Forward => self.tell("goForward", Vec::new(), 0),
+            Command::Reload => self.tell("reload", Vec::new(), 0),
+            Command::Stop => self.tell("stop", Vec::new(), 0),
+            Command::FollowScroll => self.tell("followScroll", Vec::new(), 0),
             Command::Listen(listener) => self.hear(&listener),
             Command::Evaluate(script, reply) => self.evaluate(&script, reply),
         }
