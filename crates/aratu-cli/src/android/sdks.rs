@@ -54,6 +54,10 @@ impl Sdks {
         Ok(libraries)
     }
 
+    pub(super) fn rules(&self) -> Vec<PathBuf> {
+        self.0.iter().filter_map(Parts::rules).collect()
+    }
+
     pub(super) fn manifest_with(&self, app: String, project: &Project) -> Result<String> {
         if self.is_empty() {
             return Ok(app);

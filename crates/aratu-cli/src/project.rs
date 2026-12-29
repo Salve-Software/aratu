@@ -51,6 +51,7 @@ struct AndroidSettings {
     sdks: Vec<String>,
     placeholders: BTreeMap<String, String>,
     without: BTreeSet<String>,
+    rules: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -152,6 +153,7 @@ pub(crate) struct AndroidSdks {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) placeholders: BTreeMap<String, String>,
     pub(crate) without: BTreeSet<String>,
+    pub(crate) rules: Vec<PathBuf>,
 }
 
 impl AndroidSdks {
@@ -160,6 +162,8 @@ impl AndroidSdks {
         self.files.splice(0..0, files);
         self.placeholders.append(&mut settings.placeholders);
         self.without.append(&mut settings.without);
+        let rules = settings.rules.take();
+        self.rules.extend(rules.map(|rules| package.join(rules)));
     }
 }
 

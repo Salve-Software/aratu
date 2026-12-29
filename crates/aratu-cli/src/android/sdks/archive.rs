@@ -69,6 +69,11 @@ impl Parts {
     pub(crate) fn symbols(&self) -> Option<PathBuf> {
         self.part("R.txt")
     }
+
+    // Those in a `.jar` are found by the shrinker, which also knows for which of its versions each one is.
+    pub(crate) fn rules(&self) -> Option<PathBuf> {
+        self.part("proguard.txt")
+    }
 }
 
 fn jars_in(folder: &Path) -> Result<Vec<PathBuf>> {

@@ -41,12 +41,20 @@ impl Sdk {
     }
 
     pub(crate) fn build_tool(&self, name: &str) -> Result<Command> {
-        let has_tool = |directory: &Path| tool(directory, name).exists();
-        let newest = newest(&self.0.join("build-tools"), has_tool);
-        let directory = newest.ok_or_else(|| self.missing("Android SDK Build-Tools"))?;
-        let mut command = Command::new(tool(&directory, name));
+        let mut command = Command::new(tool(&self.build_tools(name)?, name));
         command.envs(java_home().map(|home| ("JAVA_HOME", home)));
         Ok(command)
+    }
+
+    fn build_tools(&self, name: &str) -> Result<PathBuf> {
+        let has_tool = |directory: &Path| tool(directory, name).exists();
+        let newest = newest(&self.0.join("build-tools"), has_tool);
+        newest.ok_or_else(|| self.missing("Android SDK Build-Tools"))
+    }
+
+    // The archive of the converter has the shrinker too.
+    pub(crate) fn shrinker(&self) -> Result<PathBuf> {
+        Ok(self.build_tools("d8")?.join("lib/d8.jar"))
     }
 
     pub(crate) fn android_jar(&self) -> Result<PathBuf> {

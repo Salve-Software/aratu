@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use object::{NameOrOrdinal, Object};
 
-use super::code::{self, Code};
+use super::code::{self, Code, Told};
 use super::sdk::Sdk;
 use super::sdks::Sdks;
 use super::{manifest, resources};
 use crate::cache::write_if_changed;
 use crate::command::run;
 use crate::project::Project;
+use crate::symbols;
 
 const ENTRY: &[u8] = b"Java_dev_aratu_Native_run";
 
@@ -58,8 +59,14 @@ pub(super) fn link(
         parts.join("AndroidManifest.xml"),
         sdks.manifest_with(manifest, project)?,
     )?;
-    let (archive, numbers) = link_resources(project, sdk, &sdks, format, &parts)?;
-    let code = code::pack(project, sdk, &sdks, &numbers, &parts)?;
+    let (archive, told) = link_resources(project, sdk, &sdks, format, &parts)?;
+    let mut code = code::pack(project, sdk, (&sdks, &told), &parts, contents.is_debuggable)?;
+    if let Some(names) = &mut code.names {
+        let kept = symbols::directory_for(project, directory).join("mapping.txt");
+        fs::create_dir_all(kept.parent().unwrap_or(directory))?;
+        fs::copy(&names, &kept)?;
+        *names = kept;
+    }
     let mut libraries = contents.libraries.clone();
     libraries.extend(sdks.libraries(contents.abi)?);
     Ok(Linked {
@@ -75,7 +82,7 @@ fn link_resources(
     sdks: &Sdks,
     format: Format,
     parts: &Path,
-) -> Result<(PathBuf, PathBuf)> {
+) -> Result<(PathBuf, Told)> {
     let archive = parts.join("linked.zip");
     let mut link = sdk.build_tool("aapt2")?;
     link.arg("link").arg("-o").arg(&archive);
@@ -96,14 +103,19 @@ fn link_resources(
     {
         link.arg("-R").arg(resources);
     }
-    let told = parts.join("linked.txt");
-    link.arg("--output-text-symbols").arg(&told);
+    let [numbers, rules] = ["linked.txt", "linked.pro"].map(|name| parts.join(name));
+    link.arg("--output-text-symbols").arg(&numbers);
+    link.arg("--proguard").arg(&rules);
     run(link
         .arg("--manifest")
         .arg(parts.join("AndroidManifest.xml")))?;
-    let numbers = parts.join("R.txt");
-    write_if_changed(&numbers, &fs::read(told)?)?;
-    Ok((archive, numbers))
+    let told = Told {
+        numbers: parts.join("R.txt"),
+        rules: parts.join("named.pro"),
+    };
+    write_if_changed(&told.numbers, &fs::read(numbers)?)?;
+    write_if_changed(&told.rules, &fs::read(rules)?)?;
+    Ok((archive, told))
 }
 
 impl Linked {

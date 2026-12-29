@@ -18,6 +18,7 @@ use crate::project::Project;
 // The rules of this version of `bundletool` are the ones that Google Play follows.
 const BUNDLETOOL_VERSION: &str = "1.18.3";
 const SYMBOLS: &str = "BUNDLE-METADATA/com.android.tools.build.debugsymbols";
+const NAMES_OF_CLASSES: &str = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map";
 const PAGES_OF_16_KB: u8 = 2;
 const ARM64_V8A: u8 = 3;
 const X86_64: u8 = 6;
@@ -66,6 +67,9 @@ pub(super) fn pack(
     }
     for file in symbols {
         add(file, named(file, SYMBOLS))?;
+    }
+    if let Some(names) = &linked.code.names {
+        add(names, NAMES_OF_CLASSES.into())?;
     }
     archive.finish()?;
 
