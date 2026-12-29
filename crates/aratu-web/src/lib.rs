@@ -15,6 +15,7 @@ mod apple;
 mod controller;
 mod event;
 mod page;
+mod rules;
 mod script;
 mod source;
 mod test_browser;

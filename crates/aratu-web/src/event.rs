@@ -64,6 +64,7 @@ pub(crate) enum PageEvent {
     Finished,
     Failed(LoadError),
     Scrolled(Scrolled),
+    Caught { rule: usize, address: String },
     ProcessEnded,
 }
 
@@ -76,9 +77,9 @@ impl PageEvent {
     fn without_secrets(&self) -> Self {
         let mut event = self.clone();
         match &mut event {
-            Self::Changed(PageState { url, .. }) | Self::Failed(LoadError { url, .. }) => {
-                *url = address_without_values(url);
-            }
+            Self::Changed(PageState { url: address, .. })
+            | Self::Failed(LoadError { url: address, .. })
+            | Self::Caught { address, .. } => *address = address_without_values(address),
             Self::Arrived { .. } | Self::Finished | Self::Scrolled(_) | Self::ProcessEnded => {}
         }
         event
@@ -104,10 +105,11 @@ mod tests {
                 ..PageState::default()
             }),
             PageEvent::Failed(LoadError {
-                url: address,
+                url: address.clone(),
                 message: "no connection".into(),
                 code: -6,
             }),
+            PageEvent::Caught { rule: 1, address },
         ];
         for event in events {
             let told = format!("{:?}", on_a_tape(&event));

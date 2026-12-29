@@ -1,4 +1,5 @@
-//! Addresses as a browser reads them.
+//! Addresses as a browser reads them, and the places that an app names. What is not understood is in no
+//! place.
 
 const DEFAULT_PORTS: [(&str, u16); 2] = [("http", 80), ("https", 443)];
 
@@ -111,6 +112,88 @@ pub(crate) fn address_of_link(page: &str, link: &str) -> String {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Host {
+    name: String,
+    is_for_subdomains: bool,
+}
+
+impl Host {
+    fn has(&self, host: &str) -> bool {
+        if !self.is_for_subdomains {
+            return host == self.name;
+        }
+        let before = host.strip_suffix(&self.name);
+        before.is_some_and(|before| before.len() > 1 && before.ends_with('.'))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    scheme: String,
+    host: Option<Host>,
+    port: Option<u16>,
+    path: Vec<String>,
+}
+
+impl Place {
+    pub(crate) fn read(text: &str) -> Result<Self, &'static str> {
+        if text.contains(['?', '#']) {
+            return Err("what follows a `?` or a `#` does not count, so leave it out");
+        }
+        let address = Address::read(text).ok_or(
+            "it begins with a scheme and has no spaces, as `https://pay.example` or `my-app://signed-in`",
+        )?;
+        let name = address.host.unwrap_or_default();
+        let (is_for_subdomains, name) = match name.strip_prefix("*.") {
+            Some(domain) => (true, domain.to_owned()),
+            None => (false, name),
+        };
+        if name.contains('*') {
+            return Err("a `*` stands for what is before a domain, as in `https://*.pay.example`");
+        }
+        if !name.is_ascii() {
+            return Err("a browser writes this name in letters of ASCII, as `xn--…`");
+        }
+        let mut path = segments(&address.path);
+        if path.last().is_some_and(String::is_empty) {
+            path.pop();
+        }
+        Ok(Self {
+            scheme: address.scheme,
+            host: Some(Host {
+                name,
+                is_for_subdomains,
+            })
+            .filter(|host| !host.name.is_empty()),
+            port: address.port,
+            path,
+        })
+    }
+
+    pub(crate) fn has(&self, address: &str) -> bool {
+        Address::read(address).is_some_and(|address| {
+            self.scheme == address.scheme
+                && self.port == address.port
+                && self.has_host(address.host.as_deref())
+                && self.has_path(&address.path)
+        })
+    }
+
+    fn has_host(&self, host: Option<&str>) -> bool {
+        match &self.host {
+            Some(own) => host.is_some_and(|host| own.has(host)),
+            None => self.path.is_empty() || host.is_none_or(str::is_empty),
+        }
+    }
+
+    // A server may take `%2e%2e%2f` for the `../` that a browser has resolved, so both ways have to lead there.
+    fn has_path(&self, path: &str) -> bool {
+        let is_under = |path: &str| segments(path).starts_with(&self.path);
+        self.path.is_empty() || is_under(path) && is_under(&unhidden(path))
+    }
+}
+
 fn segments(path: &str) -> Vec<String> {
     let mut segments = Vec::new();
     for segment in path.strip_prefix('/').unwrap_or(path).split('/') {
@@ -123,9 +206,149 @@ fn segments(path: &str) -> Vec<String> {
     segments
 }
 
+fn unhidden(path: &str) -> String {
+    let hidden = [("%2e", "."), ("%2f", "/"), ("%5c", "/")];
+    hidden
+        .into_iter()
+        .fold(path.to_owned(), |path, (code, letter)| {
+            path.replace(code, letter)
+                .replace(&code.to_ascii_uppercase(), letter)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is_in(place: &str, address: &str) -> bool {
+        Place::read(place).expect(place).has(address)
+    }
+
+    #[test]
+    fn a_site_has_all_of_its_pages() {
+        for address in [
+            "https://pay.example",
+            "https://pay.example/",
+            "HTTPS://PAY.example:443/cards?next=https://evil.example#top",
+            "https://ana:secret@pay.example/cards",
+        ] {
+            assert!(is_in("https://pay.example", address), "{address}");
+            assert!(is_in("https://pay.example/", address), "{address}");
+        }
+    }
+
+    #[test]
+    fn what_only_looks_like_a_site_is_not_it() {
+        for address in [
+            "https://pay.example.evil.example",
+            "https://evil.example/pay.example",
+            "https://evilpay.example",
+            "https://pay.example@evil.example",
+            "https://pay.example:443@evil.example/",
+            "https://evil.example?@pay.example/",
+            "https://evil.example#@pay.example/",
+            "https://evil.example\\@pay.example/",
+            "https://pay.example\\.evil.example/",
+            "https://pay.example./",
+            "https://pay.example:8443/",
+            "https://pay.example:99999/",
+            "https://a.pay.example/",
+            "https://\tpay.example/",
+            "http://pay.example/",
+            "https:pay.example/",
+            "https:///pay.example/",
+            "pay.example",
+            "",
+        ] {
+            assert!(!is_in("https://pay.example", address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_star_stands_for_subdomains_and_not_for_the_domain() {
+        let place = "https://*.pay.example";
+        assert!(is_in(place, "https://a.pay.example/x"));
+        assert!(is_in(place, "https://a.b.pay.example"));
+        for address in [
+            "https://pay.example",
+            "https://.pay.example",
+            "https://evilpay.example",
+            "https://a.pay.example.evil.example",
+            "http://a.pay.example",
+        ] {
+            assert!(!is_in(place, address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_port_is_the_usual_one_unless_it_is_named() {
+        assert!(is_in("http://localhost", "http://localhost:80/"));
+        assert!(is_in("http://localhost:8123", "http://localhost:8123/a"));
+        assert!(!is_in("http://localhost:8123", "http://localhost/a"));
+        assert!(is_in("https://[::1]:8123", "https://[::1]:8123/a"));
+        assert!(!is_in("https://[::1]", "https://[::1]:8123/a"));
+    }
+
+    #[test]
+    fn a_path_counts_up_to_a_slash() {
+        let place = "https://shop.example/done";
+        for address in [
+            "https://shop.example/done",
+            "https://shop.example/done/",
+            "https://shop.example/done?order=7",
+            "https://shop.example/done/7#top",
+            "https://shop.example/a/../done",
+            "https://shop.example/done/a%2Fb",
+        ] {
+            assert!(is_in(place, address), "{address}");
+            assert!(is_in("https://shop.example/done/", address), "{address}");
+        }
+        for address in [
+            "https://shop.example/",
+            "https://shop.example/doner",
+            "https://shop.example/done-not",
+            "https://shop.example/Done",
+            "https://shop.example//done",
+            "https://shop.example/done/../other",
+            "https://shop.example/done/..",
+            "https://shop.example/done/%2e%2E/other",
+            "https://shop.example/done/..%2Fother",
+            "https://shop.example/done/..%5cother",
+        ] {
+            assert!(!is_in(place, address), "{address}");
+        }
+    }
+
+    #[test]
+    fn an_app_has_addresses_of_its_own() {
+        let place = "my-app://signed-in";
+        assert!(is_in(place, "my-app://signed-in?code=4/0Ab"));
+        assert!(is_in(place, "MY-APP://Signed-In/#code=7"));
+        assert!(!is_in(place, "my-app://signed-out"));
+        assert!(!is_in(place, "my-app-too://signed-in"));
+        for place in ["my-app:", "my-app://"] {
+            assert!(is_in(place, "my-app://signed-in?code=7"), "{place}");
+            assert!(is_in(place, "my-app:done"), "{place}");
+        }
+        assert!(is_in("example.app:/done", "example.app:/done?code=7"));
+        assert!(!is_in("example.app:/done", "example.app://other/done"));
+    }
+
+    #[test]
+    fn what_is_no_place_says_why() {
+        for (text, why) in [
+            ("pay.example", "scheme"),
+            ("", "scheme"),
+            ("https://pay.example/a b", "scheme"),
+            ("https://pay.example/done?order=7", "`?`"),
+            ("https://pay.*", "`*`"),
+            ("https://a.*.example", "`*`"),
+            ("https://bücher.example", "xn--"),
+        ] {
+            let error = Place::read(text).expect_err(text);
+            assert!(error.contains(why), "{text}: {error}");
+        }
+    }
 
     #[test]
     fn a_link_leads_from_its_page() {

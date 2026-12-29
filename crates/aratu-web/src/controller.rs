@@ -1,16 +1,21 @@
 //! What an app tells a page, which has a web view only while it is on the screen.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_ui::ReplySender;
 use aratu_ui::net::Request;
 
 use crate::Error;
+use crate::rules::Rules;
 use crate::source::Source;
 use crate::view::View;
 
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
 const MOST_REMEMBERED: usize = 4;
+
+pub(crate) type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
 #[derive(Debug)]
 pub(crate) enum Command {
@@ -42,6 +47,8 @@ pub(crate) struct Controller<V = View> {
     restored_at: Option<Instant>,
     is_lost: bool,
     follows_scroll: bool,
+    stop_handlers: Vec<Handler>,
+    pub(crate) rules: Rules,
 }
 
 impl<V> Default for Controller<V> {
@@ -54,6 +61,8 @@ impl<V> Default for Controller<V> {
             restored_at: None,
             is_lost: false,
             follows_scroll: false,
+            stop_handlers: Vec::new(),
+            rules: Rules::default(),
         }
     }
 }
@@ -69,6 +78,7 @@ impl<V: Execute> Controller<V> {
         };
         if let Command::Load(source) = &command {
             if let Some(address) = source.address() {
+                self.rules.allow(address);
                 self.asked.retain(|asked| !asked.shows(address));
                 self.asked.push(source.clone());
                 let forgotten = self.asked.len().saturating_sub(MOST_REMEMBERED);
@@ -129,14 +139,20 @@ impl<V: Execute> Controller<V> {
             self.source = Some(asked.cloned().unwrap_or_else(found));
         }
     }
+
+    pub(crate) fn add_stop_handler(&mut self, handler: Handler) {
+        self.stop_handlers.push(handler);
+    }
+
+    pub(crate) fn stop_handler(&self, rule: usize) -> Option<Handler> {
+        self.stop_handlers.get(rule).cloned()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
     use super::*;
+    use crate::address::Place;
 
     #[derive(Clone, Default)]
     struct Recorded(Rc<RefCell<Vec<String>>>, bool);
@@ -363,5 +379,28 @@ mod tests {
         assert_eq!(view.0.take().len(), 2, "each view is asked");
         controller.follow_scroll();
         assert!(view.0.take().is_empty(), "and only once");
+    }
+
+    #[test]
+    fn what_an_app_loads_is_free_of_its_rules() {
+        let mut controller = Controller::<Recorded>::default();
+        controller
+            .rules
+            .stay_within(vec![Place::read("https://pay.example").expect("a place")]);
+        assert_eq!(
+            controller.rules.rule_against("https://shop.example/pay"),
+            Some(0)
+        );
+        controller.execute(url("https://shop.example/pay"));
+        assert_eq!(
+            controller
+                .rules
+                .rule_against("https://shop.example/pay#now"),
+            None
+        );
+        assert_eq!(
+            controller.rules.rule_against("https://shop.example/"),
+            Some(0)
+        );
     }
 }

@@ -38,7 +38,7 @@ pub(crate) fn show(controller: Rc<RefCell<Controller>>, events: Sender<PageEvent
     if !Headless::is_asked() {
         return platform::native_view(controller, events);
     }
-    let page = TestPage::open(events);
+    let page = TestPage::open(controller.borrow().rules.clone(), events);
     controller
         .borrow_mut()
         .attach(View::OfTest(Rc::clone(&page)));

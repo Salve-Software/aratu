@@ -2021,6 +2021,8 @@ described: it ends with it.
 - `.reload()`
 - `.stop()`
 - `.evaluate(script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>>`: Runs JavaScript in the page and returns the value of its last expression as JSON. It waits until the page is on the screen.
+- `.stay_within(places: impl IntoIterator<Item = impl AsRef<str>>, handler: impl FnMut(&str))`: Keeps the page within these places, such as `https://pay.example` or `https://*.tides.example/help`. Any other that it is about to go to is not loaded: `handler` gets its address. What the app loads is free.
+- `.stop_at(places: impl IntoIterator<Item = impl AsRef<str>>, handler: impl FnMut(&str))`: Stops the page before it goes to one of these places, such as `my-app://signed-in` or `https://shop.example/done`. That is not loaded: `handler` gets the whole address.
 - `.url() -> String`
 - `.title() -> String`
 - `.progress() -> f32`: Returns the loaded part of the page, from 0 to 1.
@@ -2035,7 +2037,7 @@ described: it ends with it.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 - `answer_scripts_with(answer: impl Fn(&str) -> Result<String, Error>)`: Answers the scripts that a headless app runs in its pages, for tests: gets one, and returns its result as JSON. Without it a script has no answer.
-- `follow_link(address: &str)`: Taps a link to an address in the page that a headless app shows, for tests: `https://pay.example/done`, or `/done` of the same site. `net::respond_with` answers for the server.
+- `follow_link(address: &str)`: Taps a link to an address in the page that a headless app shows, for tests: `https://pay.example/done`, or `/done` of the same site. The rules of the page hold, and `net::respond_with` answers for the server.
 - `scroll_to_end()`: Scrolls the page that a headless app shows to its end, for tests. Each page of a test is four times as high as its element.
 
 ## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`

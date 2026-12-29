@@ -23,6 +23,7 @@ use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
 use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState};
+use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
 use crate::view::View;
@@ -47,7 +48,8 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::new(move |main| {
-        let web_view = WebView::new(main, events);
+        let rules = controller.borrow().rules.clone();
+        let web_view = WebView::new(main, events, rules);
         let view = web_view.view.clone();
         controller.borrow_mut().attach(View::OfSystem(web_view));
         on_cleanup(move || controller.borrow_mut().detach());
@@ -112,12 +114,13 @@ pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
     follows_scroll: Cell<bool>,
+    rules: Rules,
     delegate: Retained<Delegate>,
 }
 
 impl WebView {
-    fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Self {
-        let delegate = Delegate::new(main, events.clone());
+    fn new(main: MainThreadMarker, events: Sender<PageEvent>, rules: Rules) -> Self {
+        let delegate = Delegate::new(main, events.clone(), rules.clone());
         let observer = Observer::alloc(main).set_ivars(events);
         // SAFETY: these are the initializers of the two classes, on the main thread.
         let (view, observer) = unsafe {
@@ -158,13 +161,20 @@ impl WebView {
             view,
             observer,
             follows_scroll: Cell::new(false),
+            rules,
             delegate,
         }
     }
 
+    // What WebKit asks about is the address as `NSURL` writes it.
     fn address(&self, url: &str) -> Option<Retained<NSURL>> {
         let address = NSURL::URLWithString(&NSString::from_str(url));
-        if address.is_none() {
+        if let Some(written) = address
+            .as_ref()
+            .and_then(|address| address.absoluteString())
+        {
+            self.rules.allow(&written.to_string());
+        } else {
             self.observer.ivars().send(PageEvent::Failed(LoadError {
                 url: url.to_owned(),
                 message: "it is not an address".into(),

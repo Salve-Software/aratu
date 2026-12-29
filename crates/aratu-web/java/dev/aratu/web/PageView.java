@@ -36,6 +36,7 @@ final class PageView extends FrameLayout {
     private int keyboardInset;
     private boolean isKeyboardMoving;
     private boolean isScrollFollowed;
+    private boolean isLeaving;
 
     PageView(Context context, long id) {
         super(context);
@@ -102,6 +103,10 @@ final class PageView extends FrameLayout {
         createWebView();
     }
 
+    void setLeaving(boolean isLeaving) {
+        this.isLeaving = isLeaving;
+    }
+
     private void chooseFiles(
             WebChromeClient.FileChooserParams parameters, ValueCallback<Uri[]> onChosen) {
         AratuDelegate.of(getContext()).startForResult(parameters.createIntent(),
@@ -109,8 +114,10 @@ final class PageView extends FrameLayout {
     }
 
     void reportState() {
-        Native.stateChanged(id, webView.getUrl(), webView.getTitle(), webView.getProgress(),
-                webView.canGoBack(), webView.canGoForward());
+        if (!isLeaving) {
+            Native.stateChanged(id, webView.getUrl(), webView.getTitle(), webView.getProgress(),
+                    webView.canGoBack(), webView.canGoForward());
+        }
     }
 
     void load(String url, String[] headers) {

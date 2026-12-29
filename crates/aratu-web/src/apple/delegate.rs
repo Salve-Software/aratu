@@ -15,6 +15,7 @@ use super::dialog::{Dialog, Kind, ask};
 use crate::LoadError;
 use crate::address::{is_same_page, is_same_site};
 use crate::event::PageEvent;
+use crate::rules::Rules;
 
 const WEB_SCHEMES: [&str; 7] = [
     "http",
@@ -34,6 +35,7 @@ const FIRST_HTTP_ERROR: u16 = 400;
 
 pub(super) struct Told {
     events: Sender<PageEvent>,
+    rules: Rules,
     status: Cell<Option<u16>>,
     refused: RefCell<Vec<(String, u16)>>,
     asked_with_headers: RefCell<Option<String>>,
@@ -140,6 +142,10 @@ define_class!(
             });
             let address = url.as_ref().and_then(|url| url.absoluteString());
             let address = address.map_or_else(String::new, |address| address.to_string());
+            let Told { events, rules, .. } = self.ivars();
+            if is_for_whole_page && rules.catch_and_tell(&address, events) {
+                return decide.call((CANCEL,));
+            }
             if is_for_whole_page && is_get && self.leads_headers_elsewhere(&address) {
                 decide.call((CANCEL,));
                 return load_without_headers(page, url.as_deref());
@@ -212,9 +218,14 @@ define_class!(
 );
 
 impl Delegate {
-    pub(super) fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Retained<Self> {
+    pub(super) fn new(
+        main: MainThreadMarker,
+        events: Sender<PageEvent>,
+        rules: Rules,
+    ) -> Retained<Self> {
         let delegate = Self::alloc(main).set_ivars(Told {
             events,
+            rules,
             status: Cell::default(),
             refused: RefCell::default(),
             asked_with_headers: RefCell::default(),

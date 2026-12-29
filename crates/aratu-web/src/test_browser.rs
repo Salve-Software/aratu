@@ -11,6 +11,7 @@ use aratu_ui::{ReplySender, Sender, Task, fetch, on_test_phone, spawn, unowned};
 use crate::address::{address_of_link, is_of_the_web, is_same_site};
 use crate::controller::Command;
 use crate::event::{PageEvent, PageState, Scrolled};
+use crate::rules::Rules;
 use crate::source::Source;
 use crate::{Error, LoadError};
 
@@ -32,7 +33,7 @@ thread_local! {
 struct OnScreen(Vec<Rc<TestPage>>);
 
 /// Taps a link to an address in the page that a headless app shows, for tests: `https://pay.example/done`, or
-/// `/done` of the same site. `net::respond_with` answers for the server.
+/// `/done` of the same site. The rules of the page hold, and `net::respond_with` answers for the server.
 #[track_caller]
 pub fn follow_link(address: &str) {
     let page = page_on_screen("has a link to tap");
@@ -82,6 +83,7 @@ struct History {
 
 pub(crate) struct TestPage {
     events: Sender<PageEvent>,
+    rules: Rules,
     state: RefCell<PageState>,
     history: RefCell<History>,
     is_there: Cell<bool>,
@@ -90,9 +92,10 @@ pub(crate) struct TestPage {
 }
 
 impl TestPage {
-    pub(crate) fn open(events: Sender<PageEvent>) -> Rc<Self> {
+    pub(crate) fn open(rules: Rules, events: Sender<PageEvent>) -> Rc<Self> {
         let page = Rc::new(Self {
             events,
+            rules,
             state: RefCell::default(),
             history: RefCell::default(),
             is_there: Cell::new(false),
@@ -124,6 +127,9 @@ impl TestPage {
     }
 
     fn go_to(self: &Rc<Self>, address: &str) {
+        if self.rules.catch_and_tell(address, &self.events) {
+            return;
+        }
         if is_of_the_web(address) {
             self.load_next(Source::Request(Request::get(address)));
         } else {
@@ -174,23 +180,52 @@ impl TestPage {
 
     async fn bring(self: Rc<Self>, source: Source, at: usize) {
         let answer = match &source {
-            Source::Request(request) => ask(request.clone()).await,
-            Source::Html { html, address } => Ok(Response {
+            Source::Request(request) => self.ask(request.clone()).await,
+            Source::Html { html, address } => Some(Ok(Response {
                 status: 200,
                 url: address.clone().unwrap_or_else(|| "about:blank".into()),
                 body: html.as_bytes().to_vec(),
                 ..Response::default()
-            }),
+            })),
         };
         self.under_way.set(None);
         match answer {
-            Ok(answer) => self.show(source, at, &answer),
-            Err(error) => {
+            Some(Ok(answer)) => self.show(source, at, &answer),
+            Some(Err(error)) => {
                 self.is_there.set(false);
                 self.change(|state| state.is_loading = false);
                 self.events.send(PageEvent::Failed(error));
             }
+            None => self.change(|state| {
+                state.is_loading = false;
+                state.progress = 1.0;
+            }),
         }
+    }
+
+    // Nothing comes back if a rule of the app kept the page where it was.
+    async fn ask(&self, mut request: Request) -> Option<Result<Response, LoadError>> {
+        let failed = |url: String, message: String| {
+            Some(Err(LoadError {
+                url,
+                message,
+                code: -1,
+            }))
+        };
+        for _ in 0..MOST_REDIRECTS {
+            let answer = match fetch(request.clone()).await {
+                Ok(answer) => answer,
+                Err(error) => return failed(request.url, error.to_string()),
+            };
+            let Some(next) = redirected(&request, &answer) else {
+                return Some(Ok(answer));
+            };
+            if self.rules.catch_and_tell(&next.url, &self.events) {
+                return None;
+            }
+            request = next;
+        }
+        failed(request.url, "it was redirected too often".into())
     }
 
     fn show(&self, source: Source, at: usize, answer: &Response) {
@@ -225,27 +260,6 @@ impl TestPage {
         self.is_there.set(true);
         self.events.send(PageEvent::Finished);
     }
-}
-
-async fn ask(mut request: Request) -> Result<Response, LoadError> {
-    let failed = |url: String, message: String| {
-        Err(LoadError {
-            url,
-            message,
-            code: -1,
-        })
-    };
-    for _ in 0..MOST_REDIRECTS {
-        let answer = match fetch(request.clone()).await {
-            Ok(answer) => answer,
-            Err(error) => return failed(request.url, error.to_string()),
-        };
-        let Some(next) = redirected(&request, &answer) else {
-            return Ok(answer);
-        };
-        request = next;
-    }
-    failed(request.url, "it was redirected too often".into())
 }
 
 fn redirected(request: &Request, answer: &Response) -> Option<Request> {

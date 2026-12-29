@@ -15,6 +15,7 @@ use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
 use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState, Scrolled};
+use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
 use crate::view::View;
@@ -22,7 +23,7 @@ use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
-const NATIVES: [NativeMethod; 7] = [
+const NATIVES: [NativeMethod; 8] = [
     native_method! {
         static fn state_changed(
             id: jlong,
@@ -49,6 +50,9 @@ const NATIVES: [NativeMethod; 7] = [
         static fn page_scrolled(id: jlong, sides: jfloat[]),
     },
     native_method! {
+        static fn is_caught(id: jlong, url: JString) -> jboolean,
+    },
+    native_method! {
         static fn script_finished(id: jlong, script_id: jlong, result: JString),
     },
 ];
@@ -56,6 +60,7 @@ const NATIVES: [NativeMethod; 7] = [
 struct Client {
     id: jlong,
     events: Sender<PageEvent>,
+    rules: Rules,
     scripts: Vec<(jlong, ScriptReply)>,
 }
 
@@ -67,10 +72,12 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     let id = next_id();
+    let rules = controller.borrow().rules.clone();
     let view = NativeView::new(move |env, activity| create_view(env, activity, id));
     clients().push(Client {
         id,
         events,
+        rules,
         scripts: Vec::new(),
     });
     controller.borrow_mut().attach(View::OfSystem(WebView {
@@ -294,6 +301,20 @@ fn page_scrolled<'local>(
     };
     send(id, PageEvent::Scrolled(scrolled));
     Ok(())
+}
+
+fn is_caught<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    url: JString<'local>,
+) -> errors::Result<jboolean> {
+    let url = to_string(env, &url)?;
+    let asked = clients()
+        .iter()
+        .find(|client| client.id == id)
+        .map(|client| (client.rules.clone(), client.events.clone()));
+    Ok(asked.is_some_and(|(rules, events)| rules.catch_and_tell(&url, &events)))
 }
 
 fn send(id: jlong, event: PageEvent) {

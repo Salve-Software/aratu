@@ -4,10 +4,12 @@ use std::rc::Rc;
 
 use aratu_ui::net::Request;
 use aratu_ui::{
-    Element, Sender, Signal, ask_outside_as, listen_outside_as, native, now, signal, untrack,
+    Element, Ignorable, Sender, Signal, ask_outside_as, listen_outside_as, native, now, signal,
+    unowned, untrack,
 };
 
-use crate::controller::{Command, Controller};
+use crate::address::Place;
+use crate::controller::{Command, Controller, Handler};
 use crate::event::{LoadError, PageEvent, PageState, Scrolled, Seen};
 use crate::script::{self, Error};
 use crate::source::Source;
@@ -117,6 +119,34 @@ impl Page {
         async move { result.await.unwrap_or(Err(Error::NotShown)) }
     }
 
+    /// Keeps the page within these places, such as `https://pay.example` or `https://*.tides.example/help`. Any
+    /// other that it is about to go to is not loaded: `handler` gets its address. What the app loads is free.
+    #[track_caller]
+    pub fn stay_within<R: Ignorable>(
+        self,
+        places: impl IntoIterator<Item = impl AsRef<str>>,
+        handler: impl FnMut(&str) -> R + 'static,
+    ) {
+        let places = read_all(places, Place::read);
+        let controller = self.controller();
+        controller.borrow().rules.stay_within(places);
+        controller.borrow_mut().add_stop_handler(shared(handler));
+    }
+
+    /// Stops the page before it goes to one of these places, such as `my-app://signed-in` or
+    /// `https://shop.example/done`. That is not loaded: `handler` gets the whole address.
+    #[track_caller]
+    pub fn stop_at<R: Ignorable>(
+        self,
+        places: impl IntoIterator<Item = impl AsRef<str>>,
+        handler: impl FnMut(&str) -> R + 'static,
+    ) {
+        let places = read_all(places, Place::read);
+        let controller = self.controller();
+        controller.borrow().rules.stop_at(places);
+        controller.borrow_mut().add_stop_handler(shared(handler));
+    }
+
     pub fn url(self) -> String {
         self.url.get()
     }
@@ -220,6 +250,7 @@ impl Page {
                 self.scrolled.set(scrolled);
                 self.seen.set(self.seen.get_untracked().with(scrolled));
             }
+            PageEvent::Caught { rule, address } => self.tell_of_caught(rule, &address),
             PageEvent::ProcessEnded => {
                 self.has_loaded.set(false);
                 self.controller().borrow_mut().restore(now());
@@ -227,18 +258,68 @@ impl Page {
         }
     }
 
+    fn tell_of_caught(self, rule: usize, address: &str) {
+        let handler = self.controller().borrow().stop_handler(rule);
+        tell(handler, address);
+    }
+
     fn update(self, state: PageState) {
-        self.controller().borrow_mut().follow(&state.url);
         if state.is_loading && !self.is_loading.get_untracked() {
             self.load_error.set(None);
         }
-        self.url.set(state.url);
+        self.go_along(&state);
         self.title.set(state.title);
         self.progress.set(state.progress);
         self.is_loading.set(state.is_loading);
         self.can_go_back.set(state.can_go_back);
         self.can_go_forward.set(state.can_go_forward);
     }
+
+    // An iPhone has the address of a page before it asks whether that may be loaded. A script may also change
+    // the address without loading anything, and then nobody asks.
+    fn go_along(self, state: &PageState) {
+        let controller = self.controller();
+        let caught = controller.borrow().rules.rule_against(&state.url);
+        if caught.is_some() && state.is_loading {
+            return;
+        }
+        let is_new = self.url.with_untracked(|url| *url != state.url);
+        self.url.set(state.url.clone());
+        match caught {
+            None => controller.borrow_mut().follow(&state.url),
+            Some(rule) if is_new => self.tell_of_caught(rule, &state.url),
+            Some(_) => {}
+        }
+    }
+}
+
+fn shared<R: Ignorable>(mut handler: impl FnMut(&str) -> R + 'static) -> Handler {
+    Rc::new(RefCell::new(move |text: &str| {
+        handler(text);
+    }))
+}
+
+// What a handler spawns goes on after the page is gone, as after a tap.
+fn tell(handler: Option<Handler>, text: &str) {
+    if let Some(handler) = handler {
+        unowned(|| (handler.borrow_mut())(text));
+    }
+}
+
+#[track_caller]
+fn read_all(
+    texts: impl IntoIterator<Item = impl AsRef<str>>,
+    read: fn(&str) -> Result<Place, &'static str>,
+) -> Vec<Place> {
+    let mut places = Vec::new();
+    for text in texts {
+        let text = text.as_ref();
+        match read(text) {
+            Ok(place) => places.push(place),
+            Err(problem) => debug_assert!(false, "{text:?} names no place of the web: {problem}"),
+        }
+    }
+    places
 }
 
 #[cfg(test)]
@@ -264,6 +345,35 @@ mod tests {
         assert_eq!(page.load_error(), Some(error));
         page.update(is_loading(true));
         assert_eq!(page.load_error(), None);
+    }
+
+    #[test]
+    fn an_address_that_a_rule_catches_is_not_that_of_a_page_that_loads() {
+        let told = signal(Vec::new());
+        let page = Page::new();
+        page.stop_at(["my-app:", "https://shop.example/done"], move |address| {
+            told.update(|all| all.push(address.to_owned()));
+        });
+        let at = |url: &str, is_loading| {
+            page.update(PageState {
+                url: url.into(),
+                is_loading,
+                ..PageState::default()
+            });
+        };
+        at("https://shop.example/pay", false);
+        at("my-app://signed-in?code=7", true);
+        assert_eq!(page.url(), "https://shop.example/pay");
+        assert!(told.get().is_empty(), "the web view asks about it");
+        for _ in 0..2 {
+            at("https://shop.example/done?order=7", false);
+        }
+        assert_eq!(page.url(), "https://shop.example/done?order=7");
+        assert_eq!(
+            told.get(),
+            ["https://shop.example/done?order=7"],
+            "a script wrote it, and nobody asked"
+        );
     }
 
     #[test]

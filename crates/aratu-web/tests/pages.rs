@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use aratu_system::{open_url, opened};
 use aratu_ui::net::{Request, Response, respond_after, respond_with};
-use aratu_ui::{Element, Headless, column, show, signal, spawn, text};
+use aratu_ui::{Element, Headless, Signal, column, show, signal, sleep, spawn, text};
 use aratu_web::{Error, Page, answer_scripts_with, follow_link, scroll_to_end};
 
 const LOGIN: &str = "https://login.example/begin";
@@ -40,8 +41,10 @@ fn serve() -> Asked {
     respond_with(move |request| {
         noted.borrow_mut().push(request.clone());
         Ok(match path_of(request) {
+            "allow" => redirect(302, "my-app://signed-in?code=4-7&state=x"),
             "near" => redirect(302, "/terms"),
             "far" => redirect(302, "https://evil.example/terms"),
+            "moved" => redirect(307, "https://evil.example/terms"),
             "gone" => page_of(404, "Gone"),
             "loop" => redirect(301, "/loop"),
             path => page_of(200, path),
@@ -87,6 +90,156 @@ fn open(make: impl Fn() -> Page + 'static) -> (Headless, Page) {
         column().child(told(page)).child(page.element().flex(1.0))
     });
     (app, made.get_untracked().expect("a page"))
+}
+
+fn sign_in(user: Signal<String>) -> Element {
+    let page = Page::new();
+    page.stop_at(["my-app://signed-in"], move |address| {
+        let code = address
+            .split(['=', '&'])
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned();
+        user.set(String::new());
+        spawn(async move {
+            sleep(Duration::from_secs(1)).await;
+            user.set(format!("Ana by {code}"));
+        });
+    });
+    page.load(LOGIN);
+    page.element().flex(1.0)
+}
+
+#[test]
+fn an_app_that_signs_in_by_a_page_is_tested_whole() {
+    let asked = serve();
+    let user = signal("nobody".to_owned());
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let is_out = move || user.get() == "nobody";
+        column()
+            .child(text(user))
+            .child(show(is_out, move || sign_in(user)).flex(1.0))
+    });
+    app.settle();
+    assert_eq!(app.read(), ["nobody"]);
+    follow_link("/allow");
+    app.settle();
+    app.advance(1.0);
+    assert_eq!(
+        app.read(),
+        ["Ana by 4-7"],
+        "what it began goes on after the page is gone"
+    );
+    assert_eq!(addresses(&asked), [LOGIN, "https://login.example/allow"]);
+}
+
+#[test]
+fn a_page_stays_within_its_site_and_the_rest_opens_elsewhere() {
+    let asked = serve();
+    let (mut app, page) = open(|| {
+        let page = Page::from_url(TERMS);
+        page.stay_within(["https://tides.example"], open_url);
+        page
+    });
+    app.settle();
+    follow_link("https://boats.example/a");
+    app.settle();
+    follow_link("https://boats.example/a");
+    app.settle();
+    assert_eq!(opened(), ["https://boats.example/a"; 2], "each tap counts");
+    assert_eq!(page.url(), TERMS);
+    follow_link("/help");
+    app.settle();
+    assert_eq!(
+        (page.url(), page.title()),
+        ("https://tides.example/help".into(), "help".into())
+    );
+    assert_eq!(addresses(&asked), [TERMS, "https://tides.example/help"]);
+}
+
+#[test]
+fn a_redirect_does_not_lead_out_of_a_site() {
+    let asked = serve();
+    let caught = signal(Vec::new());
+    let (mut app, page) = open(move || {
+        let page = Page::from_url(TERMS);
+        page.stay_within(["https://tides.example"], move |address| {
+            caught.update(|all| all.push(address.to_owned()));
+        });
+        page
+    });
+    app.settle();
+    for link in ["/far", "/moved"] {
+        follow_link(link);
+        app.settle();
+        assert_eq!(page.url(), TERMS, "{link}");
+        assert!(page.has_loaded(), "the page before it is still there");
+    }
+    assert_eq!(caught.get(), ["https://evil.example/terms"; 2]);
+    assert!(!addresses(&asked).iter().any(|url| url.contains("evil")));
+    follow_link("/near");
+    app.settle();
+    assert_eq!(page.url(), TERMS);
+}
+
+#[test]
+fn what_the_app_loads_is_free_and_where_it_leads_is_not() {
+    serve();
+    let caught = signal(Vec::new());
+    let (mut app, page) = open(move || {
+        let page = Page::new();
+        page.stay_within(["https://pay.example"], move |address| {
+            caught.update(|all| all.push(address.to_owned()));
+        });
+        page
+    });
+    page.load(TERMS);
+    app.settle();
+    assert_eq!((page.url(), caught.get().len()), (TERMS.into(), 0));
+    page.load("https://shop.example/far");
+    app.settle();
+    assert_eq!(caught.get(), ["https://evil.example/terms"]);
+    assert!(!page.has_loaded(), "what was asked for is not there");
+}
+
+#[test]
+fn a_rule_holds_each_time_that_the_page_is_shown() {
+    serve();
+    let (is_shown, stops) = (signal(true), signal(0));
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let page = Page::from_url(TERMS);
+        page.stop_at(["my-app:"], move |_| stops.update(|count| *count += 1));
+        column().child(show(is_shown, move || page.element()))
+    });
+    app.settle();
+    for count in 1..=3 {
+        follow_link("/allow");
+        app.settle();
+        assert_eq!(stops.get(), count);
+        is_shown.set(false);
+        app.settle();
+        is_shown.set(true);
+        app.settle();
+    }
+}
+
+#[test]
+fn an_address_is_for_the_first_rule_that_catches_it() {
+    serve();
+    let told = signal(Vec::new());
+    let (mut app, _) = open(move || {
+        let page = Page::from_url(TERMS);
+        let note = move |by: &'static str| move |_: &str| told.update(|all| all.push(by));
+        page.stop_at(["https://tides.example/done", "my-app:"], note("stop"));
+        page.stay_within(["https://tides.example"], note("stay"));
+        page
+    });
+    app.settle();
+    for link in ["/allow", "/done", "https://boats.example/", "/help"] {
+        follow_link(link);
+        app.settle();
+    }
+    assert_eq!(told.get(), ["stop", "stop", "stay"]);
 }
 
 #[test]
@@ -281,6 +434,16 @@ fn a_page_that_is_gone_has_no_links() {
 #[cfg(debug_assertions)]
 mod mistakes {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "\"pay.example\" names no place of the web: it begins with a scheme")]
+    fn a_place_has_a_scheme() {
+        let _ = open(|| {
+            let page = Page::new();
+            page.stay_within(["pay.example"], |_| ());
+            page
+        });
+    }
 
     #[test]
     #[should_panic(expected = "for Android has no other way")]
