@@ -23,6 +23,7 @@ aratu = { workspace = true, features = [
     "charts",
     "components",
     "database",
+    "lottie",
     "maps",
     "media",
     "system",
