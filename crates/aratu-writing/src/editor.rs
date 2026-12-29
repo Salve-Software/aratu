@@ -325,8 +325,9 @@ impl Keeper for Editor {
     }
 
     fn compose(&self, at: usize, text: &str) {
-        self.composing
-            .set((!text.is_empty()).then(|| (at, text.into())));
+        let style = untrack(|| self.style_at(&(at..at)));
+        let words = (!text.is_empty()).then(|| RichText::styled(text, &style));
+        self.composing.set(words.map(|words| (at, words)));
     }
 
     fn press(&self, key: Key, modifiers: Modifiers) -> bool {

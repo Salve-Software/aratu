@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Headless, Image, Key, Modifiers, column, scroll, set_test_clipboard, signal,
+    Element, Headless, Image, Keeper, Key, Modifiers, column, scroll, set_test_clipboard, signal,
     test_clipboard, test_clipboard_html,
 };
 
@@ -312,6 +312,20 @@ fn an_input_method_writes_and_corrects_with_the_styles_around() {
     app.compose("");
     app.type_text("x");
     assert_eq!(markdown(editor), "- one\n- **boldx**");
+}
+
+#[test]
+fn what_is_composed_looks_as_what_it_becomes() {
+    let look_of = |markdown: &str, composed: &str| {
+        let (mut app, editor) = open_markdown(markdown);
+        Keeper::compose(&editor, 4, composed);
+        app.press_key(Key::Escape, NONE);
+        app.settle();
+        app.picture()
+    };
+    let composed = look_of("**bold** words", "er");
+    let written = look_of("**bolder** words", "");
+    assert_eq!(pixels_that_differ(&composed, &written), 0);
 }
 
 #[test]
