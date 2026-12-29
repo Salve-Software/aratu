@@ -293,6 +293,26 @@ fn under(height: Signal<f32>) -> Element {
 }
 
 #[test]
+fn texts_that_are_pushed_down_lie_as_in_a_new_page() {
+    let heights = [10.4, 33.0, 57.7, 0.0, 10.4];
+    for scale in [1.0, 2.0, 2.625, 3.0] {
+        let above = signal(20.0);
+        let mut app = Headless::new(200.0, 600.0, scale, move || under(above));
+        let pushed = heights.map(|height| {
+            above.set(height);
+            app.settle();
+            rects_of_letters(&app)
+        });
+        let new = heights.map(|height| {
+            let app = Headless::new(200.0, 600.0, scale, move || under(signal(height)));
+            rects_of_letters(&app)
+        });
+        assert_eq!(pushed, new, "at {scale}");
+        assert_eq!(new[0].len(), 9 + "Tworows".len());
+    }
+}
+
+#[test]
 fn a_text_in_the_middle_is_as_far_from_the_edge_wherever_its_element_is() {
     for scale in [2.0, 2.625, 3.0] {
         let above = signal(0.0);

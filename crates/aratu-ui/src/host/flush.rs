@@ -233,9 +233,9 @@ impl Host {
             let around = parent.map_or(Reach::Itself, |parent| self.nodes.reach[parent]);
             let is_new = self.nodes.reach[node] == Reach::Unplaced;
             let is_reached = is_new || around != Reach::Itself;
-            let is_touched = |host: &Host| host.nodes.touched[node] != Touched::No;
+            let is_touched = self.nodes.touched[node] != Touched::No;
             let is_due = looks_closer && (everything || self.nodes.tree.take_rearranged(node));
-            if !(is_due || is_reached || is_touched(self) || frame != before) {
+            if !(is_due || is_reached || is_touched || frame != before) {
                 continue;
             }
             placed += 1;
@@ -276,12 +276,11 @@ impl Host {
                 self.turn_looks(scene, node);
             }
             if let Some(label) = self.labels.of_node.get(node) {
-                let [left, top, w, h] = self.nodes.tree.content_rect(node);
-                let mut content = Rect::new(frame.x + left, frame.y + top, w, h);
-                if MAY_BE_MIRRORED {
-                    content = self.placed_in(Some(node), content);
+                let is_new_in_it = MAY_BE_MIRRORED || is_new || is_due || is_touched;
+                let only_moves = !is_new_in_it && !is_resized();
+                if !(only_moves && self.take_label_along(label, frame, scale)) {
+                    self.place_label_of::<MAY_BE_MIRRORED>(node, label, scale);
                 }
-                self.place_label(label, content, scale);
                 self.place_item(scene, CulledItem::Text(label), scale);
             }
             if self.pictures.of_node.get(node).is_some() {
@@ -293,6 +292,21 @@ impl Host {
         }
         self.nodes.pending = pending;
         placed
+    }
+
+    fn place_label_of<const MAY_BE_MIRRORED: bool>(
+        &mut self,
+        node: usize,
+        label: usize,
+        scale: f32,
+    ) {
+        let [left, top, w, h] = self.nodes.tree.content_rect(node);
+        let element = self.nodes.frames[node];
+        let mut content = Rect::new(element.x + left, element.y + top, w, h);
+        if MAY_BE_MIRRORED {
+            content = self.placed_in(Some(node), content);
+        }
+        self.place_label(label, (element, content), scale);
     }
 
     #[inline(never)]

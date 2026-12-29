@@ -9,7 +9,7 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 
 use super::Host;
 use super::bindings::{Binding, ColorOf};
-use super::culling::{CulledItem, Instance};
+use super::culling::{CulledItem, Instance, is_empty};
 use super::environment::{UserLetters, current_display_scale, current_letters, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
@@ -113,6 +113,7 @@ pub(super) struct Label {
     pub(super) rows: Range<usize>,
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
+    within: [f32; 2],
     pub(super) origin: [f32; 2],
 }
 
@@ -170,6 +171,7 @@ impl Label {
             rows: 0..0,
             shown_for: None,
             drawn_at: [0.0, 0.0],
+            within: [0.0, 0.0],
             origin: [0.0, 0.0],
         }
     }
@@ -501,19 +503,46 @@ impl Host {
         }
     }
 
-    pub(super) fn place_label(&mut self, index: usize, frame: Rect, scale: f32) {
+    pub(super) fn place_label(
+        &mut self,
+        index: usize,
+        (element, content): (Rect, Rect),
+        scale: f32,
+    ) {
         let label = self.labels.all[index].as_mut().expect("mounted label");
         if let Some(text) = &mut self.labels.system
-            && frame.w > 0.0
-            && frame.h > 0.0
+            && content.w > 0.0
+            && content.h > 0.0
         {
-            text.set_width(&mut label.paragraph, Some(frame.w));
-            label.width = frame.w;
+            text.set_width(&mut label.paragraph, Some(content.w));
+            label.width = content.w;
         }
-        let above = (label.paragraph.top_in(frame.h) * scale).round() / scale;
-        let top = frame.y + above;
-        label.origin = [frame.x, top].map(|side| (side * scale).round() / scale);
-        self.labels.spots[index].bounds = label.bounds_in(frame);
+        let over = (label.paragraph.top_in(content.h) * scale).round() / scale;
+        label.within = [content.x - element.x, content.y - element.y + over];
+        label.move_to(element, scale);
+        self.labels.spots[index].bounds = label.bounds_in(content);
+    }
+
+    // For an element that is as large as it was, with the same in it. Returns whether that is enough.
+    pub(super) fn take_label_along(&mut self, index: usize, element: Rect, scale: f32) -> bool {
+        let label = self.labels.all[index].as_mut().expect("mounted label");
+        let bounds = &mut self.labels.spots[index].bounds;
+        let is_as_wide = label.paragraph.wraps_at() == Some(label.width);
+        if !is_as_wide || is_empty(*bounds) {
+            return false;
+        }
+        label.move_to(element, scale);
+        let ([x, y], [above, _]) = (label.origin, label.paragraph.overhang());
+        (bounds.x, bounds.y) = (x, y - above);
+        true
+    }
+}
+
+impl Label {
+    fn move_to(&mut self, element: Rect, scale: f32) {
+        let [left, top] = self.within;
+        let origin = [element.x + left, element.y + top];
+        self.origin = origin.map(|side| (side * scale).round() / scale);
     }
 }
 

@@ -62,7 +62,7 @@ impl From<PackedItem> for CulledItem {
     }
 }
 
-fn is_empty(rect: Rect) -> bool {
+pub(super) fn is_empty(rect: Rect) -> bool {
     rect.w <= 0.0 || rect.h <= 0.0
 }
 
