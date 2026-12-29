@@ -12,7 +12,7 @@ use anyhow::Result;
 
 use super::xml::Element;
 use crate::cache::files_in;
-use crate::project::Project;
+use crate::project::{AndroidSdks, Project};
 
 use archive::Parts;
 use merge::OfSdk;
@@ -65,12 +65,17 @@ impl Sdks {
                 manifests.push(OfSdk { name, manifest });
             }
         }
-        let mut known = project.android_sdks.placeholders.clone();
+        let AndroidSdks {
+            placeholders,
+            without,
+            ..
+        } = &project.android_sdks;
+        let mut known = placeholders.clone();
         for name in ["applicationId", "packageName"] {
             known.insert(name.into(), project.identifiers.android.clone());
         }
         let app = Element::read(&app)?;
-        Ok(merge::merge(app, manifests, &known)?.to_string())
+        Ok(merge::merge(app, manifests, &known, without)?.to_string())
     }
 
     // By these classes the SDKs find their resources.

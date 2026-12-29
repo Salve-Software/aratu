@@ -1,6 +1,6 @@
 //! One manifest of that of an app and those of its SDKs: <https://developer.android.com/build/manage-manifests>
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 
@@ -39,9 +39,11 @@ pub(super) fn merge(
     mut app: Element,
     sdks: Vec<OfSdk>,
     known: &BTreeMap<String, String>,
+    without: &BTreeSet<String>,
 ) -> Result<Element> {
     for OfSdk { name, mut manifest } in sdks {
         prepare(&mut manifest, known).with_context(|| format!("in the manifest of {name}"))?;
+        leave_out(&mut manifest, without);
         merge_children(&mut app, manifest.children);
     }
     forget_what_was_for_us(&mut app);
@@ -83,6 +85,17 @@ fn fill(element: &mut Element, package: &str, known: &BTreeMap<String, String>) 
     }
     let mut children = element.children.iter_mut();
     children.try_for_each(|child| fill(child, package, known))
+}
+
+fn leave_out(element: &mut Element, names: &BTreeSet<String>) {
+    let is_wanted = |child: &Element| {
+        child
+            .attribute(NAME)
+            .is_none_or(|name| !names.contains(name))
+    };
+    element.children.retain(is_wanted);
+    let children = element.children.iter_mut();
+    children.for_each(|child| leave_out(child, names));
 }
 
 fn merge_children(into: &mut Element, others: Vec<Element>) {
@@ -168,7 +181,8 @@ mod tests {
             ("site", "example.com"),
         ];
         let known = known.map(|(word, said)| (word.into(), said.into())).into();
-        merge(read(app), sdks.collect(), &known)
+        let without = ["a.SPY".into(), "com.sdk.Slow".into()].into();
+        merge(read(app), sdks.collect(), &known, &without)
     }
 
     fn inside(element: &Element, names: &[&str]) -> Vec<String> {
@@ -249,6 +263,23 @@ mod tests {
         assert_eq!(service.attribute("android:permission"), None);
         assert_eq!(service.attribute("android:enabled"), Some("true"));
         assert!(!merged.to_string().contains("tools:"), "{merged}");
+    }
+
+    #[test]
+    fn what_an_app_names_is_left_out_wherever_an_sdk_has_it() {
+        let sdk = "<uses-permission android:name='a.SPY'/><uses-permission android:name='a.NET'/>\
+            <application><service android:name='.Slow'/><provider android:name='c.Init'>\
+            <meta-data android:name='com.sdk.Slow'/><meta-data android:name='com.sdk.Log'/></provider></application>";
+        let merged = merged("<application/>", &[sdk]).expect("one manifest");
+        assert_eq!(
+            inside(&merged, &[]),
+            ["application", "uses-permission a.NET"]
+        );
+        assert_eq!(inside(&merged, &["application"]), ["provider c.Init"]);
+        assert_eq!(
+            inside(&merged, &["application", "provider"]),
+            ["meta-data com.sdk.Log"]
+        );
     }
 
     #[test]
