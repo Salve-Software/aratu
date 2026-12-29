@@ -194,12 +194,12 @@ mod tests {
         let with = |layers: &[String]| {
             let layers = layers.join(",");
             let file = format!(r#"{{"w":9,"h":9,"fr":30,"ip":0,"op":9,"layers":[{layers}]}}"#);
-            LottieSource::Bytes(file.into_bytes().into())
+            Arc::<[u8]>::from(file.into_bytes()).into()
         };
         assert!(loads_at_once(with(&[layer("")])));
         assert!(!loads_at_once(with(&vec![layer(""); FEW_LAYERS + 1])));
         assert!(!loads_at_once(with(&[layer(r#"{"ty":"rp","tr":{}}"#)])));
-        assert!(loads_at_once(LottieSource::Static(b"{")), "to tell why");
+        assert!(loads_at_once(b"{".into()), "to tell why");
         let harbor = LottieFile::read(include_bytes!("tests/files/harbor.json"));
         assert!(!loads_at_once(harbor.expect("a movie").into()));
     }

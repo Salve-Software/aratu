@@ -67,7 +67,7 @@ fn red_grows_for_half_of_the_time() -> String {
 }
 
 fn source(file: String) -> LottieSource {
-    LottieSource::Bytes(file.into_bytes().into())
+    Arc::<[u8]>::from(file.into_bytes()).into()
 }
 
 fn app_with(root: impl FnOnce() -> Element + 'static) -> Headless {

@@ -4,7 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_ui::{Element, Fit, ImageSource, Length, Rgba, Side, Signal, Sketch, image, row};
+use aratu_ui::{
+    Element, Fit, Image, ImageSource, Length, Rgba, Side, Signal, Sketch, made_image, row,
+};
 use aratu_vector::bounds::Bounds;
 use aratu_vector::{Affine, Point};
 
@@ -38,6 +40,10 @@ struct Drawn {
     points: Point,
     colors: Vec<Rgba>,
     sketch: Sketch,
+}
+
+fn still(pixels: &Image) -> Element {
+    made_image(ImageSource::Pixels(pixels.clone())).fit(Fit::Fill)
 }
 
 fn at_fractions(element: Element, [low, high]: Bounds, whole: Point) -> Element {
@@ -179,8 +185,7 @@ impl Player {
         let shown = [shown[0] * points[0], shown[1] * points[1]];
         let place = [corner, end].map(|at| [at[0] * points[0], at[1] * points[1]]);
         match &picture.image {
-            Some(pixels) => at_fractions(image(ImageSource::Pixels(pixels.clone())), place, shown)
-                .fit(Fit::Fill),
+            Some(pixels) => at_fractions(still(pixels), place, shown),
             None => row().absolute(),
         }
     }
@@ -195,7 +200,7 @@ impl Player {
             self.standing(picture, pictures.look.points_of_a_unit)
         } else {
             let shown = match &picture.image {
-                Some(pixels) => image(ImageSource::Pixels(pixels.clone())).fit(Fit::Fill),
+                Some(pixels) => still(pixels),
                 None if sprite.is_still => row(),
                 None => self.drawing(at, pictures),
             };
@@ -250,7 +255,7 @@ impl Player {
             let mut last = drawn.borrow_mut();
             ImageSource::Drawing(player.draw(at, &pictures, before, &mut last))
         };
-        image(source).alike_while(is_alike)
+        made_image(source).alike_while(is_alike)
     }
 
     fn draw(

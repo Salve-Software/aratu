@@ -93,6 +93,12 @@ pub fn decode_png(bytes: &[u8], size: Size) -> Result<Image, Error> {
     png_file::read(bytes, &size).map(|(image, _)| image)
 }
 
+/// Decodes all that is made of pixels, for who has no SVG.
+pub fn decode_pixels(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
+    let size = |width, height| size.of(width, height);
+    read(bytes, &size, system).map(|(image, _)| image)
+}
+
 /// Decodes an image that no GPU has to take, which may have a side of any length.
 pub fn decode_whole(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
     decode_up_to(u32::MAX, bytes, size, system).map(|(image, _)| image)
@@ -203,6 +209,14 @@ mod tests {
         let image = Image::new(16, 16, every_alpha.collect::<Vec<u8>>()).expect("256 texels");
         let decoded = decode(&encode_png(&image), Size::Whole, None);
         assert_eq!(decoded.expect("a PNG"), image);
+    }
+
+    #[test]
+    fn a_drawing_is_not_made_of_pixels() {
+        let svg = br#"<svg viewBox="0 0 2 2"><path d="M0 0h2v2H0z"/></svg>"#;
+        assert!(decode(svg, Size::Whole, None).is_ok());
+        assert!(decode_pixels(svg, Size::Whole, None).is_err());
+        assert!(decode_pixels(JPEG, Size::Whole, None).is_ok());
     }
 
     #[test]

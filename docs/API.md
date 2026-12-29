@@ -1930,8 +1930,8 @@ an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
 - `.markers() -> Vec<&str>`: The names of its markers, for `between`.
 - `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
 - `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
-- `enum LottieSource { Static(&'static [u8]), Bytes(Arc<[u8]>), Url(Arc<str>), File(LottieFile) }`: Where a Lottie file comes from.
-- `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server.
+- `struct LottieSource`: Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a server.
+- `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server, downloaded over HTTP and kept in the cache of the system.
 
 ## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
 

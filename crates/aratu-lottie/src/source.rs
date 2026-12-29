@@ -1,6 +1,7 @@
 //! Lottie files that have been read, and the sources of animations.
 
 use std::fmt;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use aratu_ui::{Fixed, IntoProp, PropBox, net::fetch};
@@ -12,15 +13,21 @@ use crate::read::{Error, peek_size, read};
 #[derive(Clone)]
 pub struct LottieFile(pub(crate) Arc<Movie>);
 
-/// Where a Lottie file comes from.
-#[derive(Clone, Debug, Eq)]
-pub enum LottieSource {
+/// Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a
+/// server.
+#[derive(Clone, Debug)]
+pub struct LottieSource(Origin);
+
+#[derive(Clone, Debug)]
+enum Origin {
     Static(&'static [u8]),
     Bytes(Arc<[u8]>),
-    /// Downloaded over HTTP, and kept in the cache of the system.
-    Url(Arc<str>),
+    Url(Arc<str>, Download),
     File(LottieFile),
 }
+
+// It comes with the address, for the linker to leave out all that downloads where there is none.
+type Download = fn(Arc<str>) -> Pin<Box<dyn Future<Output = Result<LottieSource, Error>>>>;
 
 impl LottieFile {
     /// Reads a file, which is JSON. A large one takes a millisecond or more, so read it in `background`.
@@ -77,45 +84,57 @@ impl Eq for LottieFile {}
 
 impl PartialEq for LottieSource {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Static(one), Self::Static(other)) => std::ptr::eq(*one, *other) || one == other,
-            (Self::Bytes(one), Self::Bytes(other)) => Arc::ptr_eq(one, other) || one == other,
-            (Self::Url(one), Self::Url(other)) => one == other,
-            (Self::File(one), Self::File(other)) => one == other,
+        match (&self.0, &other.0) {
+            (Origin::Static(one), Origin::Static(other)) => {
+                std::ptr::eq(*one, *other) || one == other
+            }
+            (Origin::Bytes(one), Origin::Bytes(other)) => Arc::ptr_eq(one, other) || one == other,
+            (Origin::Url(one, _), Origin::Url(other, _)) => one == other,
+            (Origin::File(one), Origin::File(other)) => one == other,
             _ => false,
         }
     }
 }
 
+impl Eq for LottieSource {}
+
+async fn download(url: Arc<str>) -> Result<LottieSource, Error> {
+    let response = fetch(&*url).wait_for_network().await;
+    let response = response.and_then(aratu_ui::net::Response::ok);
+    let unreachable = |error: aratu_ui::net::Error| Error::Unreachable(error.to_string());
+    let file: Arc<[u8]> = response.map_err(unreachable)?.body.into();
+    Ok(file.into())
+}
+
 impl LottieSource {
-    /// A file on a server.
+    /// A file on a server, downloaded over HTTP and kept in the cache of the system.
     pub fn url(address: impl Into<Arc<str>>) -> Self {
-        Self::Url(address.into())
+        Self(Origin::Url(address.into(), |url| Box::pin(download(url))))
     }
 
     // `None` before it is downloaded.
     pub(crate) fn len(&self) -> Option<usize> {
-        match self {
-            Self::Static(file) => Some(file.len()),
-            Self::Bytes(file) => Some(file.len()),
-            Self::File(file) => Some(file.0.bytes),
-            Self::Url(_) => None,
+        match &self.0 {
+            Origin::Static(file) => Some(file.len()),
+            Origin::Bytes(file) => Some(file.len()),
+            Origin::File(file) => Some(file.0.bytes),
+            Origin::Url(..) => None,
         }
     }
 
     pub(crate) fn size(&self) -> Option<[f32; 2]> {
-        match self {
-            Self::Static(file) => peek_size(file),
-            Self::Bytes(file) => peek_size(file),
-            Self::File(file) => Some(file.size()),
-            Self::Url(_) => None,
+        match &self.0 {
+            Origin::Static(file) => peek_size(file),
+            Origin::Bytes(file) => peek_size(file),
+            Origin::File(file) => Some(file.size()),
+            Origin::Url(..) => None,
         }
     }
 
     pub(crate) fn said(&self) -> String {
-        match (self, self.len()) {
-            (Self::Url(url), _) => format!("the Lottie file {url}"),
-            (Self::File(file), _) => {
+        match (&self.0, self.len()) {
+            (Origin::Url(url, _), _) => format!("the Lottie file {url}"),
+            (Origin::File(file), _) => {
                 let [width, height] = file.size();
                 format!("a Lottie file for {width} by {height} points")
             }
@@ -124,48 +143,43 @@ impl LottieSource {
     }
 
     pub(crate) fn read(&self) -> Result<Arc<Movie>, Error> {
-        match self {
-            Self::Static(file) => read(file).map(Arc::new),
-            Self::Bytes(file) => read(file).map(Arc::new),
-            Self::File(file) => Ok(Arc::clone(&file.0)),
-            Self::Url(url) => Err(Error::Unreachable(url.to_string())),
+        match &self.0 {
+            Origin::Static(file) => read(file).map(Arc::new),
+            Origin::Bytes(file) => read(file).map(Arc::new),
+            Origin::File(file) => Ok(Arc::clone(&file.0)),
+            Origin::Url(url, _) => Err(Error::Unreachable(url.to_string())),
         }
     }
 
     pub(crate) async fn fetched(&self) -> Result<Self, Error> {
-        let Self::Url(url) = self else {
-            return Ok(self.clone());
-        };
-        let response = fetch(&**url).wait_for_network().await;
-        let response = response.and_then(aratu_ui::net::Response::ok);
-        match response {
-            Ok(response) => Ok(Self::Bytes(response.body.into())),
-            Err(error) => Err(Error::Unreachable(error.to_string())),
+        match &self.0 {
+            Origin::Url(url, download) => download(Arc::clone(url)).await,
+            _ => Ok(self.clone()),
         }
     }
 }
 
 impl From<&'static [u8]> for LottieSource {
     fn from(file: &'static [u8]) -> Self {
-        Self::Static(file)
+        Self(Origin::Static(file))
     }
 }
 
 impl<const N: usize> From<&'static [u8; N]> for LottieSource {
     fn from(file: &'static [u8; N]) -> Self {
-        Self::Static(file)
+        Self(Origin::Static(file))
     }
 }
 
 impl From<Arc<[u8]>> for LottieSource {
     fn from(file: Arc<[u8]>) -> Self {
-        Self::Bytes(file)
+        Self(Origin::Bytes(file))
     }
 }
 
 impl From<LottieFile> for LottieSource {
     fn from(file: LottieFile) -> Self {
-        Self::File(file)
+        Self(Origin::File(file))
     }
 }
 

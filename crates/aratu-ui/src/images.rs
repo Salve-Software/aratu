@@ -44,6 +44,12 @@ pub fn decode(file: &[u8], size: Size) -> Result<Image, Error> {
     aratu_image::decode_whole(file, size, aratu_shell::image_decoder())
 }
 
+/// Decodes a file as `decode` does, unless it is an SVG, whose reader this does without.
+#[doc(hidden)]
+pub fn decode_pixels(file: &[u8], size: Size) -> Result<Image, Error> {
+    aratu_image::decode_pixels(file, size, aratu_shell::image_decoder())
+}
+
 /// Encodes an image. `Error::Unwritable` if the system does not write that format.
 pub fn encode(image: &Image, format: Format) -> Result<Vec<u8>, Error> {
     let encoders = aratu_shell::image_encoders();

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use aratu_ui::images::{Size, decode};
+use aratu_ui::images::{Size, decode_pixels};
 
 use super::Reading;
 use super::moments::number;
@@ -75,7 +75,8 @@ impl<'j> Reading<'j> {
             self.note(&format!("the image “{id}”, as the images are too large"));
             return None;
         }
-        let image = from_base64(data).and_then(|file| decode(&file, Size::Within(side, side)).ok());
+        let file = from_base64(data);
+        let image = file.and_then(|file| decode_pixels(&file, Size::Within(side, side)).ok());
         let Some(image) = image else {
             self.note(&format!("the image “{id}”, which cannot be decoded"));
             return None;
