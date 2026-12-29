@@ -1082,6 +1082,7 @@ of the app unless it is told others. The function runs on another thread, so it 
 
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
+- `.for_renderer()`: Returns a copy for a renderer, which `is_held_elsewhere` does not count.
 - `.width() -> u32`
 - `.height() -> u32`
 - `.pixels() -> Cow<'_, [u8]>`: Returns the pixels, copied if they are shared with the system.

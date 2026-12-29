@@ -65,12 +65,21 @@ impl PartialEq for Pixels {
 impl Eq for Pixels {}
 
 /// RGBA pixels with premultiplied alpha, in rows without padding.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Image {
     width: u32,
     height: u32,
     pixels: Pixels,
+    holders: Option<Arc<()>>,
 }
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        (self.width, self.height) == (other.width, other.height) && self.pixels == other.pixels
+    }
+}
+
+impl Eq for Image {}
 
 impl fmt::Debug for Image {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -89,6 +98,7 @@ impl Image {
             width,
             height,
             pixels: Pixels::Own(Arc::new(pixels)),
+            holders: Some(Arc::default()),
         })
     }
 
@@ -98,6 +108,15 @@ impl Image {
             width,
             height,
             pixels: Pixels::Shared(pixels),
+            holders: Some(Arc::default()),
+        }
+    }
+
+    /// Returns a copy for a renderer, which `is_held_elsewhere` does not count.
+    pub fn for_renderer(&self) -> Self {
+        Self {
+            holders: None,
+            ..self.clone()
         }
     }
 
@@ -195,12 +214,10 @@ impl Image {
         true
     }
 
-    /// Returns whether another image has the same pixels, not only alike ones.
+    /// Returns whether there is another copy of this image, but for those of renderers.
     pub fn is_held_elsewhere(&self) -> bool {
-        match &self.pixels {
-            Pixels::Own(pixels) => Arc::strong_count(pixels) > 1,
-            Pixels::Shared(pixels) => Arc::strong_count(pixels) > 1,
-        }
+        let holders = self.holders.as_ref();
+        holders.is_some_and(|holders| Arc::strong_count(holders) > 1)
     }
 
     /// Returns where the pixels are, which images that have the same ones tell alike.
@@ -458,6 +475,16 @@ mod tests {
         let image = Image::new(64, 64, pixels).expect("valid size");
         assert_eq!(image.address(), place);
         assert_eq!(image.clone().address(), place);
+    }
+
+    #[test]
+    fn a_copy_for_a_renderer_does_not_hold_an_image() {
+        let image = opaque(2, 2);
+        let drawn = image.for_renderer();
+        assert!(!image.is_held_elsewhere() && !drawn.is_held_elsewhere());
+        assert_eq!((&drawn, drawn.address()), (&image, image.address()));
+        let kept = image.clone();
+        assert!(image.is_held_elsewhere() && kept.is_held_elsewhere());
     }
 
     #[test]
