@@ -1,6 +1,8 @@
 //! The screens of what stands on the elements: charts, maps, and texts with styles.
 
+use std::cell::Cell;
 use std::fmt::Write;
+use std::rc::Rc;
 
 use aratu_charts::{Chart, chart};
 use aratu_maps::{MapCamera, Place, Tiles, map};
@@ -9,6 +11,7 @@ use aratu_ui::{Date, Element, Rgba, Signal, column, row, scroll, signal};
 use aratu_writing::{Editor, RichText, rich_area};
 
 use crate::cases::{Case, Screen, case, first_frame};
+use crate::system::System;
 
 type Tide = (Date, f32);
 
@@ -41,17 +44,17 @@ pub(crate) const FEATURES: &[Case] = &[
         })
     }),
     case("a map moves", [10, 100], |on, count, name| {
-        let camera = std::rc::Rc::new(std::cell::Cell::new(None));
-        let kept = std::rc::Rc::clone(&camera);
-        let mut screen = Screen::open(on, move || {
-            let camera = MapCamera::new(HARBOR, 13.0);
-            kept.set(Some(camera));
-            harbor(count, camera)
-        });
-        let camera = camera.get().expect("the map is open");
+        let (mut screen, camera) = open_map(on, count);
         screen.each(name, [20, 120], |screen, step| {
             let east = HARBOR.longitude + step as f64 * 0.000_1;
             camera.set(Place::new(HARBOR.latitude, east), 13.0);
+            screen.go_on();
+        })
+    }),
+    case("a map comes closer", [10, 100], |on, count, name| {
+        let (mut screen, camera) = open_map(on, count);
+        screen.each(name, [20, 40], |screen, step| {
+            camera.set(HARBOR, 13.0 + (step % 40) as f64 * 0.01);
             screen.go_on();
         })
     }),
@@ -64,6 +67,17 @@ pub(crate) const FEATURES: &[Case] = &[
         screen.each(name, [5, 60], Screen::type_a_letter)
     }),
 ];
+
+fn open_map(on: System, pins: usize) -> (Screen, MapCamera) {
+    let camera = Rc::new(Cell::new(None));
+    let kept = Rc::clone(&camera);
+    let screen = Screen::open(on, move || {
+        let camera = MapCamera::new(HARBOR, 13.0);
+        kept.set(Some(camera));
+        harbor(pins, camera)
+    });
+    (screen, camera.get().expect("the map is open"))
+}
 
 fn page(chart: Chart<Tide>) -> Element {
     column().fill().padding(20.0).child(chart)
