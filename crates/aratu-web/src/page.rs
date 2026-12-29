@@ -147,6 +147,33 @@ impl Page {
         controller.borrow_mut().add_stop_handler(shared(handler));
     }
 
+    /// Hears each text that a page says by `app.postMessage("…")`, if `name` is `app` and it is of one of these
+    /// sites, such as `https://tides.example`. It counts for the pages that load from then on.
+    #[track_caller]
+    pub fn on_message<R: Ignorable>(
+        self,
+        name: &str,
+        sites: impl IntoIterator<Item = impl AsRef<str>>,
+        handler: impl FnMut(&str) -> R + 'static,
+    ) {
+        let sites = read_all(sites, Place::read_site);
+        let controller = self.controller();
+        let problem = script::problem_of_name(name).or_else(|| {
+            let is_taken = controller.borrow().has_listener(name);
+            is_taken.then_some("another `on_message` of this page has it")
+        });
+        debug_assert!(
+            problem.is_none(),
+            "{name:?} names nothing in a page: {}",
+            problem.unwrap_or_default()
+        );
+        if problem.is_none() {
+            controller
+                .borrow_mut()
+                .add_listener(name, sites, shared(handler));
+        }
+    }
+
     pub fn url(self) -> String {
         self.url.get()
     }
@@ -251,6 +278,10 @@ impl Page {
                 self.seen.set(self.seen.get_untracked().with(scrolled));
             }
             PageEvent::Caught { rule, address } => self.tell_of_caught(rule, &address),
+            PageEvent::Said { listener, text } => {
+                let handler = self.controller().borrow().message_handler(listener);
+                tell(handler, &text);
+            }
             PageEvent::ProcessEnded => {
                 self.has_loaded.set(false);
                 self.controller().borrow_mut().restore(now());

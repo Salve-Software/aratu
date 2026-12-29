@@ -9,7 +9,7 @@ use aratu_ui::net::{Method, Request, Response};
 use aratu_ui::{ReplySender, Sender, Task, fetch, on_test_phone, spawn, unowned};
 
 use crate::address::{address_of_link, is_of_the_web, is_same_site};
-use crate::controller::Command;
+use crate::controller::{Command, Listener};
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::rules::Rules;
 use crate::source::Source;
@@ -39,6 +39,25 @@ pub fn follow_link(address: &str) {
     let page = page_on_screen("has a link to tap");
     let address = address_of_link(&page.state.borrow().url, address);
     page.go_to(&address);
+}
+
+/// Has the page that a headless app shows say something, for tests, as its script does by
+/// `app.postMessage("…")`, where `app` is `name`. The app hears it if it named the site of the page.
+#[track_caller]
+pub fn post_message(name: &str, text: &str) {
+    let page = page_on_screen("has a script to say something");
+    let listeners = page.listeners.borrow();
+    let listener = listeners.iter().find(|listener| listener.name == name);
+    let Some(listener) = listener else {
+        panic!("no `on_message` of the page has the name {name:?}");
+    };
+    let url = &page.state.borrow().url;
+    if listener.sites.iter().any(|site| site.has(url)) {
+        page.events.send(PageEvent::Said {
+            listener: listener.number,
+            text: text.to_owned(),
+        });
+    }
 }
 
 /// Scrolls the page that a headless app shows to its end, for tests. Each page of a test is four times as
@@ -88,6 +107,7 @@ pub(crate) struct TestPage {
     history: RefCell<History>,
     is_there: Cell<bool>,
     under_way: Cell<Option<Task>>,
+    listeners: RefCell<Vec<Listener>>,
     unanswered: RefCell<Vec<ScriptReply>>,
 }
 
@@ -100,6 +120,7 @@ impl TestPage {
             history: RefCell::default(),
             is_there: Cell::new(false),
             under_way: Cell::new(None),
+            listeners: RefCell::default(),
             unanswered: RefCell::default(),
         });
         on_test_phone(|OnScreen(pages)| pages.push(Rc::clone(&page)));
@@ -119,6 +140,7 @@ impl TestPage {
             Command::Reload => self.turn(0),
             Command::Stop => self.stop(),
             Command::FollowScroll => {}
+            Command::Listen(listener) => self.listeners.borrow_mut().push(listener),
             Command::Evaluate(script, reply) => match ANSWERER.with_borrow(Clone::clone) {
                 Some(answer) => reply.send(answer(&script)),
                 None => self.unanswered.borrow_mut().push(reply),

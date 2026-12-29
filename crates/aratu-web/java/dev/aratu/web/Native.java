@@ -20,5 +20,7 @@ final class Native {
     // Asks whether a rule of the app keeps the page from an address, on any thread, and tells the app if so.
     static native boolean isCaught(long id, String url);
 
+    static native void said(long id, int listener, String text);
+
     static native void scriptFinished(long id, long scriptId, String result);
 }

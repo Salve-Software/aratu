@@ -80,3 +80,7 @@ pub(super) fn event_of(key: &NSString, web_view: &AnyObject) -> Option<PageEvent
         shown: shown.map(|side| side as f32),
     }))
 }
+
+pub(super) fn event_in(_message: &AnyObject) -> Option<PageEvent> {
+    None
+}

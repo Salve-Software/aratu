@@ -30,6 +30,6 @@ use apple as platform;
 pub use event::LoadError;
 pub use page::Page;
 pub use script::Error;
-pub use test_browser::{answer_scripts_with, follow_link, scroll_to_end};
+pub use test_browser::{answer_scripts_with, follow_link, post_message, scroll_to_end};
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;

@@ -7,7 +7,7 @@ use std::time::Duration;
 use aratu_system::{open_url, opened};
 use aratu_ui::net::{Request, Response, respond_after, respond_with};
 use aratu_ui::{Element, Headless, Signal, column, show, signal, sleep, spawn, text};
-use aratu_web::{Error, Page, answer_scripts_with, follow_link, scroll_to_end};
+use aratu_web::{Error, Page, answer_scripts_with, follow_link, post_message, scroll_to_end};
 
 const LOGIN: &str = "https://login.example/begin";
 const TERMS: &str = "https://tides.example/terms";
@@ -373,6 +373,35 @@ fn a_button_comes_at_the_end_of_the_terms() {
 }
 
 #[test]
+fn only_the_sites_that_the_app_names_say_something() {
+    serve();
+    let heard = signal(Vec::new());
+    let (mut app, _) = open(move || {
+        let page = Page::from_url(TERMS);
+        page.on_message(
+            "app",
+            ["https://*.boats.example", "https://tides.example"],
+            move |text| {
+                heard.update(|all| all.push(text.to_owned()));
+            },
+        );
+        page
+    });
+    app.settle();
+    post_message("app", "low");
+    for (link, text) in [
+        ("https://evil.example/a", "not I"),
+        ("https://a.boats.example/", "high"),
+    ] {
+        follow_link(link);
+        app.settle();
+        post_message("app", text);
+    }
+    app.settle();
+    assert_eq!(heard.get(), ["low", "high"]);
+}
+
+#[test]
 fn a_page_of_text_has_the_address_that_it_is_given() {
     let asked = serve();
     let (mut app, page) = open(|| {
@@ -446,6 +475,27 @@ mod mistakes {
     }
 
     #[test]
+    #[should_panic(expected = "leave out the path")]
+    fn a_path_says_nothing() {
+        let _ = open(|| {
+            let page = Page::new();
+            page.on_message("app", ["https://tides.example/help"], |_| ());
+            page
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "another `on_message` of this page has it")]
+    fn a_name_is_for_one() {
+        let _ = open(|| {
+            let page = Page::new();
+            page.on_message("app", ["https://tides.example"], |_| ());
+            page.on_message("app", ["https://boats.example"], |_| ());
+            page
+        });
+    }
+
+    #[test]
     #[should_panic(expected = "for Android has no other way")]
     fn a_page_is_not_asked_by_json() {
         let _ = open(|| {
@@ -453,5 +503,18 @@ mod mistakes {
             page.load(Request::post(TERMS, "{}").header("Content-Type", "application/json"));
             page
         });
+    }
+
+    #[test]
+    #[should_panic(expected = "no `on_message` of the page has the name \"other\"")]
+    fn a_page_speaks_by_a_name_that_the_app_knows() {
+        serve();
+        let (mut app, _) = open(|| {
+            let page = Page::from_url(TERMS);
+            page.on_message("app", ["https://tides.example"], |_| ());
+            page
+        });
+        app.settle();
+        post_message("other", "low");
     }
 }

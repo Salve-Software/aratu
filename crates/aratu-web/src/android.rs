@@ -13,7 +13,8 @@ use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::controller::{Command, Controller, Execute};
+use crate::address::Place;
+use crate::controller::{Command, Controller, Execute, Listener};
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
@@ -23,7 +24,7 @@ use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
-const NATIVES: [NativeMethod; 8] = [
+const NATIVES: [NativeMethod; 9] = [
     native_method! {
         static fn state_changed(
             id: jlong,
@@ -51,6 +52,9 @@ const NATIVES: [NativeMethod; 8] = [
     },
     native_method! {
         static fn is_caught(id: jlong, url: JString) -> jboolean,
+    },
+    native_method! {
+        static fn said(id: jlong, listener: jint, text: JString),
     },
     native_method! {
         static fn script_finished(id: jlong, script_id: jlong, result: JString),
@@ -156,6 +160,23 @@ impl WebView {
         });
     }
 
+    fn hear(&self, listener: &Listener) {
+        let sites: Vec<String> = listener.sites.iter().map(Place::site).collect();
+        let (name, number) = (listener.name.clone(), listener.number as jint);
+        self.view.run(move |env, view| {
+            let name = env.new_string(name)?;
+            let sites = text_array(env, &sites)?;
+            let arguments = [
+                JValue::Object(&name),
+                JValue::Object(&sites),
+                JValue::Int(number),
+            ];
+            let signature = jni_sig!("(Ljava/lang/String;[Ljava/lang/String;I)V");
+            env.call_method(view, jni_str!("listen"), signature, &arguments)?;
+            Ok(())
+        });
+    }
+
     fn evaluate(&self, script: &str, reply: ScriptReply) {
         let script = wrap_script(script);
         let script_id = next_id();
@@ -182,6 +203,7 @@ impl Execute for WebView {
             Command::Reload => self.call(jni_str!("reload")),
             Command::Stop => self.call(jni_str!("stop")),
             Command::FollowScroll => self.call(jni_str!("followScroll")),
+            Command::Listen(listener) => self.hear(&listener),
             Command::Evaluate(script, reply) => self.evaluate(&script, reply),
         }
     }
@@ -315,6 +337,19 @@ fn is_caught<'local>(
         .find(|client| client.id == id)
         .map(|client| (client.rules.clone(), client.events.clone()));
     Ok(asked.is_some_and(|(rules, events)| rules.catch_and_tell(&url, &events)))
+}
+
+fn said<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    listener: jint,
+    text: JString<'local>,
+) -> errors::Result<()> {
+    let text = to_string(env, &text)?;
+    let listener = usize::try_from(listener).unwrap_or(usize::MAX);
+    send(id, PageEvent::Said { listener, text });
+    Ok(())
 }
 
 fn send(id: jlong, event: PageEvent) {

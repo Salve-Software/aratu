@@ -137,6 +137,17 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    pub(crate) fn read_site(text: &str) -> Result<Self, &'static str> {
+        let site = Self::read(text)?;
+        if site.host.is_none() || default_port(&site.scheme).is_none() {
+            return Err("only a site of the web says something, such as `https://tides.example`");
+        }
+        if !site.path.is_empty() {
+            return Err("all of a site says something or nothing of it, so leave out the path");
+        }
+        Ok(site)
+    }
+
     pub(crate) fn read(text: &str) -> Result<Self, &'static str> {
         if text.contains(['?', '#']) {
             return Err("what follows a `?` or a `#` does not count, so leave it out");
@@ -169,6 +180,24 @@ impl Place {
             port: address.port,
             path,
         })
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "android", test)),
+        expect(dead_code, reason = "only Android wants the sites as texts")
+    )]
+    pub(crate) fn site(&self) -> String {
+        let host = self.host.as_ref().map_or("", |host| &host.name);
+        let is_for_subdomains = self
+            .host
+            .as_ref()
+            .is_some_and(|host| host.is_for_subdomains);
+        let subdomains = if is_for_subdomains { "*." } else { "" };
+        let port = self
+            .port
+            .filter(|port| Some(*port) != default_port(&self.scheme));
+        let port = port.map_or_else(String::new, |port| format!(":{port}"));
+        format!("{}://{subdomains}{host}{port}", self.scheme)
     }
 
     pub(crate) fn has(&self, address: &str) -> bool {
@@ -347,6 +376,26 @@ mod tests {
         ] {
             let error = Place::read(text).expect_err(text);
             assert!(error.contains(why), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_whole_site_says_something_or_nothing_of_it() {
+        for (text, site) in [
+            ("https://Tides.example/", "https://tides.example"),
+            ("https://tides.example:443", "https://tides.example"),
+            ("http://localhost:8123", "http://localhost:8123"),
+            ("https://*.tides.example", "https://*.tides.example"),
+        ] {
+            assert_eq!(Place::read_site(text).expect(text).site(), site);
+        }
+        for text in [
+            "https://tides.example/help",
+            "my-app://",
+            "https://",
+            "tides.example",
+        ] {
+            assert!(Place::read_site(text).is_err(), "{text}");
         }
     }
 

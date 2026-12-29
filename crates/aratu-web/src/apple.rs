@@ -4,6 +4,7 @@ mod delegate;
 mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
+mod messages;
 #[cfg_attr(target_os = "macos", path = "apple/scrolling_macos.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "apple/scrolling_ios.rs")]
 mod scrolling;
@@ -21,7 +22,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::controller::{Command, Controller, Execute};
+use crate::controller::{Command, Controller, Execute, Listener};
 use crate::event::{PageEvent, PageState};
 use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
@@ -57,12 +58,17 @@ pub(crate) fn native_view(
     })
 }
 
+struct Heard {
+    events: Sender<PageEvent>,
+    listeners: RefCell<Vec<Listener>>,
+}
+
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Observer` has no `Drop`.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuPageObserver"]
-    #[ivars = Sender<PageEvent>]
+    #[ivars = Heard]
     struct Observer;
 
     impl Observer {
@@ -79,14 +85,15 @@ define_class!(
             };
             let event = scrolling::event_of(key, web_view);
             let event = event.unwrap_or_else(|| PageEvent::Changed(state_of(web_view)));
-            self.ivars().send(event);
+            self.ivars().events.send(event);
         }
 
-        #[cfg(target_os = "macos")]
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn told_by_the_page(&self, _controller: &AnyObject, message: &AnyObject) {
-            if let Some(event) = scrolling::event_in(message) {
-                self.ivars().send(event);
+            let Heard { events, listeners } = self.ivars();
+            let said = messages::event_in(message, &listeners.borrow());
+            if let Some(event) = said.or_else(|| scrolling::event_in(message)) {
+                events.send(event);
             }
         }
     }
@@ -121,7 +128,10 @@ pub(crate) struct WebView {
 impl WebView {
     fn new(main: MainThreadMarker, events: Sender<PageEvent>, rules: Rules) -> Self {
         let delegate = Delegate::new(main, events.clone(), rules.clone());
-        let observer = Observer::alloc(main).set_ivars(events);
+        let observer = Observer::alloc(main).set_ivars(Heard {
+            events,
+            listeners: RefCell::default(),
+        });
         // SAFETY: these are the initializers of the two classes, on the main thread.
         let (view, observer) = unsafe {
             let observer: Retained<Observer> = msg_send![super(observer), init];
@@ -175,7 +185,8 @@ impl WebView {
         {
             self.rules.allow(&written.to_string());
         } else {
-            self.observer.ivars().send(PageEvent::Failed(LoadError {
+            let events = &self.observer.ivars().events;
+            events.send(PageEvent::Failed(LoadError {
                 url: url.to_owned(),
                 message: "it is not an address".into(),
                 code: BAD_ADDRESS,
@@ -267,6 +278,10 @@ impl Execute for WebView {
                 self.load_html(&html, address.as_deref());
             }
             Command::Evaluate(script, reply) => self.evaluate(&wrap_script(&script), reply),
+            Command::Listen(listener) => {
+                messages::expect(&self.view, &self.observer, &listener.name);
+                self.observer.ivars().listeners.borrow_mut().push(listener);
+            }
             Command::Back => self.navigate(Navigation::Back),
             Command::Forward => self.navigate(Navigation::Forward),
             Command::Reload => self.navigate(Navigation::Reload),

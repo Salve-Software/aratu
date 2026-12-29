@@ -1,6 +1,6 @@
 //! What a page tells its app, and what a session has of it.
 
-use aratu_ui::{Written, address_without_values};
+use aratu_ui::{Written, address_without_values, text_without_secrets};
 use serde::{Deserialize, Serialize};
 
 const ROUNDING: f32 = 1.0;
@@ -65,6 +65,7 @@ pub(crate) enum PageEvent {
     Failed(LoadError),
     Scrolled(Scrolled),
     Caught { rule: usize, address: String },
+    Said { listener: usize, text: String },
     ProcessEnded,
 }
 
@@ -80,6 +81,7 @@ impl PageEvent {
             Self::Changed(PageState { url: address, .. })
             | Self::Failed(LoadError { url: address, .. })
             | Self::Caught { address, .. } => *address = address_without_values(address),
+            Self::Said { text, .. } => *text = text_without_secrets(text),
             Self::Arrived { .. } | Self::Finished | Self::Scrolled(_) | Self::ProcessEnded => {}
         }
         event
@@ -110,12 +112,19 @@ mod tests {
                 code: -6,
             }),
             PageEvent::Caught { rule: 1, address },
+            PageEvent::Said {
+                listener: 0,
+                text: format!(r#"{{"token":"{secret}"}}"#),
+            },
         ];
         for event in events {
             let told = format!("{:?}", on_a_tape(&event));
             assert!(!told.contains(secret), "{told}");
             let is_where = told.contains("my-app://signed-in?code=private&state=private");
-            assert!(is_where, "{told}");
+            assert!(
+                is_where || told.contains(r#"{\"token\":\"xxxxx\"}"#),
+                "{told}"
+            );
         }
     }
 
@@ -131,6 +140,10 @@ mod tests {
                 content: [320.0, 900.0],
                 shown: [320.0, 480.0],
             }),
+            PageEvent::Said {
+                listener: 2,
+                text: "low tide at six".into(),
+            },
             PageEvent::ProcessEnded,
         ] {
             assert_eq!(on_a_tape(&event), event);

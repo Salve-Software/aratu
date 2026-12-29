@@ -7,24 +7,16 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::Observer;
+use super::messages::{AT_ITS_START, messages_of, text_of};
 use crate::event::{PageEvent, Scrolled};
 
 const NAME: &str = "aratuScroll";
-const AT_ITS_START: isize = 0;
 const TELL: &str = "{ const tell = () => { const all = document.scrollingElement; \
     if (all) webkit.messageHandlers.aratuScroll.postMessage([scrollX, scrollY, all.scrollWidth, \
     all.scrollHeight, innerWidth, innerHeight].join(' ')); }; \
     addEventListener('scroll', tell, { passive: true }); addEventListener('resize', tell); \
     addEventListener('load', tell); new ResizeObserver(tell).observe(document.documentElement); \
     tell(); } 0";
-
-fn messages_of(web_view: &AnyObject) -> Retained<AnyObject> {
-    // SAFETY: a `WKWebView`, on the main thread, whose configuration has a controller.
-    unsafe {
-        let configuration: Retained<AnyObject> = msg_send![web_view, configuration];
-        msg_send![&*configuration, userContentController]
-    }
-}
 
 pub(super) fn follow(web_view: &AnyObject, observer: &Observer) {
     let script = NSString::from_str(TELL);
@@ -77,10 +69,7 @@ pub(super) fn event_of(_key: &NSString, _web_view: &AnyObject) -> Option<PageEve
 }
 
 pub(super) fn event_in(message: &AnyObject) -> Option<PageEvent> {
-    // SAFETY: a `WKScriptMessage`, on the main thread.
-    let body: Retained<AnyObject> = unsafe { msg_send![message, body] };
-    let body = body.downcast::<NSString>().ok()?.to_string();
-    scrolled_in(&body).map(PageEvent::Scrolled)
+    scrolled_in(&text_of(message, NAME)?).map(PageEvent::Scrolled)
 }
 
 fn scrolled_in(told: &str) -> Option<Scrolled> {

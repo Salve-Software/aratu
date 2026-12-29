@@ -15,13 +15,16 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import dev.aratu.AratuDelegate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 /** Shows a web page and reports its state to native code. The page ends above the keyboard. */
 final class PageView extends FrameLayout {
@@ -29,13 +32,17 @@ final class PageView extends FrameLayout {
             + "document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });"
             + "}, { once: true })";
 
+    private static final String TOO_OLD = "the web view of this phone is too old for this page";
+
     private final long id;
     private final PageClient client;
+    private final List<Consumer<WebView>> listeners = new ArrayList<>();
     private MeasuredWebView webView;
     private FullScreen fullScreen;
     private int keyboardInset;
     private boolean isKeyboardMoving;
     private boolean isScrollFollowed;
+    private boolean isTooOld;
     private boolean isLeaving;
 
     PageView(Context context, long id) {
@@ -91,9 +98,18 @@ final class PageView extends FrameLayout {
         });
         webView.setDownloadListener(
                 (url, agent, disposition, type, length) -> openElsewhere(url));
+        listeners.forEach(listener -> listener.accept(webView));
         addView(webView);
         if (isScrollFollowed) {
             followScroll();
+        }
+    }
+
+    private void loadUnlessTooOld(String url, Runnable load) {
+        if (isTooOld) {
+            Native.loadFailed(id, url, TOO_OLD, WebViewClient.ERROR_UNKNOWN);
+        } else {
+            load.run();
         }
     }
 
@@ -101,6 +117,13 @@ final class PageView extends FrameLayout {
         removeView(webView);
         webView.destroy();
         createWebView();
+    }
+
+    void listen(String name, String[] sites, int listener) {
+        Consumer<WebView> listen = view -> isTooOld |= !WebViewExtras.listen(
+                view, name, sites, text -> Native.said(id, listener, text));
+        listeners.add(listen);
+        listen.accept(webView);
     }
 
     void setLeaving(boolean isLeaving) {
@@ -129,12 +152,12 @@ final class PageView extends FrameLayout {
             named.put(headers[at], headers[at + 1]);
         }
         client.expect(url);
-        webView.loadUrl(url, named);
+        loadUnlessTooOld(url, () -> webView.loadUrl(url, named));
     }
 
     void loadForm(String url, byte[] form) {
         client.expect(url);
-        webView.postUrl(url, form);
+        loadUnlessTooOld(url, () -> webView.postUrl(url, form));
     }
 
     void openElsewhere(String link) {
@@ -142,7 +165,8 @@ final class PageView extends FrameLayout {
     }
 
     void loadHtml(String html, String address) {
-        webView.loadDataWithBaseURL(address, html, "text/html", "utf-8", address);
+        loadUnlessTooOld(address, () -> webView.loadDataWithBaseURL(
+                address, html, "text/html", "utf-8", address));
     }
 
     void goBack() {

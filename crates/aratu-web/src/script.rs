@@ -49,6 +49,15 @@ pub(crate) fn parse_result(json: String) -> Result<String, Error> {
     Err(Error::Script(message))
 }
 
+pub(crate) fn problem_of_name(name: &str) -> Option<&'static str> {
+    let is_letter = |letter: char| letter.is_ascii_alphabetic() || letter == '_';
+    let is_name = name.starts_with(is_letter)
+        && name
+            .chars()
+            .all(|letter| is_letter(letter) || letter.is_ascii_digit());
+    (!is_name).then_some("it is a word of letters, digits and `_`, as a variable of JavaScript")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +94,15 @@ mod tests {
         );
         let failed = Err(Error::Script("no such boat".into()));
         assert_eq!(on_a_tape(failed.clone()), Some(failed));
+    }
+
+    #[test]
+    fn a_name_in_a_page_is_one_of_javascript() {
+        for name in ["app", "_app2", "ReactNativeWebView"] {
+            assert_eq!(problem_of_name(name), None, "{name}");
+        }
+        for name in ["", "2app", "my-app", "app.say", "a b", "crab🦀"] {
+            assert!(problem_of_name(name).is_some(), "{name}");
+        }
     }
 }

@@ -8,6 +8,7 @@ use aratu_ui::ReplySender;
 use aratu_ui::net::Request;
 
 use crate::Error;
+use crate::address::Place;
 use crate::rules::Rules;
 use crate::source::Source;
 use crate::view::View;
@@ -17,6 +18,13 @@ const MOST_REMEMBERED: usize = 4;
 
 pub(crate) type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
+#[derive(Clone, Debug)]
+pub(crate) struct Listener {
+    pub(crate) number: usize,
+    pub(crate) name: String,
+    pub(crate) sites: Rc<[Place]>,
+}
+
 #[derive(Debug)]
 pub(crate) enum Command {
     Load(Source),
@@ -25,6 +33,7 @@ pub(crate) enum Command {
     Reload,
     Stop,
     FollowScroll,
+    Listen(Listener),
     Evaluate(String, ReplySender<Result<String, Error>>),
 }
 
@@ -47,6 +56,7 @@ pub(crate) struct Controller<V = View> {
     restored_at: Option<Instant>,
     is_lost: bool,
     follows_scroll: bool,
+    listeners: Vec<(Listener, Handler)>,
     stop_handlers: Vec<Handler>,
     pub(crate) rules: Rules,
 }
@@ -61,6 +71,7 @@ impl<V> Default for Controller<V> {
             restored_at: None,
             is_lost: false,
             follows_scroll: false,
+            listeners: Vec::new(),
             stop_handlers: Vec::new(),
             rules: Rules::default(),
         }
@@ -96,6 +107,9 @@ impl<V: Execute> Controller<V> {
     pub(crate) fn attach(&mut self, web_view: V) {
         if self.follows_scroll {
             web_view.execute(Command::FollowScroll);
+        }
+        for (listener, _) in &self.listeners {
+            web_view.execute(Command::Listen(listener.clone()));
         }
         let has_load = self
             .queue
@@ -140,6 +154,28 @@ impl<V: Execute> Controller<V> {
         }
     }
 
+    pub(crate) fn has_listener(&self, name: &str) -> bool {
+        self.listeners.iter().any(|(own, _)| own.name == name)
+    }
+
+    pub(crate) fn add_listener(&mut self, name: &str, sites: Vec<Place>, handler: Handler) {
+        let listener = Listener {
+            number: self.listeners.len(),
+            name: name.to_owned(),
+            sites: sites.into(),
+        };
+        if let Some(web_view) = &self.web_view {
+            web_view.execute(Command::Listen(listener.clone()));
+        }
+        self.listeners.push((listener, handler));
+    }
+
+    pub(crate) fn message_handler(&self, number: usize) -> Option<Handler> {
+        self.listeners
+            .get(number)
+            .map(|(_, handler)| Rc::clone(handler))
+    }
+
     pub(crate) fn add_stop_handler(&mut self, handler: Handler) {
         self.stop_handlers.push(handler);
     }
@@ -152,7 +188,6 @@ impl<V: Execute> Controller<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::address::Place;
 
     #[derive(Clone, Default)]
     struct Recorded(Rc<RefCell<Vec<String>>>, bool);
@@ -174,6 +209,7 @@ mod tests {
                         .to_owned()
                 }
                 Command::Load(Source::Html { html, .. }) => html.to_string(),
+                Command::Listen(listener) => format!("Listen {}", listener.name),
                 other => format!("{other:?}"),
             };
             self.0.borrow_mut().push(told);
@@ -379,6 +415,19 @@ mod tests {
         assert_eq!(view.0.take().len(), 2, "each view is asked");
         controller.follow_scroll();
         assert!(view.0.take().is_empty(), "and only once");
+    }
+
+    #[test]
+    fn each_view_hears_what_a_page_says_from_its_first_line_on() {
+        let mut controller = Controller::default();
+        controller.execute(url("https://a.example"));
+        controller.add_listener("app", Vec::new(), Rc::new(RefCell::new(|_: &str| {})));
+        for _ in 0..2 {
+            let told = Recorded::shown_by(&mut controller);
+            assert_eq!(told, ["Listen app", "GET https://a.example"]);
+            controller.detach();
+        }
+        assert!(controller.has_listener("app") && !controller.has_listener("other"));
     }
 
     #[test]
