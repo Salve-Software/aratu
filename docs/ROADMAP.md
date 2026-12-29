@@ -274,6 +274,8 @@ The goals beyond the phases:
 - [x] One field with the keyboard at a time, of the app or of a native view (ADR-0066)
 - [x] The dialogs, new windows, files and links to other apps that a web page asks for
 - [x] A video of a web page inside of it, and over the whole screen
+- [x] A web page that is private, stops where the app says, tells what the server answered and speaks to the app,
+  and an app that signs in by one tested without a phone (ADR-0146)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Screens that fade or change in ways of the app, by a spring or by times and curves (ADR-0105)
 - [x] Screens that follow the back gesture of Android as the app says (ADR-0109)
@@ -320,7 +322,8 @@ The goals beyond the phases:
 
 - [x] One script with every check (`scripts/check.sh`), and one with the rules of the source
 - [ ] CI that runs it on each change (`.github/workflows/check.yml`)
-- [ ] Unit tests where there are few beside `aratu-ui`: Android, reloading and the web view
+- [x] Unit tests of the web view
+- [ ] Unit tests where there are few beside `aratu-ui`: Android and reloading
 - [x] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
 
 ## Phase 12 — Services of the system
