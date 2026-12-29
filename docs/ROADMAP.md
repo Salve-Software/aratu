@@ -371,7 +371,8 @@ The goals beyond the phases:
   Gradle (ADR-0151)
 - [ ] A widget of the home screen that has the data of the app, on both phones
 - [ ] Purchases inside the app
-- [ ] Notifications that a server sends
+- [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
+  that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet
 
 ## Phase 13 — Production
 
