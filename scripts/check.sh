@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all --check
 python3 -B scripts/check_source.py
 python3 -B scripts/list_api.py --check
+python3 -B scripts/release_test.py
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p aratu-shell --features wgpu --all-targets -- -D warnings
 
