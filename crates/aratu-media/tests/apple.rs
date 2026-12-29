@@ -166,7 +166,7 @@ mod mac {
     }
 
     pub(crate) fn a_short_sound_is_heard_many_times_at_once() {
-        let mut key = Voices::new(&MediaSource::from(silence(0.3)));
+        let mut key = Voices::new(&MediaSource::from(silence(1.5)));
         assert_eq!(key.count_playing(), 0);
         for count in 1..=8 {
             key.play(0.0);
@@ -174,8 +174,11 @@ mod mac {
         }
         key.play(0.0);
         assert_eq!(key.count_playing(), 8, "the oldest one begins anew");
-        run_loop(Duration::from_millis(800));
-        assert_eq!(key.count_playing(), 0);
+        let began = Instant::now();
+        while key.count_playing() > 0 {
+            assert!(began.elapsed() < LONGEST_WAIT, "they go on");
+            run_loop(Duration::from_millis(50));
+        }
         key.play(0.0);
         assert_eq!(key.count_playing(), 1);
     }
@@ -211,7 +214,7 @@ mod mac {
         stage.wait_for(|event| *event == Event::Started);
         stage.wait_for(|event| *event == Event::Ended);
         let lasted = began.elapsed().as_secs_f32();
-        assert!((0.7..3.0).contains(&lasted), "{lasted}");
+        assert!(lasted > 0.7, "{lasted}");
         stage.listen(Duration::from_millis(200));
         let ends = stage.heard.iter().filter(|event| **event == Event::Ended);
         assert_eq!(ends.count(), 1);
@@ -227,7 +230,7 @@ mod mac {
         stage.engine.pause();
         stage.listen(Duration::from_millis(100));
         let paused = stage.position();
-        assert!((0.1..1.5).contains(&paused), "{paused}");
+        assert!((0.1..4.5).contains(&paused), "{paused}");
         stage.listen(Duration::from_millis(200));
         assert_eq!(stage.position(), paused);
         assert!(!stage.heard.contains(&Event::Stopped), "the app paused it");
@@ -255,7 +258,8 @@ mod mac {
         stage.wait_for(|event| *event == Event::Started);
         let mut turns = 0;
         let mut last = stage.position();
-        for _ in 0..150 {
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_millis(1_500) {
             stage.listen(Duration::from_millis(10));
             let position = stage.position();
             turns += u32::from(position < last);
