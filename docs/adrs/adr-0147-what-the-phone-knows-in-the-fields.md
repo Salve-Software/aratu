@@ -75,8 +75,9 @@ first tells how high the keys alone are, and 0.03 to 0.4 seconds later the row o
 keyboard went from 508 points to 535 and back, for one frame. So does a view of UIKit that is pinned to the
 guide between two fields of UIKit. Here the screen goes at once to where the row will be, by the height that it
 had the last time. If none comes within a second, as where the phone offers nothing, the screen goes on to the
-keys, and remembers that. A name beside a new password has no row, and the panel for a new password is there at
-once.
+keys, and remembers that. It does not if the keyboard came as high as it stays, as the row may have been there
+from the start, and a row that comes later still is remembered too. A name beside a new password has no row, and
+the panel for a new password is there at once.
 
 ### On Android they are children of the one view
 
