@@ -289,6 +289,8 @@ impl ChangeTracker {
             changes.images.push((slot, image.clone()));
             return;
         };
+        let count = region.width as usize * region.height as usize;
+        changes.texels.reserve(4 * count);
         for row in rows {
             changes.texels.extend_from_slice(row);
         }
