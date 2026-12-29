@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use aratu_ui::net::Request;
+use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
@@ -178,7 +178,8 @@ impl WebView {
         let Some(url) = self.address(&request.url) else {
             return;
         };
-        self.delegate.expect(&request.url);
+        let has_headers = request.method == Method::Get && !request.headers.is_empty();
+        self.delegate.expect(&request.url, has_headers);
         let method = NSString::from_str(request.method.name());
         // SAFETY: an `NSMutableURLRequest` of our own, and a `WKWebView`, on the main thread.
         unsafe {
@@ -201,7 +202,7 @@ impl WebView {
         if base_url.as_ref().is_some_and(Option::is_none) {
             return;
         }
-        self.delegate.expect(address.unwrap_or_default());
+        self.delegate.expect(address.unwrap_or_default(), false);
         let (html, base_url) = (NSString::from_str(html), base_url.flatten());
         // SAFETY: the view is a `WKWebView`, on the main thread.
         let _: Option<Retained<AnyObject>> =

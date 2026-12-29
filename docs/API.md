@@ -2013,7 +2013,7 @@ described: it ends with it.
 - `Page::new()`: Creates an empty page.
 - `Page::from_url(url: impl Into<String>)`: Creates a page and loads a URL. iOS and Android only allow `https` by default.
 - `.element() -> Element`: Returns the element that shows the page. Set its size, and mount only one at a time.
-- `.load(request: impl Into<Request>)`: Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, or one by `post` with a `form`.
+- `.load(request: impl Into<Request>)`: Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, which are for that site and not for one that it redirects to, or one by `post` with a `form`.
 - `.load_html(html: impl Into<String>)`
 - `.load_html_at(html: impl Into<String>, address: impl Into<String>)`: Loads a text as the page of an address, which is not asked: its links and pictures begin there, and it counts as one of that site.
 - `.go_back()`

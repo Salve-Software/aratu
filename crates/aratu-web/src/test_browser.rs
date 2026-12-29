@@ -8,7 +8,7 @@ use aratu_system::open_url;
 use aratu_ui::net::{Method, Request, Response};
 use aratu_ui::{ReplySender, Sender, Task, fetch, on_test_phone, spawn, unowned};
 
-use crate::address::{address_of_link, is_of_the_web};
+use crate::address::{address_of_link, is_of_the_web, is_same_site};
 use crate::controller::Command;
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::source::Source;
@@ -257,6 +257,9 @@ fn redirected(request: &Request, answer: &Response) -> Option<Request> {
     let mut next = request.clone();
     if !keeps_method && request.method == Method::Post {
         next = Request::get(&*url);
+    }
+    if next.method == Method::Get && !is_same_site(&url, &request.url) {
+        next.headers.clear();
     }
     next.url = url;
     Some(next)

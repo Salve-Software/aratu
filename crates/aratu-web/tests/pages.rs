@@ -41,6 +41,7 @@ fn serve() -> Asked {
         noted.borrow_mut().push(request.clone());
         Ok(match path_of(request) {
             "near" => redirect(302, "/terms"),
+            "far" => redirect(302, "https://evil.example/terms"),
             "gone" => page_of(404, "Gone"),
             "loop" => redirect(301, "/loop"),
             path => page_of(200, path),
@@ -157,6 +158,21 @@ fn a_page_is_asked_with_headers_or_by_a_form() {
     app.settle();
     assert_eq!(asked.borrow()[0].body, b"card=7");
     assert_eq!(page.title(), "check");
+}
+
+#[test]
+fn the_headers_of_a_request_are_not_for_another_site() {
+    let asked = serve();
+    let (mut app, _) = open(|| {
+        let page = Page::new();
+        let request = Request::get("https://tides.example/far").header("Authorization", "Bearer 7");
+        page.load(request.header("X-Api-Key", "7"));
+        page
+    });
+    app.settle();
+    let requests = asked.take();
+    assert_eq!(requests[1].url, "https://evil.example/terms");
+    assert!(requests[1].headers.is_empty());
 }
 
 #[test]

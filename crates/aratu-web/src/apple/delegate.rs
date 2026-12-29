@@ -13,7 +13,7 @@ use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
 use crate::LoadError;
-use crate::address::is_same_page;
+use crate::address::{is_same_page, is_same_site};
 use crate::event::PageEvent;
 
 const WEB_SCHEMES: [&str; 7] = [
@@ -36,6 +36,7 @@ pub(super) struct Told {
     events: Sender<PageEvent>,
     status: Cell<Option<u16>>,
     refused: RefCell<Vec<(String, u16)>>,
+    asked_with_headers: RefCell<Option<String>>,
 }
 
 define_class!(
@@ -125,20 +126,26 @@ define_class!(
         }
 
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
-        fn decide(&self, _page: &AnyObject, action: &AnyObject, decide: &DynBlock<dyn Fn(isize)>) {
-            // SAFETY: a `WKNavigationAction` and its `NSURLRequest`, whose URL may be nil.
-            let (url, kind): (Option<Retained<NSURL>>, isize) = unsafe {
-                let request: Retained<AnyObject> = msg_send![action, request];
-                (msg_send![&*request, URL], msg_send![action, navigationType])
-            };
+        fn decide(&self, page: &AnyObject, action: &AnyObject, decide: &DynBlock<dyn Fn(isize)>) {
+            let Asking {
+                url,
+                is_for_whole_page,
+                is_link,
+                is_get,
+            } = Asking::by(action);
             let scheme = url.as_ref().and_then(|url| url.scheme());
             let is_for_page = scheme.is_none_or(|scheme| {
                 let scheme = scheme.to_string().to_lowercase();
                 WEB_SCHEMES.contains(&&*scheme)
             });
-            let address = url.and_then(|url| url.absoluteString());
-            if let Some(address) = address.filter(|_| !is_for_page && kind == LINK_TAPPED) {
-                aratu_system::open_url(&address.to_string());
+            let address = url.as_ref().and_then(|url| url.absoluteString());
+            let address = address.map_or_else(String::new, |address| address.to_string());
+            if is_for_whole_page && is_get && self.leads_headers_elsewhere(&address) {
+                decide.call((CANCEL,));
+                return load_without_headers(page, url.as_deref());
+            }
+            if !is_for_page && is_link {
+                aratu_system::open_url(&address);
             }
             decide.call((if is_for_page { ALLOW } else { CANCEL },));
         }
@@ -177,6 +184,7 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn arrived(&self, page: &AnyObject, _load: Option<&AnyObject>) {
+            self.ivars().asked_with_headers.take();
             let http_error = self.http_error_of(page);
             self.ivars().events.send(PageEvent::Arrived { http_error });
         }
@@ -209,6 +217,7 @@ impl Delegate {
             events,
             status: Cell::default(),
             refused: RefCell::default(),
+            asked_with_headers: RefCell::default(),
         });
         // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(delegate), init] }
@@ -231,9 +240,23 @@ impl Delegate {
         known.map(|(_, status)| *status)
     }
 
-    pub(super) fn expect(&self, address: &str) {
-        let mut refused = self.ivars().refused.borrow_mut();
-        refused.retain(|(own, _)| !is_same_page(own, address));
+    pub(super) fn expect(&self, address: &str, has_headers: bool) {
+        let Told {
+            refused,
+            asked_with_headers,
+            ..
+        } = self.ivars();
+        refused
+            .borrow_mut()
+            .retain(|(own, _)| !is_same_page(own, address));
+        asked_with_headers.replace(has_headers.then(|| address.to_owned()));
+    }
+
+    // WebKit takes them along to wherever a server redirects, and leaves out `Authorization` alone.
+    fn leads_headers_elsewhere(&self, address: &str) -> bool {
+        let mut asked = self.ivars().asked_with_headers.borrow_mut();
+        let is_elsewhere = |asked: &mut String| !is_same_site(asked, address);
+        asked.take_if(is_elsewhere).is_some()
     }
 
     fn tell_why(&self, error: &NSError) {
@@ -254,6 +277,40 @@ impl Delegate {
             code: error.code() as i32,
         }));
     }
+}
+
+struct Asking {
+    url: Option<Retained<NSURL>>,
+    is_for_whole_page: bool,
+    is_link: bool,
+    is_get: bool,
+}
+
+impl Asking {
+    fn by(action: &AnyObject) -> Self {
+        // SAFETY: a `WKNavigationAction` has an `NSURLRequest`, whose URL may be nil, and a `WKFrameInfo`,
+        // which is nil for a new window.
+        unsafe {
+            let request: Retained<AnyObject> = msg_send![action, request];
+            let method: Option<Retained<NSString>> = msg_send![&*request, HTTPMethod];
+            let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+            let kind: isize = msg_send![action, navigationType];
+            Self {
+                url: msg_send![&*request, URL],
+                is_for_whole_page: frame.is_none_or(|frame| msg_send![&*frame, isMainFrame]),
+                is_link: kind == LINK_TAPPED,
+                is_get: method.is_none_or(|method| method.to_string() == "GET"),
+            }
+        }
+    }
+}
+
+fn load_without_headers(page: &AnyObject, url: Option<&NSURL>) {
+    // SAFETY: a `WKWebView` and a request of our own, on the main thread.
+    let _: Option<Retained<AnyObject>> = unsafe {
+        let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: url];
+        msg_send![page, loadRequest: &*request]
+    };
 }
 
 fn status_of(response: &AnyObject) -> u16 {

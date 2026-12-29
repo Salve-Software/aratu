@@ -74,6 +74,11 @@ pub(crate) fn is_same_page(one: &str, other: &str) -> bool {
         || Address::read(one).is_some_and(|one| Some(one) == Address::read(other))
 }
 
+pub(crate) fn is_same_site(one: &str, other: &str) -> bool {
+    let site = |address| Address::read(address).map(|it| (it.scheme, it.host, it.port));
+    site(one).is_some_and(|one| Some(one) == site(other))
+}
+
 pub(crate) fn is_of_the_web(address: &str) -> bool {
     Address::read(address).is_some_and(|address| default_port(&address.scheme).is_some())
 }
@@ -143,6 +148,8 @@ mod tests {
             address_of_link("https://tides.example", "done"),
             "https://tides.example/done"
         );
+        assert!(is_same_site(page, "https://tides.example:443/"));
+        assert!(!is_same_site(page, "https://a.tides.example/"));
         assert!(is_of_the_web(page) && !is_of_the_web("mailto:ana@tides.example"));
     }
 

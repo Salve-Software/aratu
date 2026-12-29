@@ -70,8 +70,8 @@ impl Page {
         native(view.unwrap_or_default())
     }
 
-    /// Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, or one by `post` with
-    /// a `form`.
+    /// Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, which are for that
+    /// site and not for one that it redirects to, or one by `post` with a `form`.
     #[track_caller]
     pub fn load(self, request: impl Into<Request>) {
         match Source::asking(request.into()) {
