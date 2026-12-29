@@ -62,7 +62,8 @@ would be one commit then, which says nothing of the others.
 3. builds the tool for five kinds of computers
 4. writes the number into `Cargo.toml` in a commit that is in no branch, tags it, and makes its page
 
-The checks take ten minutes, on seven machines at once ([`check.yml`](../../.github/workflows/check.yml)).
+The checks take less than ten minutes, on eight machines at once ([`check.yml`](../../.github/workflows/check.yml)).
+Five of them are Macs, for which GitHub can let a job wait.
 
 If a step fails, nothing was brought out. Run the failed jobs again, or merge a correction. GitHub has few machines
 with macOS, and a job that gets none within 15 minutes ends: it is started again by itself, up to nine times. A version

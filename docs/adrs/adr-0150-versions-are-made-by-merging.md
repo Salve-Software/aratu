@@ -72,8 +72,9 @@ it, as the files are the very same. Otherwise they run again.
 - **An enum or a struct with one more part counts as a change that breaks apps**, as it does for cargo. A body
   that says `Compatible: yes` is for the cases in which it does not.
 - **`develop` has to go into `main` by a merge commit.** One that is squashed says only what its title says.
-- **A beta is there some time after the merge.** The checks took 39 minutes on GitHub the last time, and run again
-  for each version. Merges that come meanwhile share the next one.
+- **A beta is there some time after the merge.** The tool has to be built for five kinds of computers. If the pull
+  request lacked something of the branch, the checks run again before that: less than ten minutes, and longer
+  when GitHub has no Mac free. Merges that come meanwhile share the next one.
 - **An app downloads the whole repository once** for each computer, 25 MB, as cargo does for a tag of git.
 - Tried on a clone, with the steps of the workflow: a first version, two betas, one that breaks apps, the version of
   them, a correction of it, and the beta that was refused until it had that too. An app that the tool of such a
