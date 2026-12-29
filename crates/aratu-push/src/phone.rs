@@ -1,10 +1,12 @@
 //! What the phone tells: where a server reaches the app, and what has come from there.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Headless, Signal, listen_outside_as, on_cleanup, on_test_phone, signal, unowned, untrack,
+    AppState, Headless, Signal, app_state, listen_outside_as, on_cleanup, on_test_phone, signal,
+    unowned, untrack,
 };
 use serde::{Deserialize, Serialize};
 
@@ -81,11 +83,41 @@ pub fn on_message(handler: impl FnMut(&Message) -> bool + 'static) {
 fn hear(told: Told) {
     match told {
         Told::Token(token) => known_token().set(Some(token)),
+        Told::Message(number, message) if is_for_nobody_open(&message) => {
+            let data = message.data.clone();
+            wake(data, move || platform::answer(number, message, false));
+        }
         Told::Message(number, message) => {
             let is_shown = ask_the_app(&message);
             platform::answer(number, message, is_shown);
         }
     }
+}
+
+pub(crate) fn is_for_nobody_open(message: &Message) -> bool {
+    let is_out_of_sight = || untrack(app_state) == AppState::Hidden && works_without_a_screen();
+    let has_no_handler = || with_phone(|phone| phone.handlers.is_empty());
+    message.is_only_for_the_app() && (has_no_handler() || is_out_of_sight())
+}
+
+#[cfg(feature = "refresh")]
+fn works_without_a_screen() -> bool {
+    aratu_refresh::has_work()
+}
+
+#[cfg(not(feature = "refresh"))]
+fn works_without_a_screen() -> bool {
+    false
+}
+
+#[cfg(feature = "refresh")]
+pub(crate) fn wake(data: BTreeMap<String, String>, done: impl FnOnce() + 'static) {
+    aratu_refresh::begin(data, done);
+}
+
+#[cfg(not(feature = "refresh"))]
+pub(crate) fn wake(_data: BTreeMap<String, String>, done: impl FnOnce() + 'static) {
+    done();
 }
 
 // Each of them hears of it, and one that says no is enough.

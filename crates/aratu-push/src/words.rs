@@ -23,6 +23,11 @@ pub(crate) fn message(
     }
 }
 
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn for_the_app(data: BTreeMap<String, String>) -> Message {
+    message(String::new(), String::new(), String::new(), data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +45,6 @@ mod tests {
         assert_eq!(told.link.as_deref(), Some("app://boats/7"));
         assert_eq!(told.data, BTreeMap::from([("boat".into(), "7".into())]));
         assert!(!told.is_only_for_the_app());
+        assert!(for_the_app(told.data).is_only_for_the_app());
     }
 }

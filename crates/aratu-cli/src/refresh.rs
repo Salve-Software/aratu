@@ -9,7 +9,7 @@ use crate::output::status;
 use crate::project::Project;
 
 const REFRESH: &str = "aratu-refresh";
-const FETCH: &str = "fetch";
+pub(crate) const FETCH: &str = "fetch";
 const NAMES: &str = "BGTaskSchedulerPermittedIdentifiers";
 // The one of `RefreshJob` that comes every so often.
 const JOB: u32 = 0x4172_0100;

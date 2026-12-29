@@ -16,8 +16,10 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{ClassType, class, define_class, msg_send, sel};
 use objc2_foundation::{NSArray, NSBundle, NSData, NSError, NSString};
 
-use crate::phone::Told;
+use crate::phone::{self, Told};
 use crate::profile::is_for_development;
+#[cfg(target_abi = "sim")]
+use crate::simulator;
 use crate::{Message, Service, Token, words};
 
 const NEW_DATA: usize = 0;
@@ -72,10 +74,8 @@ define_class!(
             if has_alert(information) {
                 return done.call((NO_DATA,));
             }
-            let nothing = String::new;
-            let message = words::message(nothing(), nothing(), nothing(), data_in(information));
             let done = done.copy();
-            ask(message, move |is_heard| {
+            ask(words::for_the_app(data_in(information)), move |is_heard| {
                 done.call((if is_heard { NEW_DATA } else { NO_DATA },));
             });
         }
@@ -93,6 +93,8 @@ pub(crate) fn prepare() {
     ];
     // SAFETY: they use nothing of their object.
     unsafe { add_to_delegate(Methods::class(), &methods) };
+    #[cfg(target_abi = "sim")]
+    simulator::prepare();
     on_pushed(|notification, show| match message_of(notification) {
         only_a_number if only_a_number.is_only_for_the_app() => show(true),
         message => ask(message, show),
@@ -121,9 +123,12 @@ fn teller() -> Option<Sender<Told>> {
     teller.clone()
 }
 
-fn ask(message: Message, answer: impl FnOnce(bool) + 'static) {
-    let Some(teller) = teller() else {
-        return answer(!message.is_only_for_the_app());
+pub(crate) fn ask(message: Message, answer: impl FnOnce(bool) + 'static) {
+    let Some(teller) = teller().filter(Sender::is_heard) else {
+        if message.is_only_for_the_app() {
+            return phone::wake(message.data, || answer(true));
+        }
+        return answer(true);
     };
     let number = LAST_NUMBER.get() + 1;
     LAST_NUMBER.set(number);

@@ -10,6 +10,7 @@ use crate::background_audio::add_background_mode;
 use crate::device::{self, Device};
 use crate::output::status;
 use crate::project::Project;
+use crate::refresh;
 
 const PUSH: &str = "aratu-push";
 const REMOTE_NOTIFICATION: &str = "remote-notification";
@@ -30,6 +31,13 @@ pub(crate) fn allow(project: &mut Project) {
     }
 }
 
+// It is by the way of `aratu refresh` that a simulator tells an app of a message without a title.
+pub(crate) fn allow_in_a_simulator(project: &Project, ios_info: &mut Map<String, Value>) {
+    if project.dependencies.contains(PUSH) {
+        add_background_mode(ios_info, refresh::FETCH);
+    }
+}
+
 pub(crate) fn send(project: &Project, device: Option<&str>, message: &Message) -> Result<()> {
     ensure!(
         project.dependencies.contains(PUSH),
@@ -38,7 +46,14 @@ pub(crate) fn send(project: &Project, device: Option<&str>, message: &Message) -
     let device = device::phone(device)?;
     match &device {
         Device::Desktop => bail!("no server sends to a computer: name a simulator or an emulator"),
-        Device::Simulator(simulator) => simulator.push(project, &message.for_apple())?,
+        Device::Simulator(simulator) => {
+            if let Some(payload) = message.shown_by_apple() {
+                simulator.push(project, &payload)?;
+            }
+            if message.is_for_the_app() {
+                simulator.push_for_the_app(project, &message.all_beside())?;
+            }
+        }
         Device::Android(phone) => phone.broadcast(project, &message.for_android(project))?,
     }
     status("Sent", format!("to {device}"));
@@ -51,6 +66,11 @@ impl Message {
         link.chain(self.data.iter().map(|(name, value)| (&**name, &**value)))
     }
 
+    fn is_for_the_app(&self) -> bool {
+        let is_a_number = self.badge.is_some() && self.beside().next().is_none();
+        self.title.is_none() && self.body.is_none() && !is_a_number
+    }
+
     fn all_beside(&self) -> Value {
         let beside = self.beside();
         beside
@@ -58,7 +78,7 @@ impl Message {
             .collect()
     }
 
-    fn for_apple(&self) -> Value {
+    fn shown_by_apple(&self) -> Option<Value> {
         let texts = [("title", &self.title), ("body", &self.body)];
         let texts = texts
             .into_iter()
@@ -72,12 +92,9 @@ impl Message {
         if let Some(badge) = self.badge {
             aps.insert("badge".into(), json!(badge));
         }
-        if aps.is_empty() {
-            aps.insert("content-available".into(), json!(1));
-        }
         let mut payload = self.all_beside();
-        payload["aps"] = aps.into();
-        payload
+        payload["aps"] = (!aps.is_empty()).then_some(aps)?.into();
+        Some(payload)
     }
 
     // What Google Play services hand to an app. Only the app itself may do so besides them, for which the shell
@@ -132,13 +149,19 @@ mod tests {
             "link": "app://boats/7",
             "berth": "7",
         });
-        assert_eq!(message().for_apple(), sent);
+        assert_eq!(message().shown_by_apple(), Some(sent));
+        assert!(!message().is_for_the_app());
         let title = None;
         let mut for_the_app = Message { title, ..message() };
-        let of_the_system = |message: &Message| message.for_apple()["aps"].clone();
-        assert_eq!(of_the_system(&for_the_app), json!({ "content-available": 1 }));
+        assert_eq!(for_the_app.shown_by_apple(), None);
+        let beside = json!({ "link": "app://boats/7", "berth": "7" });
+        assert_eq!(for_the_app.all_beside(), beside);
         for_the_app.badge = Some(3);
-        assert_eq!(of_the_system(&for_the_app), json!({ "badge": 3 }));
+        assert!(for_the_app.is_for_the_app(), "it hears of what is beside");
+        (for_the_app.link, for_the_app.data) = (None, Vec::new());
+        let sent = json!({ "aps": { "badge": 3 } });
+        assert_eq!(for_the_app.shown_by_apple(), Some(sent));
+        assert!(!for_the_app.is_for_the_app());
     }
 
     #[test]
@@ -161,6 +184,12 @@ mod tests {
         assert_eq!(
             project.ios_info["UIBackgroundModes"],
             json!([REMOTE_NOTIFICATION])
+        );
+        let mut in_a_simulator = project.ios_info.clone();
+        allow_in_a_simulator(&project, &mut in_a_simulator);
+        assert_eq!(
+            in_a_simulator["UIBackgroundModes"],
+            json!([REMOTE_NOTIFICATION, "fetch"])
         );
     }
 }

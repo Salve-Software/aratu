@@ -512,15 +512,17 @@ nothing more to open the right screen.
 
 While the app is open, `on_message(move |message| …)` hears of each message, and the user sees it if it
 returns `true`, as they do without any. In the function of a chat, one that returns `false` for messages of
-that chat ends with its screen. One without a `title` is only for the app, as to load something again.
+that chat ends with its screen. One without a `title` is only for the app, as to load something again. While
+nobody sees the app, it goes to `on_refresh`: `aratu docs refresh`.
 
 `aratu push "Ana" --body "On my way" --link my-chat://chats/7` sends one to the app on a simulator or an
-emulator, with no server. In a test `receive(message)` does, and `set_token` gives a token.
-`aratu docs push-server` tells what Apple and Firebase need, and what a server sends.
+emulator, with no server, and `aratu push --data chat=7` one that is only for the app. In a test
+`receive(message)` does, and `set_token` gives a token. `aratu docs push-server` tells what Apple and Firebase
+need, and what a server sends.
 
 ## refresh
 
-The system starts a closed app now and then, for work of less than 25 seconds that
+The system starts a closed app now and then, or as its server says so, for work of less than 25 seconds that
 nobody sees. It belongs in `run`, as nothing after `aratu::run` is done then:
 
 ```rust
@@ -539,11 +541,14 @@ There `fetch`, a database, `secret`, `background` and `Notification` work as the
 screen does nothing. If the app is open behind another one, its own thread does it.
 
 `refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
-nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. An iPhone
-starts no app that its user closed in the list of open apps, until they open it again.
+nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. With the
+feature `push`, a message without a title does it at once, and `wake.data` is what the server put beside it. While
+the user looks at the app, `on_message` hears of such a message instead. An iPhone starts no app that its user
+closed in the list of open apps, until they open it again.
 
-`aratu refresh` does it now, in a simulator or an emulator. In a test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was
-told, and `app.relaunch(run)` opens the app after it.
+`aratu refresh` does it now, in a simulator or an emulator, and `aratu push --data chat=7` as the server would. In a
+test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was told,
+and `app.relaunch(run)` opens the app after it.
 
 A list that is pulled to load it again is another thing: `aratu docs refreshable`.
 

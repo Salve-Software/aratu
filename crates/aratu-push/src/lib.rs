@@ -15,6 +15,8 @@ mod phone;
 #[cfg(any(target_os = "ios", test))]
 mod profile;
 mod session;
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+mod simulator;
 mod test_phone;
 #[cfg(test)]
 mod tests;

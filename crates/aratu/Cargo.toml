@@ -39,8 +39,8 @@ hosted = [
 notifications = ["dep:aratu-notifications", "aratu-dylib?/notifications"]
 # Those from a server, which the user has to allow as well.
 push = ["notifications", "dep:aratu-push", "aratu-dylib?/push"]
-# What the app does while nobody sees it.
-refresh = ["dep:aratu-refresh", "aratu-dylib?/refresh"]
+# What the app does while nobody sees it, also as its server says so if it has `push`.
+refresh = ["dep:aratu-refresh", "aratu-push?/refresh", "aratu-dylib?/refresh"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 transfers = ["dep:aratu-transfers", "aratu-dylib?/transfers"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]

@@ -4,9 +4,12 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -16,6 +19,8 @@ use crate::command::run;
 use crate::output::status;
 use crate::project::Project;
 
+const LEFT_FOR_ARATU_PUSH: &str = "tmp/aratu-push.json";
+const LONGEST_START: Duration = Duration::from_secs(20);
 // `simctl` says so once it has told the app.
 const NOTHING_TO_SHOW: [&str; 2] = ["UNErrorDomain, code=1401", "UNErrorDomain, code=2002"];
 
@@ -103,6 +108,28 @@ impl Simulator {
 
     pub(crate) fn wake(&self, project: &Project) -> Result<()> {
         self.push(project, &json!({ "aps": { "content-available": 1 } }))
+    }
+
+    // All that a simulator tells an app is that a message without a title came.
+    pub(crate) fn push_for_the_app(&self, project: &Project, data: &Value) -> Result<()> {
+        let identifier = &project.identifiers.apple;
+        let home = run(simctl().args(["get_app_container", &self.udid, identifier, "data"]))
+            .with_context(|| format!("`aratu run ios` puts the app there first: {identifier}"))?;
+        let left = Path::new(home.trim()).join(LEFT_FOR_ARATU_PUSH);
+        fs::write(&left, data.to_string())?;
+        self.wake(project)?;
+        let began = Instant::now();
+        while left.exists() {
+            if began.elapsed() > LONGEST_START {
+                fs::remove_file(&left)?;
+                bail!(
+                    "the app on {} did not take it: `aratu run ios` puts a new one there",
+                    self.name
+                );
+            }
+            sleep(Duration::from_millis(50));
+        }
+        Ok(())
     }
 
     pub(crate) fn launch(

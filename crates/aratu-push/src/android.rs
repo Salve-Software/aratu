@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use aratu_android::{NativeClass, text_of};
 use aratu_ui::Sender;
 use jni::objects::{JClass, JObjectArray, JString, JValue};
+use jni::sys::jboolean;
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
 use crate::phone::Told;
@@ -19,7 +20,7 @@ const NATIVES: [NativeMethod; 3] = [
         static fn failed(why: JString),
     },
     native_method! {
-        static fn received(said: JString[]),
+        static fn received(said: JString[]) -> jboolean,
     },
 ];
 
@@ -45,11 +46,11 @@ pub(crate) fn register() {
     });
 }
 
-fn pass_on(told: Told) {
+// Nobody hears it once the last activity is gone, though the process is still there.
+fn pass_on(told: Told) -> bool {
     let teller = TELLER.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(teller) = &*teller {
-        teller.send(told);
-    }
+    let teller = teller.as_ref().filter(|teller| teller.is_heard());
+    teller.map(|teller| teller.send(told)).is_some()
 }
 
 // Firebase shows nothing by itself while the app is open.
@@ -88,7 +89,7 @@ fn received<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
     said: JObjectArray<'local, JString<'local>>,
-) -> errors::Result<()> {
+) -> errors::Result<jboolean> {
     let mut texts = Vec::new();
     for index in 0..said.len(env)? {
         let word = said.get_element(env, index)?;
@@ -102,6 +103,8 @@ fn received<'local>(
     while let Some(name) = texts.next() {
         data.insert(name, texts.next().unwrap_or_default());
     }
-    pass_on(Told::Message(0, words::message(id, title, body, data)));
-    Ok(())
+    Ok(pass_on(Told::Message(
+        0,
+        words::message(id, title, body, data),
+    )))
 }

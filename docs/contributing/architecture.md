@@ -35,7 +35,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-auth`          | signing in with the browser of the system                     | ui, android          |
 | `aratu-biometrics`    | the face, the finger or the code of who holds the phone       | ui, system, android  |
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
-| `aratu-push`          | notifications that a server sends                             | notifications, ui, metal, android |
+| `aratu-push`          | notifications that a server sends                             | notifications, refresh, ui, metal, android |
 | `aratu-refresh`       | what an app does while nobody sees it                         | ui, metal, android   |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |

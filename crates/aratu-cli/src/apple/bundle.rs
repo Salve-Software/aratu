@@ -11,6 +11,7 @@ use super::sdks::{Sdks, copy};
 use super::{OLDEST_IOS, System, assets, extension, languages, privacy, signing};
 use crate::cache::files_in;
 use crate::project::{Orientation, Project};
+use crate::push;
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
 const MACOS_INFO: &[u8] = include_bytes!("../../templates/Info-macOS.plist");
@@ -104,8 +105,12 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
             let schemes = strings(&project.opens);
             info.insert("LSApplicationQueriesSchemes".into(), schemes);
         }
-        for (key, value) in &project.ios_info {
-            info.insert(key.clone(), plist::to_value(value)?);
+        let mut own = project.ios_info.clone();
+        if system == System::Simulator {
+            push::allow_in_a_simulator(project, &mut own);
+        }
+        for (key, value) in own {
+            info.insert(key, plist::to_value(&value)?);
         }
     }
     Ok(info)

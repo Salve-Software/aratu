@@ -19,9 +19,12 @@ entitlements = "ios/Push.entitlements"
 [features]
 # Leaves the delegate of the app around alone.
 hosted = ["aratu-notifications/hosted"]
+# Wakes the app for a message that is only for it.
+refresh = ["dep:aratu-refresh"]
 
 [dependencies]
 aratu-notifications.workspace = true
+aratu-refresh = { workspace = true, optional = true }
 aratu-ui.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

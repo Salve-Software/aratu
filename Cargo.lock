@@ -468,6 +468,7 @@ dependencies = [
  "aratu-android",
  "aratu-metal",
  "aratu-notifications",
+ "aratu-refresh",
  "aratu-system",
  "aratu-ui",
  "block2 0.6.2",
