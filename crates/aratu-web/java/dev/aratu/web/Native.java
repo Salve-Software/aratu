@@ -15,7 +15,7 @@ final class Native {
 
     static native void loadFailed(long id, String url, String message, int code);
 
-    static native void pageScrolled(long id, float across, float down);
+    static native void pageScrolled(long id, float[] sides);
 
     static native void scriptFinished(long id, long scriptId, String result);
 }

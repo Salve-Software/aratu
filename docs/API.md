@@ -2028,6 +2028,8 @@ described: it ends with it.
 - `.can_go_back() -> bool`
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
+- `.content_size() -> [f32; 2]`: Returns how wide and how high all of the page is, as it is shown. It is followed as `scroll_offset` is.
+- `.has_reached_end() -> bool`: Returns whether the last line of the page has been in sight since it loaded, for a button that comes after the terms. It stays so if the page is scrolled back, or gets less room because of the button.
 - `.http_error() -> Option<u16>`: Returns the number with which the server refused the page that is shown, such as 404 or 500.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.

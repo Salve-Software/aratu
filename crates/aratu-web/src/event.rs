@@ -3,6 +3,8 @@
 use aratu_ui::{Written, address_without_values};
 use serde::{Deserialize, Serialize};
 
+const ROUNDING: f32 = 1.0;
+
 /// Why a page did not load, as the system says it. Each system has numbers of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{url} did not load: {message}")]
@@ -22,13 +24,46 @@ pub(crate) struct PageState {
     pub(crate) can_go_forward: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Scrolled {
+    pub(crate) offset: [f32; 2],
+    pub(crate) content: [f32; 2],
+    pub(crate) shown: [f32; 2],
+}
+
+// How far down a page has been in sight since it arrived. A page that is laid out anew, as when the phone is
+// turned, has to be read again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Seen {
+    down_to: f32,
+    content: [f32; 2],
+}
+
+impl Seen {
+    pub(crate) fn with(self, now: Scrolled) -> Self {
+        let [width, height] = now.content;
+        let is_laid_out_anew = self.content[0] != width || self.content[1] > height;
+        let before = if is_laid_out_anew { 0.0 } else { self.down_to };
+        let last_line = now.offset[1] + now.shown[1];
+        Self {
+            down_to: before.max(last_line.min(height)),
+            content: now.content,
+        }
+    }
+
+    pub(crate) fn is_all(self) -> bool {
+        let height = self.content[1];
+        height > 0.0 && self.down_to >= height - ROUNDING
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum PageEvent {
     Changed(PageState),
     Arrived { http_error: Option<u16> },
     Finished,
     Failed(LoadError),
-    Scrolled([f32; 2]),
+    Scrolled(Scrolled),
     ProcessEnded,
 }
 
@@ -89,10 +124,59 @@ mod tests {
                 http_error: Some(404),
             },
             PageEvent::Finished,
-            PageEvent::Scrolled([0.0, 12.5]),
+            PageEvent::Scrolled(Scrolled {
+                offset: [0.0, 12.5],
+                content: [320.0, 900.0],
+                shown: [320.0, 480.0],
+            }),
             PageEvent::ProcessEnded,
         ] {
             assert_eq!(on_a_tape(&event), event);
+        }
+    }
+
+    const TERMS: Scrolled = Scrolled {
+        offset: [0.0; 2],
+        content: [320.0, 900.0],
+        shown: [320.0, 480.0],
+    };
+
+    fn scrolled(down: f32) -> Scrolled {
+        Scrolled {
+            offset: [0.0, down],
+            ..TERMS
+        }
+    }
+
+    #[test]
+    fn a_page_is_seen_to_its_end_once_its_last_line_was_in_sight() {
+        let nothing = Seen::default();
+        assert!(!nothing.is_all(), "nobody knows how long it is");
+        assert!(!nothing.with(TERMS).is_all());
+        assert!(!nothing.with(scrolled(400.0)).is_all());
+        assert!(nothing.with(scrolled(419.6)).is_all(), "a phone rounds");
+        let short = Scrolled {
+            content: [320.0, 200.0],
+            ..TERMS
+        };
+        assert!(nothing.with(short).is_all(), "all of it is in sight");
+    }
+
+    #[test]
+    fn what_was_seen_stays_so_unless_the_page_changes() {
+        let seen = Seen::default().with(scrolled(460.0));
+        assert!(seen.with(TERMS).is_all(), "it is scrolled back");
+        let shorter = Scrolled {
+            shown: [320.0, 420.0],
+            ..scrolled(420.0)
+        };
+        assert!(
+            seen.with(shorter).is_all(),
+            "a button took some of its room"
+        );
+        for content in [[320.0, 1_800.0], [568.0, 600.0], [320.0, 700.0]] {
+            let changed = Scrolled { content, ..TERMS };
+            assert!(!seen.with(changed).is_all(), "{content:?}");
         }
     }
 }

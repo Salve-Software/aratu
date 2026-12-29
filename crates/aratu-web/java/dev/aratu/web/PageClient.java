@@ -67,6 +67,11 @@ final class PageClient extends WebViewClient {
     }
 
     @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        page.forgetSizeOfLastPage();
+    }
+
+    @Override
     public void onReceivedHttpError(
             WebView view, WebResourceRequest request, WebResourceResponse answer) {
         if (request.isForMainFrame()) {

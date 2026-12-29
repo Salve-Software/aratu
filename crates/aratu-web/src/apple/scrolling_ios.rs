@@ -1,4 +1,4 @@
-//! How far a page is scrolled, as its scroll view tells it.
+//! How far a page is scrolled and how large it is, as its scroll view tells it.
 
 use std::ffi::c_void;
 
@@ -6,13 +6,13 @@ use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_core_foundation::{CGFloat, CGPoint};
+use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
 use super::Observer;
-use crate::event::PageEvent;
+use crate::event::{PageEvent, Scrolled};
 
-const OFFSET: &str = "scrollView.contentOffset";
+const OBSERVED_KEYS: [&str; 2] = ["scrollView.contentOffset", "scrollView.contentSize"];
 const TELL_NOW_TOO: usize = 4;
 
 #[repr(C)]
@@ -29,39 +29,54 @@ unsafe impl Encode for EdgeInsets {
 }
 
 pub(super) fn follow(web_view: &AnyObject, observer: &Observer) {
-    // SAFETY: a `WKWebView` has a scroll view for as long as it lives, and `leave` ends this.
-    unsafe {
-        let () = msg_send![
-            web_view,
-            addObserver: observer,
-            forKeyPath: &*NSString::from_str(OFFSET),
-            options: TELL_NOW_TOO,
-            context: std::ptr::null_mut::<c_void>()
-        ];
+    for key in OBSERVED_KEYS {
+        // SAFETY: a `WKWebView` has a scroll view for as long as it lives, and `leave` ends this.
+        unsafe {
+            let () = msg_send![
+                web_view,
+                addObserver: observer,
+                forKeyPath: &*NSString::from_str(key),
+                options: TELL_NOW_TOO,
+                context: std::ptr::null_mut::<c_void>()
+            ];
+        }
     }
 }
 
 pub(super) fn leave(web_view: &AnyObject, observer: &Observer) {
-    // SAFETY: `follow` added the observer for this key.
-    unsafe {
-        let () = msg_send![
-            web_view,
-            removeObserver: observer,
-            forKeyPath: &*NSString::from_str(OFFSET)
-        ];
+    for key in OBSERVED_KEYS {
+        // SAFETY: `follow` added the observer for this key.
+        unsafe {
+            let () = msg_send![
+                web_view,
+                removeObserver: observer,
+                forKeyPath: &*NSString::from_str(key)
+            ];
+        }
     }
 }
 
 pub(super) fn event_of(key: &NSString, web_view: &AnyObject) -> Option<PageEvent> {
-    if key.to_string() != OFFSET {
+    if !OBSERVED_KEYS.contains(&&*key.to_string()) {
         return None;
     }
     // SAFETY: the object is a `WKWebView`, on the main thread, and has a `UIScrollView`.
-    let (offset, inset): (CGPoint, EdgeInsets) = unsafe {
+    let (offset, content, bounds, inset): (CGPoint, CGSize, CGRect, EdgeInsets) = unsafe {
         let scroll_view: Retained<AnyObject> = msg_send![web_view, scrollView];
-        let offset = msg_send![&*scroll_view, contentOffset];
-        (offset, msg_send![&*scroll_view, adjustedContentInset])
+        (
+            msg_send![&*scroll_view, contentOffset],
+            msg_send![&*scroll_view, contentSize],
+            msg_send![&*scroll_view, bounds],
+            msg_send![&*scroll_view, adjustedContentInset],
+        )
     };
-    let scrolled = [offset.x + inset.left, offset.y + inset.top];
-    Some(PageEvent::Scrolled(scrolled.map(|side| side as f32)))
+    let shown = [
+        bounds.size.width - inset.left - inset.right,
+        bounds.size.height - inset.top - inset.bottom,
+    ];
+    Some(PageEvent::Scrolled(Scrolled {
+        offset: [offset.x + inset.left, offset.y + inset.top].map(|side| side as f32),
+        content: [content.width, content.height].map(|side| side as f32),
+        shown: shown.map(|side| side as f32),
+    }))
 }

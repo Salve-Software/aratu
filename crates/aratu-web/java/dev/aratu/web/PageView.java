@@ -29,7 +29,7 @@ final class PageView extends FrameLayout {
 
     private final long id;
     private final PageClient client;
-    private WebView webView;
+    private MeasuredWebView webView;
     private FullScreen fullScreen;
     private int keyboardInset;
     private boolean isKeyboardMoving;
@@ -46,7 +46,7 @@ final class PageView extends FrameLayout {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void createWebView() {
-        webView = new WebView(getContext());
+        webView = new MeasuredWebView(getContext());
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -144,14 +144,11 @@ final class PageView extends FrameLayout {
 
     void followScroll() {
         isScrollFollowed = true;
-        webView.setOnScrollChangeListener(
-                (view, across, down, fromAcross, fromDown) -> reportScroll(across, down));
-        reportScroll(webView.getScrollX(), webView.getScrollY());
+        webView.follow(sides -> Native.pageScrolled(id, sides));
     }
 
-    private void reportScroll(int across, int down) {
-        float density = getResources().getDisplayMetrics().density;
-        Native.pageScrolled(id, across / density, down / density);
+    void forgetSizeOfLastPage() {
+        webView.forgetLastPage();
     }
 
     void evaluate(String script, long scriptId) {

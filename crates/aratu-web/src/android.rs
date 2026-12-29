@@ -7,13 +7,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use aratu_android::ViewHandle;
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
-use jni::objects::{JClass, JObject, JString, JValue};
+use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
 use jni::strings::JNIStr;
-use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
 use crate::controller::{Command, Controller, Execute, Source};
-use crate::event::{PageEvent, PageState};
+use crate::event::{PageEvent, PageState, Scrolled};
 use crate::script::parse_result;
 use crate::{Error, LoadError};
 
@@ -43,7 +43,7 @@ const NATIVES: [NativeMethod; 7] = [
         static fn load_failed(id: jlong, url: JString, message: JString, code: jint),
     },
     native_method! {
-        static fn page_scrolled(id: jlong, across: jfloat, down: jfloat),
+        static fn page_scrolled(id: jlong, sides: jfloat[]),
     },
     native_method! {
         static fn script_finished(id: jlong, script_id: jlong, result: JString),
@@ -249,18 +249,21 @@ fn load_failed<'local>(
     Ok(())
 }
 
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "`native_method!` only takes functions that return a `Result`"
-)]
 fn page_scrolled<'local>(
-    _env: &mut Env<'local>,
+    env: &mut Env<'local>,
     _class: JClass<'local>,
     id: jlong,
-    across: jfloat,
-    down: jfloat,
+    sides: JFloatArray<'local>,
 ) -> errors::Result<()> {
-    send(id, PageEvent::Scrolled([across, down]));
+    let mut read = [0.0; 6];
+    sides.get_region(env, 0, &mut read)?;
+    let [across, down, width, height, shown_width, shown_height] = read;
+    let scrolled = Scrolled {
+        offset: [across, down],
+        content: [width, height],
+        shown: [shown_width, shown_height],
+    };
+    send(id, PageEvent::Scrolled(scrolled));
     Ok(())
 }
 

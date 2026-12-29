@@ -7,7 +7,7 @@ use aratu_ui::{
 };
 
 use crate::controller::{Command, Controller, Source};
-use crate::event::{LoadError, PageEvent, PageState};
+use crate::event::{LoadError, PageEvent, PageState, Scrolled, Seen};
 use crate::platform;
 use crate::script::{self, Error, wrap_script};
 
@@ -22,7 +22,8 @@ pub struct Page {
     has_loaded: Signal<bool>,
     can_go_back: Signal<bool>,
     can_go_forward: Signal<bool>,
-    scroll_offset: Signal<[f32; 2]>,
+    scrolled: Signal<Scrolled>,
+    seen: Signal<Seen>,
     http_error: Signal<Option<u16>>,
     load_error: Signal<Option<LoadError>>,
     controller: Signal<Rc<RefCell<Controller>>>,
@@ -45,7 +46,8 @@ impl Page {
             has_loaded: signal(false),
             can_go_back: signal(false),
             can_go_forward: signal(false),
-            scroll_offset: signal([0.0; 2]),
+            scrolled: signal(Scrolled::default()),
+            seen: signal(Seen::default()),
             http_error: signal(None),
             load_error: signal(None),
             controller: signal(Rc::default()),
@@ -136,8 +138,18 @@ impl Page {
 
     /// Returns how far the page is scrolled, across and down. It is followed from the first call on.
     pub fn scroll_offset(self) -> [f32; 2] {
-        self.controller().borrow_mut().follow_scroll();
-        self.scroll_offset.get()
+        self.followed().scrolled.get().offset
+    }
+
+    /// Returns how wide and how high all of the page is, as it is shown. It is followed as `scroll_offset` is.
+    pub fn content_size(self) -> [f32; 2] {
+        self.followed().scrolled.get().content
+    }
+
+    /// Returns whether the last line of the page has been in sight since it loaded, for a button that comes after
+    /// the terms. It stays so if the page is scrolled back, or gets less room because of the button.
+    pub fn has_reached_end(self) -> bool {
+        self.followed().seen.get().is_all() && self.has_loaded.get()
     }
 
     /// Returns the number with which the server refused the page that is shown, such as 404 or 500.
@@ -165,6 +177,11 @@ impl Page {
         self.execute(Command::Load(source));
     }
 
+    fn followed(self) -> Self {
+        self.controller().borrow_mut().follow_scroll();
+        self
+    }
+
     pub(crate) fn hear(self) -> Option<Sender<PageEvent>> {
         listen_outside_as("web page", PageEvent::WRITTEN, move |event| {
             self.take(event);
@@ -177,13 +194,17 @@ impl Page {
             PageEvent::Arrived { http_error } => {
                 self.has_loaded.set(false);
                 self.http_error.set(http_error);
+                self.seen.set(Seen::default());
             }
             PageEvent::Finished => self.has_loaded.set(true),
             PageEvent::Failed(error) => {
                 self.has_loaded.set(false);
                 self.load_error.set(Some(error));
             }
-            PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
+            PageEvent::Scrolled(scrolled) => {
+                self.scrolled.set(scrolled);
+                self.seen.set(self.seen.get_untracked().with(scrolled));
+            }
             PageEvent::ProcessEnded => {
                 self.has_loaded.set(false);
                 self.controller().borrow_mut().restore(now());
