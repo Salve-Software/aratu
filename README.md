@@ -39,8 +39,8 @@ The versions are the oldest that are supported. Purchases inside the app are mis
 - **Text.** Shaping, bidirectional text, font fallback, emoji, rich text and custom fonts. The
   system font has the same metrics as in UIKit.
 - **Text input.** The keyboard of the platform, with autocorrection, composition, secure entry, and
-  its handles, magnifier and menu. The content moves in the same frames as the keyboard, also when
-  a finger drags it away.
+  its handles, magnifier and menu. The phone fills in passwords and codes, and offers to save what was
+  typed. The content moves in the same frames as the keyboard, also when a finger drags it away.
 - **Writing.** A field for notes, mails and comments: bold words, headings, lists, boxes to check, links and
   names, with a bar over the keyboard. It is kept as Markdown, and is copied with its styles to other apps and
   from them.

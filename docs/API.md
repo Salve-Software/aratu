@@ -334,8 +334,19 @@ one on a tab do so by themselves.
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
 `form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
-it, which a test finds as "Show password".
+of an iPhone has no return key.
+
+A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
+password". The phone fills it in, and offers to save what was typed, with the user name of the field
+before it, once both have left the screen: sign in, and go on to another screen. An app that gives up
+empties the fields first. For all of this there is nothing to write, and a computer does none of it.
+
+A new password says so, and then an iPhone offers a strong one: `.autofill(Autofill::NewPassword)`. Two of
+them are new without a word. Other fields say what they are for in the same way: `Autofill::OneTimeCode` is
+for the code in a message, and `Name`, `StreetAddress` or `City` for what the phone knows of its user. The
+passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
+`app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
+phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
@@ -820,6 +831,10 @@ A site has to agree to it, by two files. `aratu links` writes them and tells whe
 `aratu links --check` whether they are there: without them the phones open the browser. On the phone
 that `aratu run android` uses they open the app all the same. In a test,
 `Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
+The passwords that a phone keeps for a site are offered in the app too, and the other way round, with the
+same two files and `passwords = ["https://example.com"]` in `Cargo.toml`. An iPhone makes up a strong
+password only for an app that names a site.
 
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
