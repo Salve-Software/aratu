@@ -384,6 +384,8 @@ The goals beyond the phases:
 - [ ] Purchases inside the app
 - [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
   that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet
+- [x] What an app does while nobody sees it, now and then or as its server says, on both phones
+  (`aratu-refresh`, ADR-0153); not tried on a phone yet
 
 ## Phase 13 — Production
 

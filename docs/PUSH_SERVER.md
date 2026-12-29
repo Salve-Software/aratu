@@ -11,7 +11,8 @@ its server would send:
 aratu push "Ana" --body "On my way" --link my-chat://chats/7 --data chat=7
 ```
 
-On an emulator the app has to be the one that `aratu run` opened.
+`--badge 3` sets the number on the icon of an iPhone. On an emulator the app has to be the one that `aratu run`
+opened.
 
 ## 1. What the phones ask for
 
@@ -86,7 +87,10 @@ An older library of Firebase has no `fid`. Its `token` takes the value too.
   place of the first, and `cancel("chat-7")`, of `notifications`, takes it away once the chat was read.
 - Without a `title` and a `body` it is only for the app. To Apple that is
   `{"aps":{"content-available":1},"chat":"7"}`, with `apns-push-type: background` and `apns-priority: 5`, and
-  no more than two or three in an hour. It gets there while the phone has the app in its memory, open or not.
+  no more than two or three in an hour. To Google it is one with `data` and no `notification`. The app hears of it
+  by `on_message` while it is in sight, and works for it unseen with the feature `refresh`: `aratu docs refresh`.
+- An Android phone that sleeps gets a message with `"android":{"priority":"high"}` at once, and any other when it
+  wakes. That is for what its user then sees: Google lowers it for an app that shows nothing.
 - All of it together has at most 4 KB.
 
 ## 4. When a phone is gone

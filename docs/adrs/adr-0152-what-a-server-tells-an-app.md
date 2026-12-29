@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -84,7 +84,8 @@ name of an app in development, so the message goes through the SDK as a real one
 ### Negative
 
 - **Not tried with a server.** No message has come through APNs or Firebase itself: that needs their accounts.
-- **What is only for the app gets lost once the system has ended it.** The work of an app without a screen is not there yet.
+- **What is only for the app gets lost once the system has ended it**, unless the app has the feature `refresh`
+  (ADR-0153).
 - **No picture in a notification on an iPhone.** That is an extension in Swift (ADR-0142). Firebase shows one by itself,
   but not while the app is open.
 - **No token without Google Play services.**
@@ -109,5 +110,6 @@ name of an app in development, so the message goes through the SDK as a real one
 
 - [ADR-0069](adr-0069-services-of-the-system-in-crates-of-their-own.md),
   [ADR-0132](adr-0132-the-clock-of-the-user.md),
-  [ADR-0151](adr-0151-sdks-of-others-on-android-without-gradle.md)
+  [ADR-0151](adr-0151-sdks-of-others-on-android-without-gradle.md),
+  [ADR-0153](adr-0153-work-that-nobody-sees.md)
 - `docs/PUSH_SERVER.md`, `crates/aratu-push`, `examples/push`
