@@ -1,6 +1,6 @@
 //! The resources that tell Android which languages an app has, and its name in each of them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +11,7 @@ use crate::project::{NAME, Project};
 
 pub(super) const NAME_REFERENCE: &str = "@string/app_name";
 pub(super) const LIST_REFERENCE: &str = "@xml/locales_config";
+const OLD_NAMES_IN_FOLDERS: [(&str, &str); 3] = [("he", "iw"), ("id", "in"), ("yi", "ji")];
 
 // Returns whether the app has any. The files stay as they are if they are the same.
 pub(super) fn write(project: &Project, directory: &Path) -> Result<bool> {
@@ -48,7 +49,7 @@ fn files(project: &Project) -> BTreeMap<PathBuf, String> {
     let name_in = |place: usize| names.map_or(&project.name, |names| &names[place]);
     files.insert("values/strings.xml".into(), strings(name_in(0)));
     for (place, tag) in languages.tags.iter().enumerate() {
-        let folder = format!("values-b+{}", tag.replace('-', "+"));
+        let folder = format!("values-{}", qualifier_of(tag));
         files.insert(
             Path::new(&folder).join("strings.xml"),
             strings(name_in(place)),
@@ -56,6 +57,28 @@ fn files(project: &Project) -> BTreeMap<PathBuf, String> {
     }
     files.insert("xml/locales_config.xml".into(), list(&languages.tags));
     files
+}
+
+pub(super) fn those_of_app(tags: &[String], folders: &[String]) -> Option<String> {
+    let mut kept: BTreeSet<String> = tags.iter().map(|tag| qualifier_of(tag)).collect();
+    for tag in tags {
+        let language = tag.split('-').next().unwrap_or_default();
+        let old_name = OLD_NAMES_IN_FOLDERS
+            .iter()
+            .find(|(name, _)| *name == language);
+        let names = [Some(language), old_name.map(|(_, old)| *old)];
+        let is_same = |folder: &&String| {
+            let folder = folder.strip_prefix("b+").unwrap_or(folder);
+            names.contains(&folder.split(['+', '-']).next())
+        };
+        kept.extend(folders.iter().filter(is_same).cloned());
+    }
+    let kept: Vec<String> = kept.into_iter().collect();
+    (!kept.is_empty()).then(|| kept.join(","))
+}
+
+fn qualifier_of(tag: &str) -> String {
+    format!("b+{}", tag.replace('-', "+"))
 }
 
 fn strings(name: &str) -> String {
@@ -87,6 +110,34 @@ mod tests {
         let names = Said::ByLanguage(texts.into());
         project.name = project.languages.add(NAME, names).expect("two languages");
         project
+    }
+
+    #[test]
+    fn an_sdk_speaks_the_languages_of_the_app() {
+        let tags = |tags: &[&str]| tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<_>>();
+        let folders = tags(&[
+            "pt",
+            "pt-rBR",
+            "pt-rPT",
+            "b+pt+Latn",
+            "ptx",
+            "land",
+            "iw",
+            "en-rGB",
+        ]);
+        let kept = |languages: &[&str]| those_of_app(&tags(languages), &folders);
+        assert_eq!(
+            kept(&["pt"]).as_deref(),
+            Some("b+pt,b+pt+Latn,pt,pt-rBR,pt-rPT")
+        );
+        assert_eq!(kept(&["he"]).as_deref(), Some("b+he,iw"));
+        assert_eq!(
+            kept(&["pt-BR", "en"])
+                .as_deref()
+                .map(|it| it.split(',').count()),
+            Some(7)
+        );
+        assert_eq!(kept(&[]), None, "the app did not say in which it speaks");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use object::{NameOrOrdinal, Object};
 use super::code::{self, Code, Told};
 use super::sdk::Sdk;
 use super::sdks::Sdks;
-use super::{manifest, resources};
+use super::{languages, manifest, resources};
 use crate::cache::write_if_changed;
 use crate::command::run;
 use crate::project::Project;
@@ -90,6 +90,12 @@ fn link_resources(
     link.arg("--auto-add-overlay");
     if format == Format::ProtocolBuffers {
         link.arg("--proto-format");
+    }
+    if !sdks.is_empty()
+        && let Some(kept) =
+            languages::those_of_app(&project.languages.tags, &sdks.folders_of_texts()?)
+    {
+        link.arg("-c").arg(kept);
     }
     for of_sdk in sdks.last_first() {
         if let Some(assets) = of_sdk.assets() {

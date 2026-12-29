@@ -84,6 +84,18 @@ impl Sdks {
         self.0.iter().filter_map(Parts::rules).collect()
     }
 
+    pub(super) fn folders_of_texts(&self) -> Result<Vec<String>> {
+        let mut languages = Vec::new();
+        for resources in self.0.iter().filter_map(Parts::resources) {
+            for folder in fs::read_dir(resources)? {
+                let name = folder?.file_name();
+                let of_texts = name.to_str().and_then(|name| name.strip_prefix("values-"));
+                languages.extend(of_texts.map(str::to_owned));
+            }
+        }
+        Ok(languages)
+    }
+
     pub(super) fn manifest_with(&self, app: String, project: &Project) -> Result<String> {
         if self.is_empty() {
             return Ok(app);
