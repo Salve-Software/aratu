@@ -17,7 +17,7 @@ use crate::address::Place;
 use crate::controller::{Command, Controller, Execute, Listener};
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::rules::Rules;
-use crate::script::{parse_result, wrap_script};
+use crate::script::{parse_result, script_to, wrap_script};
 use crate::source::Source;
 use crate::{Error, LoadError};
 
@@ -197,6 +197,9 @@ impl Execute for WebView {
             Command::Load(Source::Html { html, address }) => {
                 let texts = iter::once(html.to_string()).chain(address).collect();
                 self.tell("loadHtml", texts, 0);
+            }
+            Command::GoTo(address) => {
+                self.tell("evaluate", vec![script_to(&address)], next_id());
             }
             Command::Back => self.tell("goBack", Vec::new(), 0),
             Command::Forward => self.tell("goForward", Vec::new(), 0),

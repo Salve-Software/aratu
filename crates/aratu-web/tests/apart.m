@@ -54,6 +54,14 @@ static void testWords(void) {
     waitForResult(@"document.title", @"The mangrove");
 }
 
+static void testPlaceInText(void) {
+    resultOf(@"scrollTo(0, 0); 0");
+    waitUntil(@"the page is back at its top", ^BOOL { return !isShown(@"Scroll to the top"); });
+    visit(@"https://mangrove.example/#roots");
+    waitForLabel(@"Scroll to the top");
+    waitForResult(@"document.title + location.hash", @"The mangrove#roots");
+}
+
 static void testNextPage(void) {
     resultOf(@"scrollTo(0, document.body.scrollHeight); 0");
     waitForLabel(@"Scroll to the top");
@@ -64,6 +72,16 @@ static void testNextPage(void) {
     waitForResult(@"document.title", @"Pier");
     resultOf(@"scrollTo(0, 450); 0");
     waitForLabel(@"Scroll to the top");
+}
+
+static void testPlaceInPage(void) {
+    NSString *quay = [server.harbor stringByAppendingString:@"/quay"];
+    visit(quay);
+    waitForResult(@"document.title", @"Quay");
+    waitForLabel(@"Scroll to the end");
+    visit([quay stringByAppendingString:@"#buoy"]);
+    waitForLabel(@"Scroll to the top");
+    check(@"a place in the page is no other page", ^BOOL { return isShown(@"Scroll to the end"); });
 }
 
 static void testShortPage(void) {
@@ -164,7 +182,9 @@ static void runTests(void) {
         return [webView().title isEqualToString:@"The mangrove"] && !webView().isLoading;
     });
     testWords();
+    testPlaceInText();
     testNextPage();
+    testPlaceInPage();
     testShortPage();
     testRequests();
     testWayBackToRefusedPage();

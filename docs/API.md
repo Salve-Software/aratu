@@ -2033,7 +2033,8 @@ read the password.
 
 `page.load(Request::get(address).header("Authorization", key))` sends headers, and
 `page.load(Request::post(address, "").form([("order", "7")]))` a form. `load_html_at(html, "https://help.example/")`
-shows a text of the app, whose links and pictures begin there.
+shows a text of the app, whose links and pictures begin there. `page.load("https://help.example/#low")` then leads to
+that place in it, and loads nothing.
 
 A script in the page says something by `app.postMessage("…")`, and the app hears it if it names the site:
 `page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.
@@ -2067,7 +2068,7 @@ sign-in.
 - `.title() -> String`
 - `.progress() -> f32`: Returns the loaded part of the page, from 0 to 1.
 - `.is_loading() -> bool`
-- `.has_loaded() -> bool`: Returns whether the page is there with its pictures and scripts, also if it is one that tells of an `http_error`. It is `false` before it begins, and from the next `load` on.
+- `.has_loaded() -> bool`: Returns whether the page is there with its pictures and scripts, also if it is one that tells of an `http_error`. It is `false` again from the next `load` on, but not for a place in the page, `…/help#low`.
 - `.can_go_back() -> bool`
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.

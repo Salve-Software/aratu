@@ -23,7 +23,9 @@ public final class PageApartTest extends BrowserTest {
             server = opened;
             openApp();
             testWords();
+            testPlaceInText();
             testNextPage();
+            testPlaceInPage();
             testRequests();
             testPrivatePage();
             testRules();
@@ -51,12 +53,34 @@ public final class PageApartTest extends BrowserTest {
         waitForText(STOPPED + "mangrove:the-sea");
     }
 
+    private void testPlaceInText() {
+        tapText("Scroll to the top");
+        waitUntil("the page is back at its top", () -> findText("Scroll to the top") == null);
+        visit("https://mangrove.example/#roots");
+        waitForText("Scroll to the top");
+        tapText("More");
+        waitForText("Done");
+        boolean isOfTheApp = !waitFor("a way to open it apart", () -> findNamed("Open apart")).isEnabled();
+        check("a text has places, and stays one", isOfTheApp && findText("The mangrove") != null);
+        tapText("Done");
+        waitUntil("the sheet closes", () -> findText("Done") == null);
+    }
+
     private void testNextPage() {
         waitForText("Scroll to the top");
         visit(server.harbor() + "/pier");
         waitForText("The pier is long");
         waitForText("Scroll to the end");
         check("a page is not read as far as the one before it", true);
+    }
+
+    private void testPlaceInPage() {
+        visit(server.harbor() + "/quay");
+        waitForText("The quay is longer");
+        waitForText("Scroll to the end");
+        visit(server.harbor() + "/quay#buoy");
+        waitForText("Scroll to the top");
+        check("a place in the page is no other page", findText("Scroll to the end") != null);
     }
 
     private void testRequests() {

@@ -49,6 +49,15 @@ pub(crate) fn parse_result(json: String) -> Result<String, Error> {
     Err(Error::Script(message))
 }
 
+// Rust shows a text with its quotes and escapes, and they are those of JavaScript.
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "this platform has no web view")
+)]
+pub(crate) fn script_to(address: &str) -> String {
+    format!("location.href = {address:?}")
+}
+
 pub(crate) fn problem_of_name(name: &str) -> Option<&'static str> {
     let is_letter = |letter: char| letter.is_ascii_alphabetic() || letter == '_';
     let is_name = name.starts_with(is_letter)
@@ -94,6 +103,15 @@ mod tests {
         );
         let failed = Err(Error::Script("no such boat".into()));
         assert_eq!(on_a_tape(failed.clone()), Some(failed));
+    }
+
+    #[test]
+    fn an_address_cannot_end_the_script_that_it_is_in() {
+        let script = script_to("https://tides.example/#\"+alert(7)+\"\\\n\u{2028}é");
+        assert_eq!(
+            script,
+            r#"location.href = "https://tides.example/#\"+alert(7)+\"\\\n\u{2028}é""#
+        );
     }
 
     #[test]

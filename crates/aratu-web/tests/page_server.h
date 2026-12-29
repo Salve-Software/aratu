@@ -103,6 +103,11 @@
             @"<title>Pier</title><meta name=viewport content='width=device-width'>"
              "<p style='height: 1200px'>"];
     }
+    if ([path isEqualToString:@"/quay"]) {
+        return [self page:@"200 OK" headers:@"" body:
+            @"<title>Quay</title><meta name=viewport content='width=device-width'>"
+             "<p style='height: 600px'><p id=buoy style='height: 2000px'>"];
+    }
     return [self page:@"404 Not Found" headers:@"" body:@"<title>Fog</title>"];
 }
 

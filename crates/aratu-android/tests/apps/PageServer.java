@@ -102,6 +102,9 @@ final class PageServer implements AutoCloseable {
             case "/pier":
                 return page("200 OK", "", "<title>Pier</title><meta name=viewport content='width=device-width'>"
                         + "<p>The pier is long</p><p style='height: 1200px'>");
+            case "/quay":
+                return page("200 OK", "", "<title>Quay</title><meta name=viewport content='width=device-width'>"
+                        + "<p>The quay is longer</p><p style='height: 600px'><p id=buoy style='height: 2000px'>");
             case "/there":
             case "/frame":
             case "/check":

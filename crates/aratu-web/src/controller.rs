@@ -27,6 +27,7 @@ pub(crate) struct Listener {
 #[derive(Debug)]
 pub(crate) enum Command {
     Load(Source),
+    GoTo(String),
     Back,
     Forward,
     Reload,
@@ -65,6 +66,13 @@ pub(crate) struct Controller {
 
 impl Controller {
     pub(crate) fn execute(&mut self, command: Command) {
+        let command = match command {
+            Command::Load(source) => match self.place_shown(&source) {
+                Some(place) => Command::GoTo(place.to_owned()),
+                None => Command::Load(source),
+            },
+            command => command,
+        };
         let is_text = self.source.as_ref().is_some_and(Source::is_text);
         let web_view = self.web_view.as_ref().filter(|_| is_text);
         let loses_text = web_view.is_some_and(|web_view| web_view.loses_texts());
@@ -88,6 +96,11 @@ impl Controller {
             Some(web_view) => web_view.execute(command),
             None => self.queue.push(command),
         }
+    }
+
+    pub(crate) fn place_shown<'a>(&self, source: &'a Source) -> Option<&'a str> {
+        let is_page_there = self.web_view.is_some() && !self.awaits_page;
+        source.place_in(self.source.as_ref().filter(|_| is_page_there)?)
     }
 
     pub(crate) fn attach(&mut self, web_view: impl Execute + 'static) {
@@ -272,6 +285,29 @@ mod tests {
             told,
             ["GET https://a.example/news"],
             "they were for one page"
+        );
+    }
+
+    #[test]
+    fn an_address_with_a_place_leads_within_the_page_that_is_there() {
+        let view = Recorded::default();
+        let mut controller = Controller::default();
+        let request = Request::get("https://a.example/help").header("Authorization", "Bearer 7");
+        controller.execute(Command::Load(Source::Request(request)));
+        controller.attach(view.clone());
+        view.0.take();
+        let place = "https://a.example/help#low";
+        controller.execute(url(place));
+        assert_eq!(view.0.take(), [format!("GoTo({place:?})")]);
+        controller.detach();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["GET https://a.example/help Bearer 7"]);
+        controller.awaits_page = true;
+        controller.execute(url(place));
+        assert_eq!(
+            controller.source.as_ref().and_then(Source::address),
+            Some(place),
+            "it is not there yet"
         );
     }
 

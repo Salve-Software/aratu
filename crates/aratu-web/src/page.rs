@@ -208,7 +208,7 @@ impl Page {
     }
 
     /// Returns whether the page is there with its pictures and scripts, also if it is one that tells of an
-    /// `http_error`. It is `false` before it begins, and from the next `load` on.
+    /// `http_error`. It is `false` again from the next `load` on, but not for a place in the page, `…/help#low`.
     pub fn has_loaded(self) -> bool {
         self.has_loaded.get()
     }
@@ -259,8 +259,11 @@ impl Page {
         if let Some(address) = source.address() {
             self.url.set(address.to_owned());
         }
-        self.await_page();
-        self.http_error.set(None);
+        let is_place_shown = self.controller().borrow().place_shown(&source).is_some();
+        if !is_place_shown {
+            self.await_page();
+            self.http_error.set(None);
+        }
         self.load_error.set(None);
         self.execute(Command::Load(source));
     }

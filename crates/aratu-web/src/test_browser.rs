@@ -100,6 +100,25 @@ struct History {
     at: usize,
 }
 
+impl History {
+    fn next(&self) -> usize {
+        self.visited.len().min(self.at + 1)
+    }
+
+    fn leads_within_page(&self, link: &Source) -> bool {
+        let page = self.visited.get(self.at);
+        page.is_some_and(|page| link.place_in(page).is_some())
+    }
+
+    fn enter(&mut self, source: Source, at: usize) {
+        if self.visited.get(at) != Some(&source) {
+            self.visited.truncate(at);
+            self.visited.push(source);
+        }
+        self.at = at;
+    }
+}
+
 pub(crate) struct TestPage {
     events: Sender<PageEvent>,
     rules: Rules,
@@ -114,7 +133,11 @@ pub(crate) struct TestPage {
 impl Execute for Rc<TestPage> {
     fn execute(&self, command: Command) {
         match command {
-            Command::Load(source) => self.load_next(source),
+            Command::Load(source) => {
+                let next = self.history.borrow().next();
+                self.load(source, next);
+            }
+            Command::GoTo(address) => self.go_to(&address),
             Command::Back => self.turn(-1),
             Command::Forward => self.turn(1),
             Command::Reload => self.turn(0),
@@ -154,17 +177,16 @@ impl TestPage {
         if self.rules.catch_and_tell(address, &self.events) {
             return;
         }
-        if is_of_the_web(address) {
-            self.load_next(Source::Request(Request::get(address)));
+        let link = Source::Request(Request::get(address));
+        let next = self.history.borrow().next();
+        if self.history.borrow().leads_within_page(&link) {
+            self.stop();
+            self.enter(link, next, address);
+        } else if is_of_the_web(address) {
+            self.load(link, next);
         } else {
             open_url(address);
         }
-    }
-
-    fn load_next(self: &Rc<Self>, source: Source) {
-        let History { visited, at } = &*self.history.borrow();
-        let next = if visited.is_empty() { 0 } else { at + 1 };
-        self.load(source, next);
     }
 
     fn turn(self: &Rc<Self>, by: isize) {
@@ -259,30 +281,25 @@ impl TestPage {
             }
             source => source,
         };
-        let (can_go_back, can_go_forward) = {
-            let history = &mut *self.history.borrow_mut();
-            if history.visited.get(at) != Some(&source) {
-                history.visited.truncate(at);
-                history.visited.push(source);
-            }
-            history.at = at;
-            (at > 0, at + 1 < history.visited.len())
-        };
         let http_error = Some(answer.status).filter(|status| *status >= 400);
         self.events.send(PageEvent::Arrived { http_error });
         self.events.send(PageEvent::Scrolled(AT_ITS_START));
-        self.change(|state| {
-            *state = PageState {
-                url: answer.url.clone(),
-                title: title_in(&String::from_utf8_lossy(&answer.body)),
-                progress: 1.0,
-                is_loading: false,
-                can_go_back,
-                can_go_forward,
-            };
-        });
+        self.state.borrow_mut().title = title_in(&String::from_utf8_lossy(&answer.body));
+        self.enter(source, at, &answer.url);
         self.is_there.set(true);
         self.events.send(PageEvent::Finished);
+    }
+
+    fn enter(&self, source: Source, at: usize, url: &str) {
+        let mut history = self.history.borrow_mut();
+        history.enter(source, at);
+        self.change(|state| {
+            url.clone_into(&mut state.url);
+            state.progress = 1.0;
+            state.is_loading = false;
+            state.can_go_back = at > 0;
+            state.can_go_forward = at + 1 < history.visited.len();
+        });
     }
 }
 

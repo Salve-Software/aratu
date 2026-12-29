@@ -26,7 +26,7 @@ use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 use crate::controller::{Command, Controller, Execute, Listener};
 use crate::event::{PageEvent, PageState};
 use crate::rules::Rules;
-use crate::script::{parse_result, wrap_script};
+use crate::script::{parse_result, script_to, wrap_script};
 use crate::source::Source;
 use crate::{Error, LoadError};
 use delegate::Delegate;
@@ -284,8 +284,8 @@ impl WebView {
         unsafe { msg_send![&*self.view, stopLoading] }
     }
 
-    fn evaluate(&self, script: &str, reply: ReplySender<Result<String, Error>>) {
-        let reply = Cell::new(Some(reply));
+    fn evaluate(&self, script: &str, reply: Option<ReplySender<Result<String, Error>>>) {
+        let reply = Cell::new(reply);
         let completion = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             // SAFETY: both are null or alive during the call.
             let result = unsafe { script_result(value.as_ref(), error.as_ref()) };
@@ -315,7 +315,8 @@ impl Execute for WebView {
             Command::Load(Source::Html { html, address }) => {
                 self.load_html(&html, address.as_deref());
             }
-            Command::Evaluate(script, reply) => self.evaluate(&wrap_script(&script), reply),
+            Command::GoTo(address) => self.evaluate(&script_to(&address), None),
+            Command::Evaluate(script, reply) => self.evaluate(&wrap_script(&script), Some(reply)),
             Command::Listen(listener) => {
                 messages::expect(&self.view, &self.observer, &listener.name);
                 self.observer.ivars().listeners.borrow_mut().push(listener);

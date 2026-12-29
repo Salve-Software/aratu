@@ -56,6 +56,15 @@ impl Source {
         matches!(self, Self::Html { .. })
     }
 
+    pub(crate) fn place_in(&self, page: &Self) -> Option<&str> {
+        let Self::Request(Request { method, url, .. }) = self else {
+            return None;
+        };
+        let has_place = *method == Method::Get && url.contains('#');
+        let is_in_page = || page.address().is_some_and(|own| is_same_page(own, url));
+        (has_place && is_in_page()).then_some(url)
+    }
+
     // A form is not sent again to show what came of it.
     pub(crate) fn shows(&self, url: &str) -> bool {
         let is_form = matches!(self, Self::Request(request) if request.method == Method::Post);

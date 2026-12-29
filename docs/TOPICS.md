@@ -658,7 +658,8 @@ read the password.
 
 `page.load(Request::get(address).header("Authorization", key))` sends headers, and
 `page.load(Request::post(address, "").form([("order", "7")]))` a form. `load_html_at(html, "https://help.example/")`
-shows a text of the app, whose links and pictures begin there.
+shows a text of the app, whose links and pictures begin there. `page.load("https://help.example/#low")` then leads to
+that place in it, and loads nothing.
 
 A script in the page says something by `app.postMessage("…")`, and the app hears it if it names the site:
 `page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.

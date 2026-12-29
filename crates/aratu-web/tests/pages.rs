@@ -425,6 +425,38 @@ fn a_page_of_text_has_the_address_that_it_is_given() {
 }
 
 #[test]
+fn a_place_in_the_page_is_no_other_page() {
+    let asked = serve();
+    let (mut app, page) = open(|| Page::from_url(TERMS));
+    app.settle();
+    page.load(format!("{TERMS}#low"));
+    assert!(page.has_loaded());
+    app.settle();
+    follow_link("#high");
+    app.settle();
+    assert!(page.has_loaded() && page.can_go_back());
+    assert_eq!(page.url(), "https://tides.example/terms#high");
+    assert_eq!(addresses(&asked), [TERMS], "nobody is asked for a place");
+    page.load(TERMS);
+    assert!(!page.has_loaded(), "without one it loads again");
+}
+
+#[test]
+fn a_text_with_an_address_has_places() {
+    let asked = serve();
+    let (mut app, page) = open(|| {
+        let page = Page::new();
+        page.load_html_at("<title>Help</title>", "https://tides.example/help");
+        page
+    });
+    app.settle();
+    page.load("https://tides.example/help#low");
+    app.settle();
+    assert_eq!((page.title(), page.has_loaded()), ("Help".into(), true));
+    assert!(addresses(&asked).is_empty());
+}
+
+#[test]
 fn a_page_that_is_shown_again_has_to_load() {
     serve();
     let is_open = signal(true);
