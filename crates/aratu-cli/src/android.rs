@@ -3,6 +3,7 @@
 mod aar;
 mod apk;
 mod bundle;
+mod code;
 pub(crate) mod device;
 mod languages;
 mod launch;
