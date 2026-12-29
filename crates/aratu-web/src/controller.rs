@@ -10,7 +10,6 @@ use aratu_ui::net::Request;
 use crate::address::Place;
 use crate::rules::Rules;
 use crate::source::Source;
-use crate::view::View;
 use crate::{Error, platform};
 
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
@@ -48,8 +47,9 @@ pub(crate) trait Execute {
 
 // A page has a web view only while it is on the screen. Commands wait for one, and a new one loads
 // what the last one showed.
-pub(crate) struct Controller<V = View> {
-    web_view: Option<V>,
+#[derive(Default)]
+pub(crate) struct Controller {
+    web_view: Option<Box<dyn Execute>>,
     queue: Vec<Command>,
     source: Option<Source>,
     asked: Vec<Source>,
@@ -62,28 +62,11 @@ pub(crate) struct Controller<V = View> {
     pub(crate) store: Option<platform::Store>,
 }
 
-impl<V> Default for Controller<V> {
-    fn default() -> Self {
-        Self {
-            web_view: None,
-            queue: Vec::new(),
-            source: None,
-            asked: Vec::new(),
-            restored_at: None,
-            is_lost: false,
-            follows_scroll: false,
-            listeners: Vec::new(),
-            stop_handlers: Vec::new(),
-            rules: Rules::default(),
-            store: None,
-        }
-    }
-}
-
-impl<V: Execute> Controller<V> {
+impl Controller {
     pub(crate) fn execute(&mut self, command: Command) {
         let is_text = self.source.as_ref().is_some_and(Source::is_text);
-        let loses_text = is_text && self.web_view.as_ref().is_some_and(V::loses_texts);
+        let web_view = self.web_view.as_ref().filter(|_| is_text);
+        let loses_text = web_view.is_some_and(|web_view| web_view.loses_texts());
         let is_retry = (self.is_lost || loses_text) && matches!(command, Command::Reload);
         let command = match self.source.clone().filter(|_| is_retry) {
             Some(source) => Command::Load(source),
@@ -106,7 +89,7 @@ impl<V: Execute> Controller<V> {
         }
     }
 
-    pub(crate) fn attach(&mut self, web_view: V) {
+    pub(crate) fn attach(&mut self, web_view: impl Execute + 'static) {
         if self.follows_scroll {
             web_view.execute(Command::FollowScroll);
         }
@@ -123,7 +106,7 @@ impl<V: Execute> Controller<V> {
         for command in self.queue.drain(..) {
             web_view.execute(command);
         }
-        self.web_view = Some(web_view);
+        self.web_view = Some(Box::new(web_view));
     }
 
     pub(crate) fn detach(&mut self) {
@@ -223,7 +206,7 @@ mod tests {
     }
 
     impl Recorded {
-        fn shown_by(controller: &mut Controller<Self>) -> Vec<String> {
+        fn shown_by(controller: &mut Controller) -> Vec<String> {
             let view = Self::default();
             controller.attach(view.clone());
             view.0.take()
@@ -355,7 +338,7 @@ mod tests {
 
     #[test]
     fn what_was_asked_long_ago_is_forgotten() {
-        let mut controller = Controller::<Recorded>::default();
+        let mut controller = Controller::default();
         for number in 0..9 {
             controller.execute(url(&format!("https://a.example/{number}")));
         }
@@ -434,7 +417,7 @@ mod tests {
 
     #[test]
     fn what_an_app_loads_is_free_of_its_rules() {
-        let mut controller = Controller::<Recorded>::default();
+        let mut controller = Controller::default();
         controller
             .rules
             .stay_within(vec![Place::read("https://pay.example").expect("a place")]);

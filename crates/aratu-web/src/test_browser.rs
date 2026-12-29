@@ -9,7 +9,7 @@ use aratu_ui::net::{Method, Request, Response};
 use aratu_ui::{ReplySender, Sender, Task, fetch, on_test_phone, spawn, unowned};
 
 use crate::address::{address_of_link, is_of_the_web, is_same_site};
-use crate::controller::{Command, Listener};
+use crate::controller::{Command, Execute, Listener};
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::rules::Rules;
 use crate::source::Source;
@@ -111,6 +111,24 @@ pub(crate) struct TestPage {
     unanswered: RefCell<Vec<ScriptReply>>,
 }
 
+impl Execute for Rc<TestPage> {
+    fn execute(&self, command: Command) {
+        match command {
+            Command::Load(source) => self.load_next(source),
+            Command::Back => self.turn(-1),
+            Command::Forward => self.turn(1),
+            Command::Reload => self.turn(0),
+            Command::Stop => self.stop(),
+            Command::FollowScroll => {}
+            Command::Listen(listener) => self.listeners.borrow_mut().push(listener),
+            Command::Evaluate(script, reply) => match ANSWERER.with_borrow(Clone::clone) {
+                Some(answer) => reply.send(answer(&script)),
+                None => self.unanswered.borrow_mut().push(reply),
+            },
+        }
+    }
+}
+
 impl TestPage {
     pub(crate) fn open(rules: Rules, events: Sender<PageEvent>) -> Rc<Self> {
         let page = Rc::new(Self {
@@ -130,22 +148,6 @@ impl TestPage {
     pub(crate) fn close(self: &Rc<Self>) {
         self.stop();
         on_test_phone(|OnScreen(pages)| pages.retain(|page| !Rc::ptr_eq(page, self)));
-    }
-
-    pub(crate) fn execute(self: &Rc<Self>, command: Command) {
-        match command {
-            Command::Load(source) => self.load_next(source),
-            Command::Back => self.turn(-1),
-            Command::Forward => self.turn(1),
-            Command::Reload => self.turn(0),
-            Command::Stop => self.stop(),
-            Command::FollowScroll => {}
-            Command::Listen(listener) => self.listeners.borrow_mut().push(listener),
-            Command::Evaluate(script, reply) => match ANSWERER.with_borrow(Clone::clone) {
-                Some(answer) => reply.send(answer(&script)),
-                None => self.unanswered.borrow_mut().push(reply),
-            },
-        }
     }
 
     fn go_to(self: &Rc<Self>, address: &str) {

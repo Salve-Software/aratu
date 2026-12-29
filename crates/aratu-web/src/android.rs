@@ -19,7 +19,6 @@ use crate::event::{PageEvent, PageState, Scrolled};
 use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
-use crate::view::View;
 use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
@@ -109,10 +108,10 @@ pub(crate) fn native_view(
         rules,
         scripts: Vec::new(),
     });
-    controller.borrow_mut().attach(View::OfSystem(WebView {
+    controller.borrow_mut().attach(WebView {
         view: view.handle(),
         id,
-    }));
+    });
     on_cleanup(move || controller.borrow_mut().detach());
     view
 }

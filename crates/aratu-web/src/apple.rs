@@ -27,7 +27,6 @@ use crate::event::{PageEvent, PageState};
 use crate::rules::Rules;
 use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
-use crate::view::View;
 use crate::{Error, LoadError};
 use delegate::Delegate;
 
@@ -55,7 +54,7 @@ pub(crate) fn native_view(
             WebView::new(main, events, controller.rules.clone(), store)
         };
         let view = web_view.view.clone();
-        controller.borrow_mut().attach(View::OfSystem(web_view));
+        controller.borrow_mut().attach(web_view);
         on_cleanup(move || controller.borrow_mut().detach());
         view
     })

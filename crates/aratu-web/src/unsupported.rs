@@ -8,7 +8,6 @@ use aratu_ui::{NativeView, Sender, on_cleanup};
 use crate::LoadError;
 use crate::controller::{Command, Controller, Execute};
 use crate::event::PageEvent;
-use crate::view::View;
 
 #[derive(Default)]
 pub(crate) struct Store(());
@@ -31,9 +30,7 @@ pub(crate) fn native_view(
     controller: Rc<RefCell<Controller>>,
     events: Sender<PageEvent>,
 ) -> NativeView {
-    controller
-        .borrow_mut()
-        .attach(View::OfSystem(WebView(events)));
+    controller.borrow_mut().attach(WebView(events));
     on_cleanup(move || controller.borrow_mut().detach());
     NativeView::default()
 }
