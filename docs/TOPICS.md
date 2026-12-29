@@ -82,8 +82,9 @@ one on a tab do so by themselves.
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
-`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key.
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The keyboard of an
+iPhone for numbers has no return key, so there is a bar over it with what `return_key` says: "Next" or
+"Done", if it is not set. In a test `press_key(Key::Enter, …)` is that button too.
 
 A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
 password". The phone fills it in, and offers to save what was typed, with the user name of the field
@@ -96,6 +97,10 @@ for the code in a message, and `Name`, `StreetAddress` or `City` for what the ph
 passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
 `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
 phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
+
+`paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
+the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
+`system::copy("314159")` comes first, and then a tap on "Paste".
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing

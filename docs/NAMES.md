@@ -157,6 +157,8 @@ own is for what there is not.
 | `capitalize` | textInputAutocapitalization | KeyboardCapitalization | textCapitalization | autoCapitalize | autocapitalize | |
 | | | KeyboardCapitalization.Characters | | textTransform | text-transform, uppercase, capitalize | The words themselves are changed, with `to_uppercase` of Rust. |
 | `focused` | @FocusState, FocusState | FocusRequester, requestFocus, LocalFocusManager | FocusNode, autofocus, FocusScope | ref.focus, autoFocus, onFocus | :focus, focus(), tabindex | A `Signal<bool>`: `set(true)` opens the keyboard. `on_blur` tells that the field was left. |
+| | ToolbarItemGroup(placement: .keyboard), inputAccessoryView, UIToolbar | | keyboard_actions | InputAccessoryView | | The bar over the keyboard for numbers of an iPhone, with "Done" or "Next", is there by itself. |
+| `paste_button` | PasteButton, UIPasteControl | | | Clipboard.getString, expo-clipboard, ClipboardPasteButton | navigator.clipboard.readText | An iPhone asks its user before an app reads what was copied, but not for this button. |
 | `hide_keyboard` | resignFirstResponder, scrollDismissesKeyboard, endEditing | LocalSoftwareKeyboardController, clearFocus | unfocus | Keyboard.dismiss, keyboardDismissMode, keyboardShouldPersistTaps | blur() | |
 | `search_field` | searchable, UISearchBar | SearchBar, DockedSearchBar | SearchDelegate, SearchAnchor | | type=search | A `text_field` with a magnifier and a button that clears it. |
 | `spinner` | ProgressView | CircularProgressIndicator | CircularProgressIndicator, CupertinoActivityIndicator | ActivityIndicator | loader, loading | In a button, `busy(is_loading)` shows one. |
