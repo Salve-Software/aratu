@@ -66,6 +66,8 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+#[cfg(target_os = "android")]
+use android::requests::{PassForm, pass_form};
 #[cfg(target_os = "ios")]
 use apple::ios::{PassForm, pass_form};
 
@@ -369,7 +371,7 @@ pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(crate) form: Option<(PassForm, Vec<FormEvent>)>,
     pub(crate) shows_keyboard: Option<bool>,
     pub(crate) access_changed: bool,
@@ -434,15 +436,15 @@ impl Cx<'_> {
         self.requests.text_input = Some(input);
     }
 
-    /// Tells what happens to the fields that an iPhone may fill in.
+    /// Tells what happens to the fields that the phone may fill in. A computer fills in nothing.
     pub fn follow_form(&mut self, events: Vec<FormEvent>) {
-        #[cfg(target_os = "ios")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             let form = &mut self.requests.form;
             let (_, all) = form.get_or_insert((pass_form as PassForm, Vec::new()));
             all.extend(events);
         }
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         drop(events);
     }
 

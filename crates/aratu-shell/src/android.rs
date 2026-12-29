@@ -11,7 +11,7 @@ mod life;
 mod native_views;
 mod painter;
 mod place;
-mod requests;
+pub(crate) mod requests;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

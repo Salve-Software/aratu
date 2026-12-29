@@ -6,10 +6,13 @@ import android.graphics.Rect;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
+import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewStructure;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
+import android.view.autofill.AutofillValue;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -27,6 +30,7 @@ final class Editor extends View {
 
     final Editable content = Editable.Factory.getInstance().newEditable("");
     final TextMenu menu = new TextMenu(this);
+    final FillableFields fillable;
     final Native app;
     private final InsetsController insets;
     private AccessibilityNodeProvider accessNodes;
@@ -46,6 +50,7 @@ final class Editor extends View {
         super(context);
         this.app = app;
         this.insets = insets;
+        fillable = new FillableFields(this, app);
         setFocusable(true);
         setFocusableInTouchMode(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -75,6 +80,21 @@ final class Editor extends View {
                 return accessNodes.findFocus(focus);
             }
         };
+    }
+
+    @Override
+    public void onProvideAutofillVirtualStructure(ViewStructure structure, int flags) {
+        fillable.describe(structure);
+    }
+
+    @Override
+    public void autofill(SparseArray<AutofillValue> values) {
+        fillable.fill(values);
+    }
+
+    @Override
+    public boolean isVisibleToUserForAutofill(int number) {
+        return fillable.isShown(number);
     }
 
     void setHasStyles(boolean hasStyles) {
@@ -162,6 +182,7 @@ final class Editor extends View {
 
     private void finish() {
         active = false;
+        fillable.enter(FillableFields.NONE);
         onActiveChanged.accept(false);
         menu.hide();
         content.clear();
@@ -199,6 +220,8 @@ final class Editor extends View {
             return active && editable && Clipboard.hasText(getContext());
         } else if (actionId == android.R.id.undo || actionId == android.R.id.redo) {
             return active && editable && hasStyles;
+        } else if (actionId == android.R.id.autofill) {
+            return active && !hasSelection && fillable.canBeAsked();
         }
         return actionId == android.R.id.selectAll
                 && active
@@ -208,6 +231,9 @@ final class Editor extends View {
     boolean perform(int actionId) {
         if (!canPerform(actionId)) {
             return false;
+        } else if (actionId == android.R.id.autofill) {
+            fillable.ask();
+            return true;
         }
         int start = selectionStart();
         int end = selectionEnd();

@@ -13,6 +13,18 @@ pub struct EditorState {
     pub composing: Option<[i32; 2]>,
 }
 
+/// A field that an autofill service may fill in: its number, its `android.text.InputType`, its hints with
+/// a space between them, its text, and its left, top, right and bottom in pixels of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FillableField {
+    pub number: u32,
+    pub input_type: i32,
+    pub hints: &'static str,
+    pub text: String,
+    pub is_enabled: bool,
+    pub sides: [i32; 4],
+}
+
 /// A keyboard animation, in pixels. The app drives it when it has no `start`, and the keyboard is
 /// held where it is when it has no `to`.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +101,7 @@ pub enum Event {
     InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),
+    FieldFilled { number: u32, text: String },
     TextSubmitted,
     FocusLost,
     MenuClosed,

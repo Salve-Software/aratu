@@ -81,6 +81,8 @@ final class Native {
     native void textEdited(
             String text, int anchor, int cursor, int composingStart, int composingEnd);
 
+    native void fieldFilled(int number, String text);
+
     native void textSubmitted();
 
     native void focusLost();

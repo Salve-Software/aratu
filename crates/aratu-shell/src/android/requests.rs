@@ -1,10 +1,12 @@
 //! Carries out what the app requested from the shell.
 
-use aratu_android::EditorState;
+use aratu_android::{Bridge, EditorState};
 
 use super::Runner;
 use crate::editor_mirror::EditorOverlay;
-use crate::{App, Capitalize, Keyboard, ReturnKey, TextInput};
+use crate::{App, Autofill, Capitalize, FillableField, FormEvent, Keyboard, ReturnKey, TextInput};
+
+const TEXT: i32 = 0x1;
 
 fn editor_state(input: &TextInput) -> EditorState {
     EditorState {
@@ -34,8 +36,7 @@ fn correction(input: &TextInput) -> i32 {
     }
 }
 
-fn input_type(input: &TextInput) -> i32 {
-    const TEXT: i32 = 0x1;
+fn keyboard_type(keyboard: Keyboard, is_secure: bool) -> i32 {
     const NUMBER: i32 = 0x2;
     const PHONE: i32 = 0x3;
     const SIGNED: i32 = 0x1000;
@@ -44,9 +45,7 @@ fn input_type(input: &TextInput) -> i32 {
     const EMAIL: i32 = 0x20;
     const PASSWORD: i32 = 0x80;
     const NUMERIC_PASSWORD: i32 = 0x10;
-    const CLASS: i32 = 0xf;
-    const MULTI_LINE: i32 = 0x2_0000;
-    let kind = match (input.keyboard, input.secure) {
+    match (keyboard, is_secure) {
         (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
         (_, true) => TEXT | PASSWORD,
         (Keyboard::Text, false) => TEXT,
@@ -56,7 +55,13 @@ fn input_type(input: &TextInput) -> i32 {
         (Keyboard::Phone, false) => PHONE,
         (Keyboard::Email, false) => TEXT | EMAIL,
         (Keyboard::Url, false) => TEXT | URI,
-    };
+    }
+}
+
+fn input_type(input: &TextInput) -> i32 {
+    const CLASS: i32 = 0xf;
+    const MULTI_LINE: i32 = 0x2_0000;
+    let kind = keyboard_type(input.keyboard, input.secure);
     if kind & CLASS != TEXT {
         return kind;
     }
@@ -75,6 +80,66 @@ fn action(key: ReturnKey) -> i32 {
     }
 }
 
+// Those of `HintConstants`, of AndroidX. A new password goes with a new name.
+fn hints(field: &FillableField, has_new_password: bool) -> &'static str {
+    match field.autofill {
+        Autofill::Off => "",
+        Autofill::Username if has_new_password => match field.keyboard {
+            Keyboard::Email => "newUsername username emailAddress",
+            Keyboard::Phone => "newUsername username phoneNumber",
+            _ => "newUsername username",
+        },
+        Autofill::Username => match field.keyboard {
+            Keyboard::Email => "username emailAddress",
+            Keyboard::Phone => "username phoneNumber",
+            _ => "username",
+        },
+        Autofill::Password => "password",
+        Autofill::NewPassword => "newPassword",
+        Autofill::OneTimeCode => "smsOTPCode",
+        Autofill::Email => "emailAddress",
+        Autofill::Phone => "phoneNumber",
+        Autofill::Name => "personName",
+        Autofill::GivenName => "personGivenName",
+        Autofill::FamilyName => "personFamilyName",
+        Autofill::StreetAddress => "streetAddress",
+        Autofill::City => "addressLocality",
+        Autofill::Region => "addressRegion",
+        Autofill::PostalCode => "postalCode",
+        Autofill::Country => "addressCountry",
+    }
+}
+
+fn sides_of([x, y, width, height]: [f32; 4], scale: f32) -> [i32; 4] {
+    [x, y, x + width, y + height].map(|side| (side * scale).round() as i32)
+}
+
+fn to_native(fields: Vec<FillableField>, scale: f32) -> Vec<aratu_android::FillableField> {
+    let is_new = |field: &FillableField| field.autofill == Autofill::NewPassword;
+    let has_new_password = fields.iter().any(is_new);
+    let native = |field: FillableField| aratu_android::FillableField {
+        number: field.number,
+        input_type: keyboard_type(field.keyboard, field.autofill.is_password()),
+        hints: hints(&field, has_new_password),
+        is_enabled: field.is_enabled,
+        sides: sides_of(field.frame, scale),
+        text: field.text,
+    };
+    fields.into_iter().map(native).collect()
+}
+
+pub(crate) type PassForm = fn(&Bridge, Vec<FormEvent>, f32);
+
+pub(crate) fn pass_form(bridge: &Bridge, events: Vec<FormEvent>, scale: f32) {
+    for event in events {
+        match event {
+            FormEvent::Shown(fields) => bridge.show_fields(&to_native(fields, scale)),
+            FormEvent::Moved { number, frame } => bridge.move_field(number, sides_of(frame, scale)),
+            FormEvent::Done(_) => bridge.save_fields(),
+        }
+    }
+}
+
 impl<A: App> Runner<A> {
     pub(super) fn apply_requests(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
@@ -86,17 +151,22 @@ impl<A: App> Runner<A> {
         let aids = aids.map(|input| self.mirror.changed_overlays(input.as_ref()).collect());
         let aids: Vec<EditorOverlay> = aids.unwrap_or_default();
         let shows_keyboard = self.session.take_shows_keyboard();
+        let form = self.session.take_form();
         let scale = self.scale();
         let bridge = &self.bridge;
         if let Some(inside) = back {
             bridge.set_can_go_back(inside);
+        }
+        if let Some((pass, events)) = form {
+            pass(bridge, events, scale);
         }
         match input {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.changed_input(&input) {
                     let state = editor_state(input);
                     let kind = [input_type(input), action(input.return_key)];
-                    bridge.start_editing(&state, kind, !input.read_only, input.styled.is_some());
+                    let (is_editable, has_styles) = (!input.read_only, input.styled.is_some());
+                    bridge.start_editing(&state, kind, is_editable, has_styles, input.number);
                 }
             }
             Some(None) => {
@@ -142,7 +212,7 @@ mod tests {
     fn field(keyboard: Keyboard) -> TextInput {
         TextInput {
             number: None,
-            autofill: crate::Autofill::Off,
+            autofill: Autofill::Off,
             caret: [0.0; 4],
             frame: [0.0; 4],
             size: 16.0,
@@ -212,6 +282,30 @@ mod tests {
                 .map(|capitalize| kind_of(keyboard, capitalize, false));
             assert_eq!(words, plain, "{keyboard:?}");
         }
+    }
+
+    fn hints_of(autofill: Autofill, keyboard: Keyboard, has_new_password: bool) -> &'static str {
+        let field = FillableField {
+            number: 1,
+            autofill,
+            keyboard,
+            frame: [0.0; 4],
+            text: String::new(),
+            is_multiline: false,
+            is_enabled: true,
+        };
+        hints(&field, has_new_password)
+    }
+
+    #[test]
+    fn a_name_that_is_an_address_is_told_as_both() {
+        let name = |keyboard, is_new| hints_of(Autofill::Username, keyboard, is_new);
+        assert_eq!(name(Keyboard::Text, false), "username");
+        assert_eq!(name(Keyboard::Email, false), "username emailAddress");
+        assert_eq!(
+            name(Keyboard::Phone, true),
+            "newUsername username phoneNumber"
+        );
     }
 
     #[test]

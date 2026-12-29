@@ -65,6 +65,10 @@ impl<A: App> Runner<A> {
                 self.mirror.heard(&state);
                 Some(Input::Edit(state))
             }
+            Event::FieldFilled { number, text } => Some(Input::Fill {
+                field: number,
+                text,
+            }),
             Event::TextSubmitted => Some(Input::Key {
                 key: Key::Enter,
                 modifiers: Modifiers {

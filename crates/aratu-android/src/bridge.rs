@@ -11,7 +11,7 @@ use jni::{Env, jni_sig, jni_str};
 
 use crate::access::AccessItem;
 use crate::activity::attached;
-use crate::events::{EditorState, Event};
+use crate::events::{EditorState, Event, FillableField};
 use crate::inbox::{Configuration, Inbox};
 use crate::input::Touch;
 use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
@@ -114,14 +114,15 @@ impl Bridge {
         self.send(jni_str!("windowDrawn"), jni_sig!("()V"), &[]);
     }
 
-    /// Gives the input method a field to edit, with an `android.text.InputType` and the
-    /// `IME_ACTION_` of `EditorInfo` that its return key does. The app copies and pastes styles itself.
+    /// Gives the input method a field to edit, with its `InputType`, the `IME_ACTION_` that its return key does,
+    /// whether the app copies and pastes styles itself, and its number if an autofill service may fill it in.
     pub fn start_editing(
         &self,
         state: &EditorState,
         [input_type, action]: [i32; 2],
         is_editable: bool,
         has_styles: bool,
+        number: Option<u32>,
     ) {
         let [anchor, cursor] = state.selection;
         self.call(|env, delegate| {
@@ -129,7 +130,7 @@ impl Bridge {
             env.call_method(
                 delegate,
                 jni_str!("startEditing"),
-                jni_sig!("(Ljava/lang/String;IIIIZZ)V"),
+                jni_sig!("(Ljava/lang/String;IIIIZZI)V"),
                 &[
                     JValue::Object(&text),
                     JValue::Int(anchor),
@@ -138,10 +139,57 @@ impl Bridge {
                     JValue::Int(action),
                     JValue::Bool(is_editable),
                     JValue::Bool(has_styles),
+                    JValue::Int(number.unwrap_or_default().cast_signed()),
                 ],
             )?;
             Ok(())
         });
+    }
+
+    /// Tells an autofill service of the fields on the screen that it may fill in.
+    pub fn show_fields(&self, fields: &[FillableField]) {
+        self.call(|env, delegate| {
+            let numbers = fields.iter().flat_map(|field| {
+                let [left, top, right, bottom] = field.sides;
+                let number = field.number.cast_signed();
+                let is_enabled = field.is_enabled.into();
+                [
+                    number,
+                    field.input_type,
+                    is_enabled,
+                    left,
+                    top,
+                    right,
+                    bottom,
+                ]
+            });
+            let numbers = int_array(env, numbers)?;
+            let texts = fields.iter().flat_map(|field| [field.hints, &field.text]);
+            let texts = text_array(env, &texts.collect::<Vec<_>>())?;
+            env.call_method(
+                delegate,
+                jni_str!("showFields"),
+                jni_sig!("([I[Ljava/lang/String;)V"),
+                &[JValue::Object(&numbers), JValue::Object(&texts)],
+            )?;
+            Ok(())
+        });
+    }
+
+    /// Tells an autofill service where the field is that is written in, by its sides.
+    pub fn move_field(&self, number: u32, [left, top, right, bottom]: [i32; 4]) {
+        let sides = [left, top, right, bottom].map(JValue::Int);
+        let [left, top, right, bottom] = sides;
+        self.send(
+            jni_str!("moveField"),
+            jni_sig!("(IIIII)V"),
+            &[JValue::Int(number.cast_signed()), left, top, right, bottom],
+        );
+    }
+
+    /// Has an autofill service offer to save what is in the fields that it was told of.
+    pub fn save_fields(&self) {
+        self.send(jni_str!("saveFields"), jni_sig!("()V"), &[]);
     }
 
     pub fn stop_editing(&self) {

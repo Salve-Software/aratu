@@ -13,7 +13,7 @@ use crate::{
     Access, AccessAction, App, Appearance, Config, Cx, Input, Pointer, Preferences, Requests,
     TextInput, Tick, TracePoint, View, Waker,
 };
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::{FormEvent, PassForm};
 
 const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -175,7 +175,7 @@ impl<A: App> Session<A> {
     }
 
     // The function is only in an app that told of a form, as nothing else names it.
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(crate) fn take_form(&mut self) -> Option<(PassForm, Vec<FormEvent>)> {
         self.requests.form.take()
     }
