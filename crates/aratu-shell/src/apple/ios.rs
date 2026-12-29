@@ -9,7 +9,9 @@ use aratu_metal::uikit::{self, FieldTraits, StyledField};
 use super::{State, waker_of};
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
-use crate::{App, Capitalize, Config, Error, Keyboard, Pointer, ReturnKey, TextInput, TracePoint};
+use crate::{
+    App, Autofill, Capitalize, Config, Error, Keyboard, Pointer, ReturnKey, TextInput, TracePoint,
+};
 
 #[derive(Default)]
 pub(super) struct DrawingFingers {
@@ -92,6 +94,27 @@ fn return_key_type(key: ReturnKey) -> isize {
     }
 }
 
+// The values of the constants of `UITextContentType`.
+fn content_type(autofill: Autofill) -> Option<&'static str> {
+    Some(match autofill {
+        Autofill::Off => return None,
+        Autofill::Username => "username",
+        Autofill::Password => "password",
+        Autofill::NewPassword => "new-password",
+        Autofill::OneTimeCode => "one-time-code",
+        Autofill::Email => "email",
+        Autofill::Phone => "tel",
+        Autofill::Name => "name",
+        Autofill::GivenName => "given-name",
+        Autofill::FamilyName => "family-name",
+        Autofill::StreetAddress => "street-address",
+        Autofill::City => "address-level2",
+        Autofill::Region => "address-level1",
+        Autofill::PostalCode => "postal-code",
+        Autofill::Country => "country-name",
+    })
+}
+
 fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     match edit {
         Some(Some(input)) => {
@@ -101,6 +124,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
                 composing: None,
             };
             let kind = FieldTraits {
+                content: content_type(input.autofill),
                 keyboard: keyboard_type(input.keyboard),
                 capitals: capitalization_type(input.capitalize),
                 return_key: return_key_type(input.return_key),

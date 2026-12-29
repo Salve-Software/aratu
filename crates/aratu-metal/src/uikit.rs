@@ -55,10 +55,10 @@ pub use pen::{next_presentation, set_shows_sooner};
 pub use scenes::add_to_delegate;
 pub use scenes::run;
 
-/// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`, its
-/// `UIReturnKeyType`, autocorrection, secure entry and lines.
+/// How UIKit edits a field: with which `UITextInputTraits`, and in how many lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTraits {
+    pub content: Option<&'static str>,
     pub keyboard: isize,
     pub capitals: isize,
     pub return_key: isize,

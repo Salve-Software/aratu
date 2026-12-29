@@ -50,12 +50,18 @@ extern_class!(
     struct TextView;
 );
 
+fn address_of(text: Option<&NSString>) -> isize {
+    text.map_or(0, |text| {
+        std::ptr::from_ref(text).expose_provenance() as isize
+    })
+}
+
 // A `UITextView` hands them on to an object that its class does not tell of, so `msg_send!` would refuse
 // them in a build with debug assertions.
 fn set_trait(field: &AnyObject, setter: Sel, value: isize) {
     type Setter = unsafe extern "C-unwind" fn(&AnyObject, Sel, isize);
-    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, or a
-    // `BOOL`, which goes in the same register.
+    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, a `BOOL`
+    // or the address of a text that lives as long as the call, which go in the same register.
     unsafe {
         let send = std::mem::transmute::<*const (), Setter>(ffi::objc_msgSend as *const ());
         send(field, setter, value);
@@ -486,12 +492,14 @@ impl Editor {
                 let _: () = msg_send![native, setScrollsToTop: false];
             }
         }
+        let content = kind.content.map(NSString::from_str);
         let traits = [
             (sel!(setKeyboardType:), kind.keyboard),
             (sel!(setAutocapitalizationType:), kind.capitals),
             (sel!(setReturnKeyType:), kind.return_key),
             (sel!(setAutocorrectionType:), isize::from(!kind.corrects)),
             (sel!(setSecureTextEntry:), isize::from(kind.secure)),
+            (sel!(setTextContentType:), address_of(content.as_deref())),
         ];
         for (setter, value) in traits {
             set_trait(native, setter, value);
