@@ -21,8 +21,12 @@ jobs:
   version:
     name: Version
     runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
     outputs:
       next: ${{ steps.next.outputs.version }}
+      is_checked: ${{ steps.checked.outputs.is_checked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,16 +39,30 @@ jobs:
         run: |
           version="$(python3 -B scripts/release.py next $BETA 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2))"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A pull request that had all of the branch in it was checked with the very files that are here now.
+      - id: checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          merged="$(git rev-parse --quiet --verify HEAD^2 || true)"
+          if [ -n "$merged" ] && git diff --quiet "$merged" HEAD; then
+            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$merged/check-runs?check_name=Checked" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion][0]' || true)"
+            [ "$result" != success ] || echo "is_checked=true" >> "$GITHUB_OUTPUT"
+          fi
 
   check:
     name: Check
     needs: version
-    if: needs.version.outputs.next
+    if: needs.version.outputs.next && !needs.version.outputs.is_checked
     uses: ./.github/workflows/check.yml
 
   tool:
     name: Tool on ${{ matrix.runner }}
     needs: [version, check]
+    if: >-
+      !cancelled() && needs.version.outputs.next &&
+      (needs.check.result == 'success' || needs.version.outputs.is_checked)
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -82,6 +100,7 @@ jobs:
   publish:
     name: Publish
     needs: [version, tool]
+    if: "!cancelled() && needs.tool.result == 'success'"
     runs-on: ubuntu-latest
     permissions:
       contents: write

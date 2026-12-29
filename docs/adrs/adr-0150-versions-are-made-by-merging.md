@@ -43,7 +43,8 @@ corrected, and the tool for five kinds of computers. `scripts/install.sh` takes 
 tag, which `aratu new` writes.
 
 `scripts/release.py` works all of that out, and can be asked at any time. `.github/workflows/release.yml` does it,
-after all the checks have passed again on what was merged.
+after all the checks have passed on what was merged. They have already if the pull request had all of the branch in
+it, as the files are the very same. Otherwise they run again.
 
 ## Alternatives Considered
 
