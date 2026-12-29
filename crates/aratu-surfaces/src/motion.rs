@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use aratu_raster::Area;
 use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
 use crate::arrangement::Leader;
@@ -79,6 +80,10 @@ pub(crate) fn is_past(shown: &Range<i32>, whole: &Range<i32>) -> bool {
     whole.start < shown.start - SCROLL_SLACK || whole.end > shown.end + SCROLL_SLACK
 }
 
+fn is_longer(whole: &Range<i32>, clip: &Range<i32>) -> bool {
+    whole.end - whole.start > clip.end - clip.start + SCROLL_SLACK
+}
+
 impl Extent {
     pub(crate) fn of_layer(
         bounds: Rect,
@@ -86,16 +91,18 @@ impl Extent {
         place: &Placement,
         view: &View<'_>,
     ) -> Self {
-        let reached = view.reached(bounds, place);
-        let shown = view.cut(reached.clone(), place);
+        let (reached, clip) = (view.reached(bounds, place), view.clip_of(place));
+        let has_more = |along: fn(&Area) -> &Range<i32>| {
+            let clip = clip.as_ref().map(along);
+            clip.is_some_and(|clip| is_longer(along(&reached), clip))
+        };
+        let shown = clip.as_ref().map(|clip| reached.within(clip));
+        let shown = shown.as_ref().unwrap_or(&reached);
         Self {
             bounds,
-            is_in_sight: view.has_in_sight(&shown),
+            is_in_sight: view.has_in_sight(shown),
             is_near: !reached.within(&view.near).is_empty(),
-            scrolls: [
-                is_past(&shown.across, &reached.across),
-                is_past(&shown.down, &reached.down),
-            ],
+            scrolls: [has_more(|area| &area.across), has_more(|area| &area.down)],
             is_large: shown.pixels() * SMALLEST_LARGE_PART >= view.window.pixels(),
             is_drawn_again: area_changed * 2.0 >= bounds.w * bounds.h,
         }
