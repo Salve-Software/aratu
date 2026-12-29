@@ -29,7 +29,7 @@ pub(super) fn pack(
     symbols: &[PathBuf],
     directory: &Path,
 ) -> Result<PathBuf> {
-    let linked = package::link(project, sdk, false, Format::ProtocolBuffers, directory)?;
+    let linked = package::link(project, sdk, contents, Format::ProtocolBuffers, directory)?;
     let bundle = directory.join(format!("{}.aab", project.package));
     let mut archive = ZipWriter::new(File::create(&bundle)?);
     let options = SimpleFileOptions::default();
@@ -61,7 +61,7 @@ pub(super) fn pack(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         format!("{place}/{}/{name}", contents.abi)
     };
-    for library in &contents.libraries {
+    for library in &linked.libraries {
         add(library, named(library, "base/lib"))?;
     }
     for file in symbols {

@@ -7,6 +7,8 @@ use std::slice;
 use anyhow::Result;
 
 use super::sdk::Sdk;
+use super::sdks::Sdks;
+use super::sdks::archive::Parts;
 use super::{languages, launch};
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
@@ -53,6 +55,16 @@ pub(super) fn compile_those_of_crates(
     project.resources.iter().enumerate().map(compile).collect()
 }
 
+pub(super) fn compile_those_of_sdks(sdks: &Sdks, sdk: &Sdk, parts: &Path) -> Result<Vec<PathBuf>> {
+    let folders = sdks.last_first().filter_map(Parts::resources);
+    let compile = |folder: PathBuf| {
+        let of_sdk = folder.parent().and_then(Path::file_name);
+        let name = of_sdk.unwrap_or_default().to_string_lossy();
+        compile_directory(&folder, &format!("sdks/{name}"), sdk, parts)
+    };
+    folders.map(compile).collect()
+}
+
 fn write_local_servers(directory: &Path) -> Result<()> {
     let directory = directory.join("xml");
     fs::create_dir_all(&directory)?;
@@ -79,7 +91,7 @@ fn draw_icon(source: &Path, directory: &Path) -> Result<()> {
 
 fn compile_directory(directory: &Path, name: &str, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
     let archive = parts.join(format!("{name}.zip"));
-    let record = parts.join(format!("{name}.txt"));
+    let record = parts.join(format!("{name}-resources.txt"));
     remake(&record, &files_in(directory)?, || {
         let mut compile = sdk.build_tool("aapt2")?;
         compile.args(["compile", "--dir"]).arg(directory);

@@ -5,12 +5,14 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::slice;
 
 use anyhow::{Context, Result, bail};
 use zip::ZipArchive;
 
 use super::MIN_SDK;
 use super::sdk::{Sdk, java_tool};
+use super::sdks::Sdks;
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::project::Project;
@@ -25,41 +27,65 @@ pub(super) struct Code {
     pub(super) data: Files,
 }
 
-pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
+pub(super) fn compile(project: &Project, sdk: &Sdk, sdks: &Sdks, parts: &Path) -> Result<PathBuf> {
     let mut sources = Vec::new();
     for directory in &project.java {
         sources.extend(files_in(directory)?);
     }
-    let (classes, jars) = (parts.join("classes"), &project.android_sdks.files);
-    let inputs = [&sources[..], jars].concat();
+    let (classes, jars) = (parts.join("classes"), sdks.jars());
+    let inputs = [&sources[..], &jars].concat();
     remake(&parts.join("classes.txt"), &inputs, || {
         if classes.exists() {
             fs::remove_dir_all(&classes)?;
         }
-        let android = sdk.android_jar()?;
-        let path = std::env::join_paths([&android].into_iter().chain(jars))?;
-        let mut compile = java_tool("javac");
-        compile.args(["-nowarn", "-Xlint:-options", "-encoding", "UTF-8"]);
-        compile.args(["-source", "11", "-target", "11", "-classpath"]);
-        compile.arg(path).arg("-d").arg(&classes);
-        run(compile.args(&sources)).map(drop)
+        compile_to(&classes, &sources, &jars, sdk)
     })?;
     Ok(classes)
 }
 
-pub(super) fn pack(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Code> {
-    let classes = files_in(&compile(project, sdk, parts)?)?;
-    let jars = &project.android_sdks.files;
-    if !jars.is_empty() {
-        return convert_apart(&classes, jars, parts, sdk);
+fn compile_to(classes: &Path, sources: &[PathBuf], jars: &[PathBuf], sdk: &Sdk) -> Result<()> {
+    fs::create_dir_all(classes)?;
+    if sources.is_empty() {
+        return Ok(());
     }
-    remake(&parts.join("dex.txt"), &classes, || {
-        convert(&classes, parts, sdk)
+    let android = sdk.android_jar()?;
+    let path = std::env::join_paths([&android].into_iter().chain(jars))?;
+    let mut compile = java_tool("javac");
+    compile.args(["-nowarn", "-Xlint:-options", "-encoding", "UTF-8"]);
+    compile.args(["-source", "11", "-target", "11", "-classpath"]);
+    compile.arg(path).arg("-d").arg(classes);
+    run(compile.args(sources)).map(drop)
+}
+
+pub(super) fn pack(
+    project: &Project,
+    sdk: &Sdk,
+    sdks: &Sdks,
+    numbers_of_resources: &PathBuf,
+    parts: &Path,
+) -> Result<Code> {
+    let own = compile(project, sdk, sdks, parts)?;
+    if sdks.is_empty() {
+        let classes = files_in(&own)?;
+        remake(&parts.join("dex.txt"), &classes, || {
+            convert(&classes, parts, sdk)
+        })?;
+        return Ok(Code {
+            dex: vec![parts.join("classes.dex")],
+            data: Files::new(),
+        });
+    }
+    let of_resources = parts.join("sdks-r");
+    let jars = sdks.jars();
+    let inputs = [slice::from_ref(numbers_of_resources), &jars].concat();
+    remake_folder(&of_resources, "", &inputs, || {
+        let listed = fs::read_to_string(numbers_of_resources)?;
+        let sources = sdks.write_classes(&listed, &of_resources.join("java"))?;
+        compile_to(&of_resources.join("classes"), &sources, &[], sdk)
     })?;
-    Ok(Code {
-        dex: vec![parts.join("classes.dex")],
-        data: Files::new(),
-    })
+    let mut classes = files_in(&own)?;
+    classes.extend(files_in(&of_resources.join("classes"))?);
+    convert_apart(&classes, &jars, parts, sdk)
 }
 
 fn convert(classes: &[PathBuf], to: &Path, sdk: &Sdk) -> Result<()> {

@@ -8,7 +8,9 @@ use object::{NameOrOrdinal, Object};
 
 use super::code::{self, Code};
 use super::sdk::Sdk;
+use super::sdks::Sdks;
 use super::{manifest, resources};
+use crate::cache::write_if_changed;
 use crate::command::run;
 use crate::project::Project;
 
@@ -39,20 +41,38 @@ pub(super) enum Format {
 pub(super) struct Linked {
     pub(super) archive: PathBuf,
     pub(super) code: Code,
+    pub(super) libraries: Vec<PathBuf>,
 }
 
 pub(super) fn link(
     project: &Project,
     sdk: &Sdk,
-    is_debuggable: bool,
+    contents: &Contents,
     format: Format,
     directory: &Path,
 ) -> Result<Linked> {
     let parts = parts_of(project, directory)?;
-    let manifest = parts.join("AndroidManifest.xml");
-    fs::write(&manifest, manifest::render(project, is_debuggable))?;
-    let code = code::pack(project, sdk, &parts)?;
+    let sdks = Sdks::of(project, &parts)?;
+    let manifest = manifest::render(project, contents.is_debuggable);
+    fs::write(parts.join("AndroidManifest.xml"), manifest)?;
+    let (archive, numbers) = link_resources(project, sdk, &sdks, format, &parts)?;
+    let code = code::pack(project, sdk, &sdks, &numbers, &parts)?;
+    let mut libraries = contents.libraries.clone();
+    libraries.extend(sdks.libraries(contents.abi)?);
+    Ok(Linked {
+        archive,
+        code,
+        libraries,
+    })
+}
 
+fn link_resources(
+    project: &Project,
+    sdk: &Sdk,
+    sdks: &Sdks,
+    format: Format,
+    parts: &Path,
+) -> Result<(PathBuf, PathBuf)> {
     let archive = parts.join("linked.zip");
     let mut link = sdk.build_tool("aapt2")?;
     link.arg("link").arg("-o").arg(&archive);
@@ -61,11 +81,26 @@ pub(super) fn link(
     if format == Format::ProtocolBuffers {
         link.arg("--proto-format");
     }
-    for resources in resources::compile(project, sdk, &parts)? {
+    for of_sdk in sdks.last_first() {
+        if let Some(assets) = of_sdk.assets() {
+            link.arg("-A").arg(assets);
+        }
+    }
+    let of_sdks = resources::compile_those_of_sdks(sdks, sdk, parts)?;
+    for resources in of_sdks
+        .into_iter()
+        .chain(resources::compile(project, sdk, parts)?)
+    {
         link.arg("-R").arg(resources);
     }
-    run(link.arg("--manifest").arg(&manifest))?;
-    Ok(Linked { archive, code })
+    let told = parts.join("linked.txt");
+    link.arg("--output-text-symbols").arg(&told);
+    run(link
+        .arg("--manifest")
+        .arg(parts.join("AndroidManifest.xml")))?;
+    let numbers = parts.join("R.txt");
+    write_if_changed(&numbers, &fs::read(told)?)?;
+    Ok((archive, numbers))
 }
 
 impl Linked {

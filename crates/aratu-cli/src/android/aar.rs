@@ -12,6 +12,7 @@ use zip::write::SimpleFileOptions;
 use super::code::{self, Files};
 use super::package::{self, Contents};
 use super::sdk::Sdk;
+use super::sdks::Sdks;
 use super::{MIN_SDK, manifest, resources};
 use crate::cache::files_in;
 use crate::command::run;
@@ -31,7 +32,8 @@ pub(super) fn pack(
     fs::create_dir_all(&parts)?;
     fs::write(parts.join(MANIFEST), manifest::render_library(project))?;
     let names = names_of_resources(project, sdk, &parts)?;
-    let classes = read_all(&code::compile(project, sdk, &parts)?)?;
+    let sdks = Sdks::of(project, &parts)?;
+    let classes = read_all(&code::compile(project, sdk, &sdks, &parts)?)?;
 
     let mut files = resources_in(&project.resources)?;
     if let Some(kept) = kept_resources(&names) {

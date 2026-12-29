@@ -247,6 +247,7 @@ dependencies = [
  "object",
  "plist",
  "png",
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "zip",
