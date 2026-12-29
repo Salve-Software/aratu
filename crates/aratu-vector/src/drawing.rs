@@ -149,21 +149,6 @@ impl Item {
     }
 }
 
-pub(crate) fn changed_bounds(
-    before: Option<&Item>,
-    now: Option<&Item>,
-    map: &Affine,
-) -> Option<Bounds> {
-    if let (Some(Item::Shape(before)), Some(Item::Shape(now))) = (before, now)
-        && let Some(alike) = now.steps_as_in(before)
-    {
-        let ends = [before, now].map(|shape| shape.bounds_after(alike, map));
-        return ends.into_iter().flatten().reduce(union);
-    }
-    let bounds = [before, now].map(|item| item?.bounds(map));
-    bounds.into_iter().flatten().reduce(union)
-}
-
 pub(crate) fn steps_of(items: &[Item]) -> usize {
     let steps = items.iter().map(|item| match item {
         Item::Shape(shape) => shape.steps.len(),
@@ -295,44 +280,19 @@ impl Shape {
         rasterizer.end(self.even_odd, self.opacity);
     }
 
-    // How many of the first steps a line has in common with another of the same style. What a line
-    // covers around them does not depend on the steps that follow.
-    fn steps_as_in(&self, other: &Self) -> Option<usize> {
-        let is_solid = |line: &Stroke| line.dashes.is_empty();
-        let is_line = self.stroke.as_ref().is_some_and(is_solid);
-        let is_alike = self.stroke == other.stroke
-            && self.map == other.map
-            && self.paint == other.paint
-            && self.opacity == other.opacity;
-        let pairs = || self.steps.iter().zip(&other.steps);
-        (is_line && is_alike && !matches!(self.paint, Paint::Gradient(_)))
-            .then(|| pairs().take_while(|(one, other)| one == other).count())
-    }
-
-    fn bounds_after(&self, alike: usize, map: &Affine) -> Option<Bounds> {
-        let (passed, rest) = self.steps.split_at(alike);
-        let starts = |step: &&PathCommand| matches!(step, PathCommand::Move(_));
-        let closes = |step: &PathCommand| *step == PathCommand::Close;
-        let is_closed = passed.last().is_some_and(closes)
-            || rest.iter().take_while(|step| !starts(step)).any(closes);
-        let start = passed.iter().rfind(starts).filter(|_| is_closed);
-        let known = passed.last().into_iter().chain(start).chain(rest);
-        self.reached(known.flat_map(PathCommand::points), map)
-    }
-
     /// Returns the box around the points of its path and the width of its stroke.
     pub fn bounds(&self, map: &Affine) -> Option<Bounds> {
-        self.reached(self.steps.iter().flat_map(PathCommand::points), map)
+        let points = self.steps.iter().flat_map(PathCommand::points);
+        self.reached(points.copied(), map)
     }
 
-    fn reached<'a>(
+    pub(crate) fn reached(
         &self,
-        points: impl IntoIterator<Item = &'a Point>,
+        points: impl IntoIterator<Item = Point>,
         map: &Affine,
     ) -> Option<Bounds> {
         let map = map.after(&self.map);
-        let points = points.into_iter();
-        let [low, high] = around(points.map(|point| map.apply(*point)))?;
+        let [low, high] = around(points.into_iter().map(|point| map.apply(point)))?;
         let reach = self.stroke.as_ref().map_or(0.0, Stroke::reach);
         let [a, b, c, d, ..] = map.0;
         let more = [reach * a.hypot(c), reach * b.hypot(d)];

@@ -649,6 +649,9 @@ dependencies = [
 [[package]]
 name = "aratu-vector"
 version = "0.0.0-dev"
+dependencies = [
+ "smallvec",
+]
 
 [[package]]
 name = "aratu-vulkan"
