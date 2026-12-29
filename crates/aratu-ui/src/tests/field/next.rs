@@ -177,6 +177,20 @@ fn a_field_that_is_not_shown_is_passed_over() {
 }
 
 #[test]
+fn the_return_key_leads_on_as_the_next_field_is_shown() {
+    let is_short = signal(true);
+    let mut app = open(move || {
+        let form = column().fill().child(field("name"));
+        form.child(field("street").hidden(is_short))
+    });
+    app.tap_at(100.0, 20.0);
+    assert_eq!(return_key(), ReturnKey::Done);
+    is_short.set(false);
+    app.settle();
+    assert_eq!(return_key(), ReturnKey::Next);
+}
+
+#[test]
 fn the_fields_of_a_list_come_in_the_order_of_its_rows() {
     let position = signal(0.0);
     let mut app = open(move || {

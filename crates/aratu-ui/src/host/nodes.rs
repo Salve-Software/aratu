@@ -229,6 +229,7 @@ impl Host {
             self.join_around(node);
             self.pending.layout = true;
             self.touch(node);
+            self.look_for_another_next_field();
         }
     }
 
