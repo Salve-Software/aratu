@@ -11,7 +11,7 @@ The goal is 120 Hz on every platform (ADR-0075), and a frame that takes longer i
 - **Android:** start the emulator with `-no-snapshot -vsync-rate 120 -gpu host`. Without them it
   shows 60 Hz, and with no window it draws on the processor (`-gpu auto` picks lavapipe). For a
   comparison let every app have the 120 Hz: `adb shell settings put system min_refresh_rate 120`. Keep each of its
-  processors busy with `nice -n 19 sh -c 'while :; do :; done'`, or macOS runs it on its slow cores after a pause: the
+  processors busy with `chrt -i 0 sh -c 'while :; do :; done'`, or macOS runs it on its slow cores after a pause: the
   same build then took twice as long as itself.
 - **iOS:** the simulator only shows 60 Hz, so the work of the frame is what counts there.
 - **After a rest.** An app wakes a processor that is asleep, and the same frame takes three to four
