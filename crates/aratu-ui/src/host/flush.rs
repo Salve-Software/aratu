@@ -257,8 +257,10 @@ impl Host {
                 Reach::Itself
             } else if is_new || is_due {
                 Reach::Children
+            } else if (frame.x, frame.y, frame.w) == (before.x, before.y, before.w) && !is_touched {
+                self.reach_of_taller(node)
             } else {
-                self.reach_of_resized(node, before)
+                Reach::Children
             };
             self.nodes.reach[node] = reach;
             self.nodes.touched[node] = Touched::No;
@@ -310,11 +312,8 @@ impl Host {
     }
 
     #[inline(never)]
-    fn reach_of_resized(&self, node: usize, before: Rect) -> Reach {
-        let now = self.nodes.frames[node];
-        let is_there = (now.x, now.y, now.w) == (before.x, before.y, before.w);
-        let is_untouched = self.nodes.touched[node] == Touched::No;
-        if is_there && is_untouched && self.nodes.tree.is_the_same_at_any_height(node) {
+    fn reach_of_taller(&self, node: usize) -> Reach {
+        if self.nodes.tree.is_the_same_at_any_height(node) {
             Reach::Outside
         } else {
             Reach::Children

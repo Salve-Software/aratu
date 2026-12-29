@@ -485,6 +485,7 @@ impl Host {
         snap_from(self.panes.corner_of(layer), self.nodes.frames[node], scale)
     }
 
+    #[inline(never)]
     fn place_decorated_box(
         &self,
         scene: &mut Scene,
