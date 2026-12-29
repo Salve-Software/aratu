@@ -244,7 +244,7 @@ fn action(name: &'static str, on_tap: impl FnMut() + 'static) -> Element {
 mod tests {
     use std::time::Duration;
 
-    use aratu_ui::{Config, Headless, Input, Pointer, Replay, after, is_played, signal, tape_live};
+    use aratu_ui::{Config, Headless, Input, Pointer, Replay, is_played, signal, tape_live};
 
     use super::*;
 
@@ -285,15 +285,15 @@ mod tests {
         let app = || {
             aratu_ui::run(Config::default(), || {
                 let taps = signal(0);
-                let inspect = || {
+                let count_and_inspect = move || {
+                    taps.update(|taps| *taps += 1);
                     if !is_played() {
                         toggle();
                     }
                 };
-                after(Duration::from_millis(60), inspect);
                 column()
                     .fill()
-                    .on_tap(move || taps.update(|taps| *taps += 1))
+                    .on_tap(count_and_inspect)
                     .child(text(move || format!("{} taps", taps.get())))
                     .child(layer())
             })
