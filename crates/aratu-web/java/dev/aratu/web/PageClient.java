@@ -7,6 +7,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -22,6 +23,9 @@ final class PageClient extends WebViewClient {
     private final PageView page;
     private final long id;
     private String server;
+    private String refusedUrl;
+    private int httpError;
+    private boolean isArriving;
 
     PageClient(PageView page, long id) {
         this.page = page;
@@ -46,17 +50,35 @@ final class PageClient extends WebViewClient {
 
     @Override
     public void onPageStarted(WebView view, String url, Bitmap icon) {
+        isArriving = true;
+        Native.pageArrived(id, url.equals(refusedUrl) ? httpError : 0);
+        refusedUrl = null;
         page.reportState();
     }
 
     @Override
     public void onPageFinished(WebView view, String url) {
+        boolean isStopped = view.getProgress() < 100;
+        if (isArriving && !isStopped) {
+            isArriving = false;
+            Native.pageFinished(id);
+        }
         page.reportState();
+    }
+
+    @Override
+    public void onReceivedHttpError(
+            WebView view, WebResourceRequest request, WebResourceResponse answer) {
+        if (request.isForMainFrame()) {
+            refusedUrl = request.getUrl().toString();
+            httpError = answer.getStatusCode();
+        }
     }
 
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         if (request.isForMainFrame()) {
+            isArriving = false;
             Native.loadFailed(id, request.getUrl().toString(), error.getDescription().toString(),
                     error.getErrorCode());
         }

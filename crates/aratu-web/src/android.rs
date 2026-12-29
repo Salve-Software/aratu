@@ -19,7 +19,7 @@ use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
-const NATIVES: [NativeMethod; 5] = [
+const NATIVES: [NativeMethod; 7] = [
     native_method! {
         static fn state_changed(
             id: jlong,
@@ -29,6 +29,12 @@ const NATIVES: [NativeMethod; 5] = [
             can_go_back: jboolean,
             can_go_forward: jboolean,
         ),
+    },
+    native_method! {
+        static fn page_arrived(id: jlong, http_error: jint),
+    },
+    native_method! {
+        static fn page_finished(id: jlong),
     },
     native_method! {
         static fn page_ended(id: jlong),
@@ -179,6 +185,34 @@ fn state_changed<'local>(
         can_go_forward,
     };
     send(id, PageEvent::Changed(state));
+    Ok(())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn page_arrived<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    http_error: jint,
+) -> errors::Result<()> {
+    let http_error = u16::try_from(http_error).ok().filter(|error| *error > 0);
+    send(id, PageEvent::Arrived { http_error });
+    Ok(())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn page_finished<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> errors::Result<()> {
+    send(id, PageEvent::Finished);
     Ok(())
 }
 

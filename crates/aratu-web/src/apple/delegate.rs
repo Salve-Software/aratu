@@ -1,10 +1,14 @@
 //! What a page asks of the app: dialogs, windows, files, and links to other apps.
 
+use std::cell::{Cell, RefCell};
+
 use aratu_ui::Sender;
 use block2::DynBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, class, define_class, msg_send,
+};
 use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
@@ -25,13 +29,20 @@ const ALLOW: isize = 1;
 const LINK_TAPPED: isize = 0;
 const CANCELLED: isize = -999;
 const LEFT_TO_ANOTHER_APP: isize = 102;
+const FIRST_HTTP_ERROR: u16 = 400;
+
+pub(super) struct Told {
+    events: Sender<PageEvent>,
+    status: Cell<Option<u16>>,
+    refused: RefCell<Vec<(String, u16)>>,
+}
 
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Delegate` has no `Drop`.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuPageDelegate"]
-    #[ivars = Sender<PageEvent>]
+    #[ivars = Told]
     pub(super) struct Delegate;
 
     impl Delegate {
@@ -141,9 +152,13 @@ define_class!(
             // SAFETY: a `WKNavigationResponse` and its `NSURLResponse`, whose URL may be nil.
             let (can_be_shown, is_whole_page, url): (bool, bool, Option<Retained<NSURL>>) = unsafe {
                 let response: Retained<AnyObject> = msg_send![answer, response];
+                let is_whole_page = msg_send![answer, isForMainFrame];
+                if is_whole_page {
+                    self.ivars().status.set(Some(status_of(&response)));
+                }
                 (
                     msg_send![answer, canShowMIMEType],
-                    msg_send![answer, isForMainFrame],
+                    is_whole_page,
                     msg_send![&*response, URL],
                 )
             };
@@ -152,6 +167,22 @@ define_class!(
                 aratu_system::open_url(&file.to_string());
             }
             decide.call((if can_be_shown { ALLOW } else { CANCEL },));
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn began(&self, _page: &AnyObject, _load: Option<&AnyObject>) {
+            self.ivars().status.take();
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn arrived(&self, page: &AnyObject, _load: Option<&AnyObject>) {
+            let http_error = self.http_error_of(page);
+            self.ivars().events.send(PageEvent::Arrived { http_error });
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn finished(&self, _page: &AnyObject, _load: Option<&AnyObject>) {
+            self.ivars().events.send(PageEvent::Finished);
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -166,16 +197,37 @@ define_class!(
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn ended(&self, _page: &AnyObject) {
-            self.ivars().send(PageEvent::ProcessEnded);
+            self.ivars().events.send(PageEvent::ProcessEnded);
         }
     }
 );
 
 impl Delegate {
     pub(super) fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Retained<Self> {
-        let delegate = Self::alloc(main).set_ivars(events);
+        let delegate = Self::alloc(main).set_ivars(Told {
+            events,
+            status: Cell::default(),
+            refused: RefCell::default(),
+        });
         // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(delegate), init] }
+    }
+
+    // WebKit keeps the last pages in memory, and asks no server again for one that somebody goes back to.
+    fn http_error_of(&self, page: &AnyObject) -> Option<u16> {
+        // SAFETY: a `WKWebView`, on the main thread.
+        let url: Option<Retained<NSURL>> = unsafe { msg_send![page, URL] };
+        let address = url.and_then(|url| url.absoluteString())?.to_string();
+        let Told {
+            status, refused, ..
+        } = self.ivars();
+        let mut refused = refused.borrow_mut();
+        if let Some(status) = status.take() {
+            refused.retain(|(own, _)| *own != address);
+            refused.extend((status >= FIRST_HTTP_ERROR).then(|| (address.clone(), status)));
+        }
+        let known = refused.iter().find(|(own, _)| *own == address);
+        known.map(|(_, status)| *status)
     }
 
     fn tell_why(&self, error: &NSError) {
@@ -190,12 +242,25 @@ impl Delegate {
         };
         let url = url.and_then(|url| url.downcast::<NSURL>().ok());
         let url = url.and_then(|url| url.absoluteString());
-        self.ivars().send(PageEvent::Failed(LoadError {
+        self.ivars().events.send(PageEvent::Failed(LoadError {
             url: url.map_or_else(String::new, |url| url.to_string()),
             message: error.localizedDescription().to_string(),
             code: error.code() as i32,
         }));
     }
+}
+
+fn status_of(response: &AnyObject) -> u16 {
+    // SAFETY: only an `NSHTTPURLResponse` is asked for its status.
+    let status: isize = unsafe {
+        let is_of_http: bool = msg_send![response, isKindOfClass: class!(NSHTTPURLResponse)];
+        if is_of_http {
+            msg_send![response, statusCode]
+        } else {
+            0
+        }
+    };
+    status as u16
 }
 
 fn dialog_of(frame: &AnyObject, message: &NSString, kind: Kind) -> Dialog {

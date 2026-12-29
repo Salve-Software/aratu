@@ -25,6 +25,8 @@ pub(crate) struct PageState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum PageEvent {
     Changed(PageState),
+    Arrived { http_error: Option<u16> },
+    Finished,
     Failed(LoadError),
     Scrolled([f32; 2]),
     ProcessEnded,
@@ -42,7 +44,7 @@ impl PageEvent {
             Self::Changed(PageState { url, .. }) | Self::Failed(LoadError { url, .. }) => {
                 *url = address_without_values(url);
             }
-            Self::Scrolled(_) | Self::ProcessEnded => {}
+            Self::Arrived { .. } | Self::Finished | Self::Scrolled(_) | Self::ProcessEnded => {}
         }
         event
     }
@@ -82,7 +84,14 @@ mod tests {
 
     #[test]
     fn what_is_no_secret_is_played_as_it_was() {
-        for event in [PageEvent::Scrolled([0.0, 12.5]), PageEvent::ProcessEnded] {
+        for event in [
+            PageEvent::Arrived {
+                http_error: Some(404),
+            },
+            PageEvent::Finished,
+            PageEvent::Scrolled([0.0, 12.5]),
+            PageEvent::ProcessEnded,
+        ] {
             assert_eq!(on_a_tape(&event), event);
         }
     }

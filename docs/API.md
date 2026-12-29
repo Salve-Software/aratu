@@ -2024,9 +2024,11 @@ described: it ends with it.
 - `.title() -> String`
 - `.progress() -> f32`: Returns the loaded part of the page, from 0 to 1.
 - `.is_loading() -> bool`
+- `.has_loaded() -> bool`: Returns whether the page is there with its pictures and scripts, also if it is one that tells of an `http_error`. It is `false` before it begins, and from the next `load` on.
 - `.can_go_back() -> bool`
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
+- `.http_error() -> Option<u16>`: Returns the number with which the server refused the page that is shown, such as 404 or 500.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 

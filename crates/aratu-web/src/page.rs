@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Signal, ask_outside_as, listen_outside_as, native, now, signal, untrack};
+use aratu_ui::{
+    Element, Sender, Signal, ask_outside_as, listen_outside_as, native, now, signal, untrack,
+};
 
 use crate::controller::{Command, Controller, Source};
 use crate::event::{LoadError, PageEvent, PageState};
@@ -17,9 +19,11 @@ pub struct Page {
     title: Signal<String>,
     progress: Signal<f32>,
     is_loading: Signal<bool>,
+    has_loaded: Signal<bool>,
     can_go_back: Signal<bool>,
     can_go_forward: Signal<bool>,
     scroll_offset: Signal<[f32; 2]>,
+    http_error: Signal<Option<u16>>,
     load_error: Signal<Option<LoadError>>,
     controller: Signal<Rc<RefCell<Controller>>>,
 }
@@ -38,9 +42,11 @@ impl Page {
             title: signal(String::new()),
             progress: signal(0.0),
             is_loading: signal(false),
+            has_loaded: signal(false),
             can_go_back: signal(false),
             can_go_forward: signal(false),
             scroll_offset: signal([0.0; 2]),
+            http_error: signal(None),
             load_error: signal(None),
             controller: signal(Rc::default()),
         }
@@ -55,12 +61,7 @@ impl Page {
 
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
-        let events = listen_outside_as("web page", PageEvent::WRITTEN, move |event| match event {
-            PageEvent::Changed(state) => self.update(state),
-            PageEvent::Failed(error) => self.load_error.set(Some(error)),
-            PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
-            PageEvent::ProcessEnded => self.controller().borrow_mut().restore(now()),
-        });
+        let events = self.hear();
         let view = events.map(|events| platform::native_view(self.controller(), events));
         native(view.unwrap_or_default())
     }
@@ -68,11 +69,11 @@ impl Page {
     pub fn load(self, url: impl Into<String>) {
         let url = url.into();
         self.url.set(url.clone());
-        self.execute(Command::Load(Source::Url(url)));
+        self.begin(Source::Url(url));
     }
 
     pub fn load_html(self, html: impl Into<String>) {
-        self.execute(Command::Load(Source::Html(html.into())));
+        self.begin(Source::Html(html.into()));
     }
 
     pub fn go_back(self) {
@@ -84,6 +85,7 @@ impl Page {
     }
 
     pub fn reload(self) {
+        self.has_loaded.set(false);
         self.execute(Command::Reload);
     }
 
@@ -118,6 +120,12 @@ impl Page {
         self.is_loading.get()
     }
 
+    /// Returns whether the page is there with its pictures and scripts, also if it is one that tells of an
+    /// `http_error`. It is `false` before it begins, and from the next `load` on.
+    pub fn has_loaded(self) -> bool {
+        self.has_loaded.get()
+    }
+
     pub fn can_go_back(self) -> bool {
         self.can_go_back.get()
     }
@@ -132,17 +140,55 @@ impl Page {
         self.scroll_offset.get()
     }
 
+    /// Returns the number with which the server refused the page that is shown, such as 404 or 500.
+    pub fn http_error(self) -> Option<u16> {
+        self.http_error.get()
+    }
+
     /// Returns why the page did not load, until it starts to load again or another one does.
     pub fn load_error(self) -> Option<LoadError> {
         self.load_error.get()
     }
 
-    fn controller(self) -> Rc<RefCell<Controller>> {
+    pub(crate) fn controller(self) -> Rc<RefCell<Controller>> {
         untrack(|| self.controller.get())
     }
 
     fn execute(self, command: Command) {
         self.controller().borrow_mut().execute(command);
+    }
+
+    fn begin(self, source: Source) {
+        self.has_loaded.set(false);
+        self.http_error.set(None);
+        self.load_error.set(None);
+        self.execute(Command::Load(source));
+    }
+
+    pub(crate) fn hear(self) -> Option<Sender<PageEvent>> {
+        listen_outside_as("web page", PageEvent::WRITTEN, move |event| {
+            self.take(event);
+        })
+    }
+
+    fn take(self, event: PageEvent) {
+        match event {
+            PageEvent::Changed(state) => self.update(state),
+            PageEvent::Arrived { http_error } => {
+                self.has_loaded.set(false);
+                self.http_error.set(http_error);
+            }
+            PageEvent::Finished => self.has_loaded.set(true),
+            PageEvent::Failed(error) => {
+                self.has_loaded.set(false);
+                self.load_error.set(Some(error));
+            }
+            PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
+            PageEvent::ProcessEnded => {
+                self.has_loaded.set(false);
+                self.controller().borrow_mut().restore(now());
+            }
+        }
     }
 
     fn update(self, state: PageState) {
