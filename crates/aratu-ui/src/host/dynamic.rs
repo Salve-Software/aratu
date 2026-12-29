@@ -370,7 +370,12 @@ pub(super) fn run_deferred(
         }
         Some(work)
     });
-    let Some(mut work) = found else { return false };
+    let Some(work) = found else { return false };
+    do_deferred(scene, work);
+    true
+}
+
+fn do_deferred(scene: &mut Scene, mut work: Vec<DeferredWork>) {
     for work in work.drain(..) {
         match work {
             DeferredWork::Index(index, shows) => index.set(shows),
@@ -451,7 +456,6 @@ pub(super) fn run_deferred(
             host.lists.scratch.deferred = work;
         }
     });
-    true
 }
 
 fn mount_entering(transition: Option<TransitionState>, mount: impl FnOnce()) {
