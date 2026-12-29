@@ -101,6 +101,8 @@ pub use back::{go_back, has_way_back, on_back};
 pub use background::background_outside;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use bars::hide_system_bars;
+#[doc(hidden)]
+pub use canvas::Sketch;
 pub use canvas::canvas;
 pub use clock::now;
 pub use curve::Curve;
@@ -113,6 +115,8 @@ pub use element::lists::{
     variable_list,
 };
 pub use element::media::{ImageSource, ImageState, image};
+#[doc(hidden)]
+pub use element::props::PropBox;
 pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, Reactive};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
