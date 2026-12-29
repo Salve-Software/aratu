@@ -24,17 +24,17 @@ fn is_reversed(shape: Value) -> bool {
 
 fn cap_of(line: Value) -> Cap {
     match line.get("lc").and_then(Value::number) {
-        Some(2.0) => Cap::Round,
+        Some(1.0) => Cap::Butt,
         Some(3.0) => Cap::Square,
-        _ => Cap::Butt,
+        _ => Cap::Round,
     }
 }
 
 fn join_of(line: Value) -> Join {
     match line.get("lj").and_then(Value::number) {
-        Some(2.0) => Join::Round,
+        Some(1.0) => Join::Miter,
         Some(3.0) => Join::Bevel,
-        _ => Join::Miter,
+        _ => Join::Round,
     }
 }
 
@@ -198,6 +198,9 @@ impl<'j> Reading<'j> {
     fn gradient(&mut self, of: Value<'j>) -> Option<Gradient> {
         let colors = of.get("g")?;
         let count = colors.get("p").and_then(Value::number).unwrap_or(0.0);
+        if is_code(of, "t", 3.0) {
+            self.note("a conic gradient");
+        }
         Some(Gradient {
             stops: self.numbers(colors, "k")?,
             colors: count.max(0.0) as usize,

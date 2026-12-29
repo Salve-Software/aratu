@@ -206,7 +206,7 @@ impl<'j> Reading<'j> {
             self.note("a translucent mask in the mode Lighten or Darken");
         }
         Some(Mask {
-            mode: match mode.as_deref().unwrap_or("a") {
+            mode: match mode.as_deref().unwrap_or("i") {
                 "n" => return None,
                 "s" => MaskMode::Subtract,
                 "i" | "d" => MaskMode::Intersect,

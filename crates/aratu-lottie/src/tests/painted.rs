@@ -105,6 +105,18 @@ fn a_line_is_as_wide_as_told_and_trimmed_wherever_the_trim_stands() {
 }
 
 #[test]
+fn a_line_that_does_not_say_how_it_ends_is_round() {
+    let way = line(&[[3.0, 2.0], [5.0, 2.0]]);
+    let beyond_its_end = |ink: &str| {
+        let shown = picture([8, 4], &[layer("", &[&way, ink])], 0.0);
+        shown.at([2, 1])[3]
+    };
+    assert_eq!(beyond_its_end(&stroke("")), 0);
+    let round = beyond_its_end(&stroke("").replace(r#","lc":1,"lj":1"#, ""));
+    assert!((180..220).contains(&round), "{round}");
+}
+
+#[test]
 fn a_trim_goes_over_several_lines_as_over_one() {
     let lines = [1.0, 3.0].map(|y| line(&[[0.0, y], [4.0, y]]));
     let trim = |mode: u32| {
@@ -280,6 +292,8 @@ fn masks_show_a_layer_by_what_they_cover_together() {
         masked(&[plain("a", 0.0, 3.0), plain("i", 1.0, 4.0)]),
         ".RR."
     );
+    let without_a_mode = plain("i", 1.0, 4.0).replace(r#""mode":"i","#, "");
+    assert_eq!(masked(&[plain("a", 0.0, 3.0), without_a_mode]), ".RR.");
     assert_eq!(
         masked(&[plain("a", 0.0, 4.0), plain("s", 1.0, 2.0)]),
         "R.RR"
@@ -376,7 +390,10 @@ fn a_picture_that_shows_much_smaller_has_no_pattern_of_its_own() {
 fn what_is_not_drawn_is_told_by_name() {
     let fog = layer(
         r#","nm":"Fog","bm":1,"ef":[{"ty":29,"nm":"Blur","en":1},{"ty":5,"nm":"Off","en":0},{"ty":5,"nm":"Slider Control","en":1}]"#,
-        &[r#"{"ty":"tw"}"#],
+        &[
+            r#"{"ty":"tw"}"#,
+            r#"{"ty":"gf","t":3,"g":{"p":1,"k":{"a":0,"k":[0,1,0,0]}}}"#,
+        ],
     );
     let arm = layer(
         r#","nm":"Arm","ks":{"r":{"a":0,"k":0,"x":"var $bm_rt;"}}"#,
@@ -396,6 +413,7 @@ fn what_is_not_drawn_is_told_by_name() {
         "layer “Fog”: the effect “Blur”",
         "layer “Fog”: the blend mode Multiply",
         "layer “Fog”: a twist",
+        "layer “Fog”: a conic gradient",
         "layer “Arm”: an expression",
         "a layer of sound",
         "layer “Bay”: the composition “bay”, which is not in the file",
