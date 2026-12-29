@@ -336,9 +336,22 @@ final class Editor extends View {
         return getContext().getSystemService(InputMethodManager.class);
     }
 
+    private boolean isStepOfApp(int code, KeyEvent event) {
+        return onCheckIsTextEditor()
+                && (code == KeyEvent.KEYCODE_Z || code == KeyEvent.KEYCODE_Y)
+                && event.isCtrlPressed()
+                && !event.isAltPressed();
+    }
+
     // Before Android 13 only this method gets the back key ahead of the input method.
     @Override
     public boolean onKeyPreIme(int code, KeyEvent event) {
+        if (isStepOfApp(code, event)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                app.keyPressed(code, event.getUnicodeChar(0), event.isShiftPressed(), false, true);
+            }
+            return true;
+        }
         if (code != KeyEvent.KEYCODE_BACK || !insets.isKeyboardVisible()) {
             return super.onKeyPreIme(code, event);
         }
