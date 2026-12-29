@@ -56,11 +56,11 @@ the fields: neither system offers to save nothing.
 ### An iPhone gets a native field for each
 
 UIKit puts the fields of a window in a group, fills in all of them, and offers to save what is in one for a
-password as it leaves the window (iOS 18.3 and 27.0, found by trying). It counts a field that is not hidden,
-has a size, is on the screen, and is not clear. The field of Aratu is clear. So each field of a form gets a
-`UITextField` of its own, at its place, in a view without a size that clips: UIKit counts them, and nothing
-of them is seen. The one that is written in is the one that has the keyboard. All others of the app go on
-sharing one.
+password as it leaves the window (found by trying on iOS 27.0, and the same in the libraries of iOS 18.3). It
+counts a field that is not hidden, has a size, is on the screen, and is not clear. The field of Aratu is clear. So
+each field of a form gets a `UITextField` of its own, at its place, in a view without a size that clips: UIKit
+counts them, and nothing of them is seen. The one that is written in is the one that has the keyboard. All others
+of the app go on sharing one.
 
 UIKit fills in like somebody who types: it gives the focus to one field after the other and changes the text
 in each, in one turn of the run loop. What it changed in a field that is not written in comes to the app as
@@ -91,6 +91,12 @@ name and an address, and one beside a new password as a new name. The menu of a 
 manifest. The site has to agree, by the files that `aratu links` writes, together with those for links
 (ADR-0129), and that `aratu links --check` looks for.
 
+### An app that asks for none of it does not have it
+
+`secure`, `autofill` and `keyboard` put the functions for forms in their place, and nothing else names them. So
+an app that calls none of the three is linked without them. In the same way only a field names the editor of the
+system, which every app for an iPhone had until now.
+
 ### What is secret is in no session
 
 A tape (ADR-0133) has as many letters as were filled in, and none of them, if the field is for a password.
@@ -109,12 +115,26 @@ A tape (ADR-0133) has as many letters as were filled in, and none of them, if th
 
 ## Consequences
 
+Small apps as they ship (arm64, profile `ship`), in bytes, before and with this and ADR-0149:
+
+| | Android before | Android now | iPhone before | iPhone now |
+| --- | ---: | ---: | ---: | ---: |
+| A text and a button | 4,036,560 | 4,037,680 | 3,787,808 | 3,771,248 |
+| With two plain fields | 4,086,904 | 4,090,144 | 3,853,744 | 3,870,208 |
+| With an e-mail and a password | 4,087,080 | 4,109,144 | 3,853,744 | 3,886,784 |
+
+A letter typed in a plain field takes 96,714 instructions, and took 96,547. In a form to sign in it takes 120,646,
+and took 115,281: the texts are compared with those that the phone knows, and the fields are looked up again only
+as one comes or goes. A frame of a list takes as many as before, within 0.4 % (`Headless`, release, on an M4, the
+least of nine runs each).
+
 - **Nobody has seen it with an account.** On the simulator UIKit takes the fields together, fills in both by its
   own code, with a text from the test, and shows its sheet as the page leaves. On the emulator a service of the
   test is asked, fills in, and is given what to save. No password of a phone was read or written. The strong
   password of an iPhone needs an app that is signed for its site.
 - **UIKit shows its sheet over the next screen**, as in all apps, and an app has no say in when.
-- **A form that is only half filled in is not offered**: both systems want a name and a password.
+- **A form that is only half filled in is not offered**: both systems want a name and a password. An iPhone does
+  not offer either what an app wrote into its fields by itself, as by a button that fills in an example.
 - **One page is one form.** Two on the same page, to sign in and to sign up, are taken for one. A page that
   shows one of them at a time is right.
 - **A computer fills in nothing.** `Autofill` still chooses what a field looks like and what is not corrected.
@@ -135,6 +155,8 @@ A tape (ADR-0133) has as many letters as were filled in, and none of them, if th
   files of a site. That the site has to name itself for Android too is from the first.
 - [`ASCredentialDataManager`](https://developer.apple.com/documentation/authenticationservices/ascredentialdatamanager):
   the call that is an alternative above.
+- [Saving Passwords for AutoFill in iOS 26.2](https://www.corbado.com/blog/ios-password-autofill-save-prompt): tried on
+  a phone, that call asks a second time beside UIKit, and what code writes into the fields is not offered.
 
 ## References
 
@@ -142,7 +164,7 @@ A tape (ADR-0133) has as many letters as were filled in, and none of them, if th
   [ADR-0129](adr-0129-files-an-owner-a-place-and-a-site.md),
   [ADR-0133](adr-0133-a-session-that-is-played-again.md),
   [ADR-0136](adr-0136-what-every-second-app-needs.md)
-- `crates/aratu-ui/src/host/fields/{purpose,form,order}.rs`, `crates/aratu-ui/src/headless/filling.rs`,
+- `crates/aratu-ui/src/host/fields/{purpose,form,order,hooks}.rs`, `crates/aratu-ui/src/headless/filling.rs`,
   `crates/aratu-metal/src/uikit/editor/form.rs`, `crates/aratu-android/java/dev/aratu/FillableFields.java`,
   `crates/aratu-cli/src/web_links.rs`
 - The tests: `crates/aratu-ui/src/tests/field/filled_in.rs`, `crates/aratu-metal/tests/passwords.m`, and

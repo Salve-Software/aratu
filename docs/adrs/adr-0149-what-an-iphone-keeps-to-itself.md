@@ -68,6 +68,10 @@ An iPad has a return key beside the digits, and Android has one in all of its ke
 
 ## Consequences
 
+- **An app without either pays for neither.** The words of the bar are in an app that calls `keyboard`, `autofill` or
+  `secure` for a field, and what they weigh is in ADR-0147. A `paste_button` adds 26,096 bytes to the first app
+  there for Android, and 33,072 to the one for an iPhone. In that is what finds a word in the language of the user,
+  which other components need too.
 - **Nobody has tapped the button.** The system takes only the tap of a person for it. A test on the simulator
   looks at what it is and at what lies over it, and hands it items as the system does.
 - **The words on the control are those of the system**, in the language of the app and in a size of its own.
