@@ -23,15 +23,19 @@ fn between(from: f32, to: f32, at: f32) -> f32 {
     }
 }
 
-fn around<const N: usize>(stops: &[[f32; N]], at: f32) -> ([f32; N], [f32; N], f32) {
-    let after = stops.partition_point(|stop| stop[0] <= at);
+// Where two stops are at one place, `is_before` tells which of them counts there.
+fn around<const N: usize>(
+    stops: &[[f32; N]],
+    (at, is_before): (f32, bool),
+) -> ([f32; N], [f32; N], f32) {
+    let after = stops.partition_point(|stop| stop[0] < at || (stop[0] == at && !is_before));
     let from = stops[after.saturating_sub(1)];
     let to = stops[after.min(stops.len() - 1)];
     (from, to, between(from[0], to[0], at))
 }
 
 impl Stops<'_> {
-    fn opacity_at(&self, at: f32) -> f32 {
+    fn opacity_at(&self, at: (f32, bool)) -> f32 {
         if self.opacities.is_empty() {
             return 1.0;
         }
@@ -39,7 +43,7 @@ impl Stops<'_> {
         (from + (to - from) * part).clamp(0.0, 1.0)
     }
 
-    fn color_at(&self, at: f32) -> Color {
+    fn color_at(&self, at: (f32, bool)) -> Color {
         let ([_, from @ ..], [_, to @ ..], part) = around(self.colors, at);
         let alpha = self.opacity_at(at);
         let channel = |channel: usize| {
@@ -57,17 +61,19 @@ impl Stops<'_> {
         places.sort_by(f32::total_cmp);
         let mut stops = Vec::with_capacity(places.len());
         for ends in places.windows(2) {
-            let parts = if self.opacities.is_empty() || ends[0] == ends[1] {
+            let is_edge = ends[0] == ends[1];
+            let parts = if self.opacities.is_empty() || is_edge {
                 1
             } else {
                 PARTS_WHERE_BOTH_CHANGE
             };
             stops.extend((0..parts).map(|part| {
                 let at = ends[0] + (ends[1] - ends[0]) * part as f32 / parts as f32;
-                (at, self.color_at(at))
+                (at, self.color_at((at, is_edge)))
             }));
         }
-        stops.extend(places.last().map(|last| (*last, self.color_at(*last))));
+        let last = places.last();
+        stops.extend(last.map(|last| (*last, self.color_at((*last, false)))));
         ColorStops {
             stops,
             spread: Spread::Pad,
@@ -162,6 +168,20 @@ mod tests {
         assert_eq!(color(&fading, [2.5, 0.0])[3], 50);
         assert_eq!(color(&fading, [5.0, 0.0]), [0; 4]);
         assert_eq!(color(&fading, [9.0, 0.0]), [0; 4]);
+    }
+
+    #[test]
+    fn two_stops_at_one_place_are_a_hard_edge() {
+        let stops = [0.0, 1.0, 0.0, 0.0, 0.5, 1.0, 0.0, 0.0];
+        let stops = [stops, [0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]].concat();
+        let (red, blue) = ([100, 0, 0, 100], [0, 0, 100, 100]);
+        let flag = gradient(&stops, 4, false);
+        let colors = [1.0, 4.9, 5.1, 9.0].map(|x| color(&flag, [x, 0.0]));
+        assert_eq!(colors, [red, red, blue, blue]);
+        let fades = [&stops[..], &[0.0, 1.0, 0.5, 1.0, 0.5, 0.0, 1.0, 0.0]].concat();
+        let half = gradient(&fades, 4, false);
+        let colors = [1.0, 4.9, 5.1, 9.0].map(|x| color(&half, [x, 0.0]));
+        assert_eq!(colors, [red, red, [0; 4], [0; 4]]);
     }
 
     #[test]
