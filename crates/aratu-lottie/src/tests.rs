@@ -13,7 +13,7 @@ use aratu_vector::{Affine, Drawing, Group, Item, Paint, Shape, Stencil, StencilK
 
 use crate::model::Movie;
 use crate::paint::{Painter, Place};
-use crate::read::read;
+use crate::read::{peek_size, read};
 use crate::split::split;
 use crate::sprite::Sprite;
 use crate::stage::{ROOT, Stage};
@@ -146,6 +146,17 @@ impl Picture {
         let rows = self.texels.chunks_exact(self.width);
         rows.map(|row| row.iter().map(letter).collect()).collect()
     }
+}
+
+#[test]
+fn the_size_at_the_start_is_that_of_the_file_and_not_of_something_in_it() {
+    let peek = |file: &str| peek_size(file.as_bytes());
+    let size = Some([40.0, 30.0]);
+    let with_a_note = r#"{"v":"5","meta":{"w":1,"a":"}"},"w":40,"h" : 30.0,"layers":["#;
+    assert_eq!(peek(with_a_note), size);
+    let sorted = r#"{"assets":[{"h":9,"w":9}],"h":30,"nm":"a \"w\"","w":40}"#;
+    assert_eq!(peek(sorted), size);
+    assert_eq!(peek(r#"{"assets":[{"w":9,"h":9},"#), None);
 }
 
 #[test]

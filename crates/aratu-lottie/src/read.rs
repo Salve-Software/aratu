@@ -96,9 +96,23 @@ pub(crate) fn read(file: &[u8]) -> Result<Movie, Error> {
 pub(crate) fn peek_size(file: &[u8]) -> Option<[f32; 2]> {
     const NEAR_THE_START: usize = 512;
     let start = &file[..file.len().min(NEAR_THE_START)];
-    let until = start.utf8_chunks().next()?.valid();
+    let start = start.utf8_chunks().next()?.valid();
+    let (mut depth, mut is_text, mut is_escaped) = (0, false, false);
+    let of_the_file = start.chars().filter(|letter| {
+        let is_own = depth == 1;
+        match letter {
+            _ if is_escaped => is_escaped = false,
+            '\\' => is_escaped = true,
+            '"' => is_text = !is_text,
+            '{' | '[' if !is_text => depth += 1,
+            '}' | ']' if !is_text => depth -= 1,
+            _ => {}
+        }
+        is_own
+    });
+    let of_the_file: String = of_the_file.collect();
     let side = |name: &str| {
-        let (_, after) = until.split_once(name)?;
+        let (_, after) = of_the_file.split_once(name)?;
         let after = after.trim_start().strip_prefix(':')?;
         aratu_vector::numbers::leading_number(after.trim_start())
     };
