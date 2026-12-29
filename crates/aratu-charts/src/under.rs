@@ -49,7 +49,7 @@ impl Under {
 }
 
 fn widest_in_two_lines(asked: &Asked, scales: &Scales) -> Option<f32> {
-    let (names, row) = (&asked.data.names, asked.row());
+    let (names, row) = (asked.data.names.all(), asked.row());
     let room = scales.width_of(1.0) - BETWEEN;
     let is_narrow = |text: &str| asked.width_of(text) <= room;
     let has_two_lines = |name: &str| {

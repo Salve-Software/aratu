@@ -12,6 +12,7 @@ mod hand;
 mod layout;
 mod look;
 mod marks;
+mod named;
 mod names;
 mod order;
 mod parts;
