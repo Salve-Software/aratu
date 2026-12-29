@@ -87,6 +87,12 @@ pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image,
     decode_up_to(LARGEST, bytes, size, system).map(|(image, _)| image)
 }
 
+/// Decodes a PNG, for who has no other files.
+pub fn decode_png(bytes: &[u8], size: Size) -> Result<Image, Error> {
+    let size = |width, height| size.of(width, height);
+    png_file::read(bytes, &size).map(|(image, _)| image)
+}
+
 /// Decodes an image that no GPU has to take, which may have a side of any length.
 pub fn decode_whole(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
     decode_up_to(u32::MAX, bytes, size, system).map(|(image, _)| image)

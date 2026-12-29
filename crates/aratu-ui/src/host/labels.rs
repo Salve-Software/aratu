@@ -549,6 +549,6 @@ fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
     text.set_family(font);
     text.set_scale(current_display_scale());
     text.with_picture_decoder(|png, [width, height]| {
-        aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
+        aratu_image::decode_png(png, aratu_image::Size::Covering(width, height)).ok()
     })
 }
