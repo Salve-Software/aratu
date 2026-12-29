@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -66,8 +66,12 @@ of the app itself, and then what seven other examples ran, with touches and typi
   was, and 80, 84 and 123 in order. The disk of the emulator is that of the Mac; one of a phone is
   slower.
 - **The list gets old.** A function that has another name now goes back to where the linker had it.
-  The script has to run again before a release, and nothing says when.
-- **It is 310 KB of text** in the repository and in the tool.
+  After five days and 1,100 commits, 409 of the 1,161 functions of the start were gone, and 884 were
+  new (version 1.1). The app of the [suite](../benchmarks/2026-12-29-five-days-later.md) had 3,365 KB
+  of its package in memory once open, and 2,393 with a list that was made again: 14.6 MB of PSS and
+  not 15.6. Its screens were mounted in 5% less time.
+  Nothing says when it is time to make it again.
+- **It is 480 KB of text** in the repository and in the tool.
 - Data is not in order: 392 of the 580 KB before the code are in memory too.
 - **Only for Android so far.** The linker of Apple takes an order as well (`-order_file`). There a
   page of code does not count as memory of the app, but is read and checked as it starts.
