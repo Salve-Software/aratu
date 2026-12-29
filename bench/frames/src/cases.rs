@@ -1,8 +1,8 @@
 //! The screens that are counted, each at a small size and at one ten times larger.
 
 use aratu_ui::{
-    Element, Headless, Rgba, Signal, Spring, column, list, measured_list, row, scroll, signal,
-    spring, text, text_area, text_input,
+    Element, Headless, Rgba, Signal, Spring, column, list, measured_list, row, scroll, show,
+    signal, spring, text, text_area, text_input,
 };
 
 use crate::counter::counted;
@@ -66,8 +66,7 @@ pub(crate) const CASES: &[Case] = &[
             let mut screen = Screen::open(on, list);
             let drag = |screen: &mut Screen, _| {
                 screen.app.drag([200.0, 700.0], [200.0, 300.0], 0.5);
-                screen.app.settle();
-                screen.show();
+                screen.rest();
             };
             screen.each(name, [1, 4], drag)
         },
@@ -164,6 +163,61 @@ pub(crate) const CASES: &[Case] = &[
             screen.go_on();
         })
     }),
+    case("a page of cards closes", [20, 200], |on, count, name| {
+        let is_open = signal(true);
+        let mut screen = Screen::open(on, move || {
+            let page = show(move || is_open.get(), move || page(count));
+            column().fill().child(page)
+        });
+        for is_there in [false, true] {
+            is_open.set(is_there);
+            screen.rest();
+        }
+        screen.once(name, |screen| {
+            is_open.set(false);
+            screen.go_on();
+        })
+    }),
+    case("all cards get denser", [20, 200], |on, count, name| {
+        let is_dense = signal(false);
+        let mut screen = Screen::open(on, move || {
+            let padding = move || if is_dense.get() { 8.0 } else { 12.0 };
+            let cards = (0..count).map(move |at| card(at).padding(padding));
+            scroll().fill().child(column().gap(8.0).children(cards))
+        });
+        screen.each(name, [4, 10], |screen, step| {
+            is_dense.set(step % 2 == 0);
+            screen.go_on();
+        })
+    }),
+    case("all cards get narrower", [20, 200], |on, count, name| {
+        let width = signal(390.0_f32);
+        let mut screen = Screen::open(on, move || {
+            let cards = column().gap(8.0).children((0..count).map(card));
+            scroll().fill().child(cards.width(move || width.get()))
+        });
+        screen.each(name, [4, 10], |screen, step| {
+            width.set(390.0 - (step % 4) as f32 * 20.0);
+            screen.go_on();
+        })
+    }),
+    case("cards come and go", [20, 200], |on, count, name| {
+        let shown: Signal<Vec<usize>> = signal((0..count).collect());
+        let few = shown.get();
+        let half = few.len() / 2;
+        let new = (count..count + count / 10).collect::<Vec<usize>>();
+        let more = [&few[..half], &new[..], &few[half..]].concat();
+        let mut screen = Screen::open(on, move || {
+            let cards = column().gap(8.0);
+            scroll()
+                .fill()
+                .child(cards.each_value(move || shown.get(), card))
+        });
+        screen.each(name, [4, 10], |screen, step| {
+            shown.set(if step % 2 == 0 { &more } else { &few }.clone());
+            screen.go_on();
+        })
+    }),
     case("nothing happens", [1_000, 10_000], |on, count, name| {
         let mut screen = Screen::open(on, move || boxes(count));
         screen.each(name, [20, 120], |screen, _| screen.go_on())
@@ -178,8 +232,7 @@ pub(crate) struct Screen {
 impl Screen {
     pub(crate) fn open(on: System, root: impl FnOnce() -> Element + 'static) -> Self {
         let mut screen = Self::opening(on, root);
-        screen.app.settle();
-        screen.show();
+        screen.rest();
         screen
     }
 
@@ -193,6 +246,11 @@ impl Screen {
 
     fn show(&mut self) {
         self.display.show(&mut self.app);
+    }
+
+    fn rest(&mut self) {
+        self.app.settle();
+        self.show();
     }
 
     pub(crate) fn go_on(&mut self) {
@@ -218,6 +276,11 @@ impl Screen {
     pub(crate) fn type_a_letter(&mut self, step: usize) {
         self.app.type_text(["a", "b", "o", " "][step % 4]);
         self.show();
+    }
+
+    fn once(&mut self, label: &str, frame: impl FnOnce(&mut Self)) -> Option<f64> {
+        let all = counted(&format!("{label}\t1"), || frame(self));
+        all.map(|all| all as f64)
     }
 
     // The first frames are left out: they fill what the later ones use again.

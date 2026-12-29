@@ -20,7 +20,7 @@ and what a frame gained or lost here was 0.1 to 3 µs.
 
 ### Instructions, counted by Valgrind on Linux
 
-`bench/frames` opens 21 screens without a window, each at two sizes, and goes through their frames. It tells Callgrind
+`bench/frames` opens 25 screens without a window, each at two sizes, and goes through their frames. It tells Callgrind
 where the frames begin and where they end, by the sequences of instructions that Valgrind takes for a request. On a Mac
 the same program asks the system for the count of the process, so that a change can be tried before it is pushed.
 
@@ -36,6 +36,10 @@ given. With these four places of Valgrind corrected its counts for ARM were righ
 A list that scrolls, a letter that is typed, a text or a color that changes beside thousands of boxes, the first frame,
 a chart and a map under a finger. Each is counted at a small size and at one ten times larger, by itself and with the
 painter of Android, which draws into memory there.
+
+Four were added once the first count was done: a page of cards that closes, that gets another style or another width, and
+that gets more cards. The suite for phones has such screens, and a count of them showed that closing one had come to
+cost 18 to 31% more in the same five days.
 
 ### Against the commit that a branch began from
 

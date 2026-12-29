@@ -1,5 +1,5 @@
 //! Counts the instructions that a frame takes, which are the same on each run and on any machine of a
-//! kind, as its time is not. `scripts/frame_cost.py` compares two commits with it.
+//! kind, as its time is not. `scripts/cost.py` compares two commits with it.
 //!
 //!     cargo run --release -p frame-cost -- [--on nothing|surfaces|layers] [<part of a name>…]
 
