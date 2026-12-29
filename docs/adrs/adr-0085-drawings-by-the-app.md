@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -33,8 +33,9 @@ the list before it, and thrown away when the element is not near sight.
 shows, its picture is kept, until a second goes by without a change. What is painted is the box
 around what differs, or several boxes if that is far apart (versions 1.1 and 1.2). For a line that
 only got longer it is the box around its new end, since what a line covers does not depend on what
-follows. A picture that has to be larger grows by half of itself, so that a line across the screen
-needs that a few times and not in every frame.
+follows. One that begins elsewhere too, as an arc that turns while something loads, has two: one
+around each end (version 1.3). A picture that has to be larger grows by half of itself, so that a
+line across the screen needs that a few times and not in every frame.
 
 **An image can change in part.** `Images::update` takes the rows of a region, and each backend
 writes those and nothing else. A texture that a frame in flight reads is changed by the GPU, from a
@@ -107,6 +108,10 @@ of a phone takes, and always the last. Until version 1.1 only the last one was k
 that followed one finger were painted whole in each frame: 97 million instructions, and now
 8.4.
 
+**It is painted in the memory of its image** (version 1.3), where the system does not share that. So
+the app has a drawing once, nothing is copied from one to the other, and all canvases that change
+keep their pictures. Before, a ring of 1,030 by 1,030 pixels took 4.1 MB twice.
+
 ### Changes inside of a path and of a clip (version 1.2)
 
 The bars of a chart are one path, and a line that comes in is cut by a box that gets wider. As a
@@ -171,6 +176,9 @@ bars, three quarters are to copy one box around them all to the screen.
   instructions.
 - **A path for each bar** (version 1.2). It saves 4 % where bars are apart. Where they touch, what is
   behind them shows between two that share a pixel.
+- **What a large outline covers, added up some rows at a time** (version 1.3). That needs 1 MB and
+  not 4 bytes for each pixel, but outlines of 1,000 by 1,000 pixels take 14 to 25 % longer on the
+  M4.
 
 ## Consequences
 
@@ -200,8 +208,10 @@ A line that gets one point longer, at a scale of 2.625, best of 200, in µs:
 - **All the points of a line are made and compared again for each new one**, which is what grows in
   the table. An app that takes notes for an hour should give the lines that are done a canvas of
   their own.
-- **A drawing that changes takes its memory twice**, in the app and in the image, and up to five
-  times on Apple systems, until it rests for a second. The first change after that paints all of it.
+- **A drawing that changes takes its memory more than once** until it rests for a second: up to five
+  times on Apple systems, in the app and in surfaces that take turns, and twice on Android, in the
+  app and in the thread that draws. What it is painted with takes 5 bytes for each pixel of the
+  largest shape, and is freed too. The first change after that paints all of it.
 - **Texts** (version 1.1). A frame in which a mark moves over the chart of a tide, 390 by 180 points
   at a scale of 3, in `Headless` on the M4, `--release`, medians of 400:
 
