@@ -438,7 +438,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
-SDKs of others, such as those for push notifications, widgets for iPhones, and what else is in Swift or
+SDKs of others, such as those for payments and maps, widgets for iPhones, and what else is in Swift or
 Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks` tells how on iOS, and
 `aratu docs sdks-android` on Android.
 
@@ -492,6 +492,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
+| tell the user of something from your server         | feature `push`: `token`, `on_message`, `aratu push`  | `push`         |
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
 | bring a film or send photos while the app is away   | feature `transfers`: `download`, `upload`            | `samples`      |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
