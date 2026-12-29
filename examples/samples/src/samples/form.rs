@@ -25,14 +25,14 @@ pub(crate) fn sample() -> Element {
     page("A book")
         .child(title)
         .child(pages)
-        .child(rich(about_rules).color(theme::muted_text))
+        .child(rich(about_rules()).color(theme::muted_text))
         .child(toast(message))
         .footer(button("Save").on_tap(save))
         .into()
 }
 
-fn about_rules() -> Vec<Span> {
-    let rules = span("the rules").color(theme::accent());
+fn about_rules() -> [Span; 3] {
+    let rules = span("the rules").color(theme::accent);
     let rules = rules.on_tap(|| aratu::system::open_url("https://example.com/rules"));
-    vec![span("Everybody sees it. See "), rules, span(".")]
+    [span("Everybody sees it. See "), rules, span(".")]
 }
