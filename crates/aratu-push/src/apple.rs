@@ -101,7 +101,10 @@ pub(crate) fn prepare() {
             class_addMethod(delegate.cast_mut(), name, method.implementation(), types);
         }
     }
-    on_pushed(|notification, show| ask(message_of(notification), show));
+    on_pushed(|notification, show| match message_of(notification) {
+        only_a_number if only_a_number.is_only_for_the_app() => show(true),
+        message => ask(message, show),
+    });
 }
 
 pub(crate) fn tell(teller: Sender<Told>) {
@@ -147,16 +150,17 @@ pub(crate) fn answer(number: u64, _message: Message, is_shown: bool) {
 }
 
 fn message_of(notification: &AnyObject) -> Message {
-    // SAFETY: a `UNNotification` has these properties.
+    // SAFETY: a `UNNotification` has these properties. The texts are nil if the server sent none, whatever the
+    // headers say.
     unsafe {
         let request: Retained<AnyObject> = msg_send![notification, request];
-        let id: Retained<NSString> = msg_send![&*request, identifier];
+        let id: Option<Retained<NSString>> = msg_send![&*request, identifier];
         let content: Retained<AnyObject> = msg_send![&*request, content];
-        let title: Retained<NSString> = msg_send![&*content, title];
-        let body: Retained<NSString> = msg_send![&*content, body];
+        let title: Option<Retained<NSString>> = msg_send![&*content, title];
+        let body: Option<Retained<NSString>> = msg_send![&*content, body];
         let information: Retained<AnyObject> = msg_send![&*content, userInfo];
-        let texts = [id, title, body].map(|text| text.to_string());
-        let [id, title, body] = texts;
+        let texts = [id, title, body].map(|text| text.map(|text| text.to_string()));
+        let [id, title, body] = texts.map(Option::unwrap_or_default);
         words::message(id, title, body, data_in(&information))
     }
 }

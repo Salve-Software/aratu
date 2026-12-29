@@ -21,7 +21,7 @@ use crate::{Notification, When};
 unsafe extern "C" {}
 
 const ALERT_SOUND_AND_BADGE: usize = 1 << 2 | 1 << 1 | 1;
-const BANNER_LIST_AND_SOUND: usize = 1 << 4 | 1 << 3 | 1 << 1;
+const BANNER_LIST_SOUND_AND_BADGE: usize = 1 << 4 | 1 << 3 | 1 << 1 | 1;
 const NOTHING: usize = 0;
 const LINK: &str = "link";
 const SHORTEST_TRIGGER_SECONDS: f64 = 0.1;
@@ -59,11 +59,11 @@ define_class!(
             present: &DynBlock<dyn Fn(usize)>,
         ) {
             let Some(ask) = ON_PUSHED.get().filter(|_| is_pushed(notification)) else {
-                return present.call((BANNER_LIST_AND_SOUND,));
+                return present.call((BANNER_LIST_SOUND_AND_BADGE,));
             };
             let present = present.copy();
             let answer = move |is_shown| {
-                let how = if is_shown { BANNER_LIST_AND_SOUND } else { NOTHING };
+                let how = if is_shown { BANNER_LIST_SOUND_AND_BADGE } else { NOTHING };
                 present.call((how,));
             };
             ask(notification, Box::new(answer));
