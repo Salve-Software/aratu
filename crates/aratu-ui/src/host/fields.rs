@@ -3,7 +3,11 @@
 pub(crate) mod caret;
 pub(crate) mod field;
 mod focus;
+mod form;
+pub(crate) mod hooks;
 pub(crate) mod order;
+mod purpose;
+mod return_words;
 pub(crate) mod selection;
 pub(crate) mod typing;
 
@@ -13,6 +17,7 @@ use std::time::Instant;
 use aratu_layout::Side;
 use aratu_reactive::Signal;
 use aratu_scene::{Rgba, Scene};
+use aratu_shell::{Autofill, Cx};
 use rustc_hash::FxHashMap;
 
 use super::Host;
@@ -29,6 +34,8 @@ use crate::clock;
 use crate::element::fields::{FieldSpec, Submit, widest_line};
 use crate::element::props::Prop;
 use field::{Field, FieldColors};
+use form::Form;
+use hooks::FormHooks;
 use selection::Tie;
 
 pub(super) struct Fields {
@@ -40,7 +47,12 @@ pub(super) struct Fields {
     left: Vec<usize>,
     gone: Vec<(Submit, String)>,
     is_order_known: bool,
+    order: u32,
     leads_on: bool,
+    purpose: Autofill,
+    pub(super) form: Form,
+    pub(super) hooks: Option<&'static FormHooks>,
+    pub(super) tell: Option<fn(&mut Cx)>,
     pub(super) keyboard_request: Option<KeyboardRequest>,
     pub(super) blink_from: Instant,
     pub(super) stale: bool,
@@ -63,7 +75,12 @@ impl Default for Fields {
             left: Vec::new(),
             gone: Vec::new(),
             is_order_known: true,
+            order: 0,
             leads_on: false,
+            purpose: Autofill::Off,
+            form: Form::default(),
+            hooks: None,
+            tell: None,
             keyboard_request: None,
             blink_from: clock::now(),
             stale: false,
@@ -141,6 +158,8 @@ impl Host {
             placeholder: first_color(node, ColorOf::Placeholder, placeholder, bindings),
             selection: first_color(node, ColorOf::Selection, selection, bindings),
         };
+        self.fields.hooks = spec.hooks.or(self.fields.hooks);
+        self.fields.tell = Some(spec.tell);
         let mut field = Field::new(spec, colors, inside, words, layer);
         field.revealed = is_revealed;
         self.fields.by_node.insert(node, field);

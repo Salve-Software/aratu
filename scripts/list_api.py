@@ -39,7 +39,7 @@ CORE = [
     ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
     ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
-    ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
+    ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Autofill Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
     ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
@@ -62,7 +62,7 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button round_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
 ]
 FEATURES = [

@@ -1,16 +1,22 @@
 //! Scrolls to make the caret, what is around its field, or an element visible.
 
+use std::iter;
+
 use aratu_layout::Axis;
 use aratu_scene::Rect;
 use rustc_hash::FxHashSet;
 
 use super::Host;
+use super::environment::current_letters;
 use super::mirror::mirrored_in;
 use super::nodes::NodeRef;
 use super::travel::start_and_length;
 use super::way::Way;
 
 const REVEAL_MARGIN: [f32; 2] = [0.0, 8.0];
+const ROOM_OF_A_LABEL: f32 = 44.0;
+const ROOM_OF_A_NEW_ERROR: f32 = 88.0;
+const FOUR_LINES: f32 = 120.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reveal {
@@ -18,6 +24,10 @@ pub(super) enum Reveal {
     Nothing,
     Caret,
     Field,
+}
+
+fn ends_of(part: Rect) -> [f32; 2] {
+    [part.y, part.y + part.h]
 }
 
 impl Way {
@@ -39,9 +49,13 @@ impl Way {
             Axis::Horizontal => end,
             Axis::Vertical => end.max(start + length),
         };
+        let from = f64::from(from) + self.base;
+        let in_sight = from + f64::from(length - end)..=from - f64::from(start);
+        if in_sight.contains(&self.scrolled) {
+            return self.travel.clamp(self.scrolled);
+        }
         let margin = REVEAL_MARGIN[self.axis as usize];
         let margin = margin.min((end - start - length) / 2.0).max(0.0);
-        let from = f64::from(from) + self.base;
         let least = from + f64::from(length + margin - end);
         let most = from - f64::from(start + margin);
         let scrolled = self.scrolled.max(least).min(most.max(least));
@@ -72,10 +86,8 @@ impl Host {
             .fields
             .revealed
             .filter(|_| self.fields.focused.is_some());
-        let wanted = match around {
-            Some(around) if has_grown(around) => Reveal::Field,
-            _ => wanted,
-        };
+        let is_joined = around.is_some_and(has_grown);
+        let wanted = if is_joined { Reveal::Field } else { wanted };
         if wanted == Reveal::Nothing {
             return;
         }
@@ -84,18 +96,49 @@ impl Host {
             self.reveal_rect(pane, caret);
         }
         if wanted == Reveal::Field {
-            let around = self.around_field();
-            self.fields.revealed = around.map(|(node, frame)| (self.node_ref(node), frame.h));
-            if let Some((node, frame)) = around {
-                self.reveal_rect(self.pane_of(node), frame);
+            let near = if is_joined {
+                ROOM_OF_A_NEW_ERROR
+            } else {
+                ROOM_OF_A_LABEL
+            };
+            let around = self.around_writing(near * current_letters().scale);
+            let kept = around.map(|(node, _)| (self.node_ref(node), self.nodes.frames[node].h));
+            self.fields.revealed = kept;
+            if let Some((node, part)) = around {
+                self.reveal_rect(self.pane_of(node), part);
             }
         }
     }
 
-    // The most around the field that has no other one and fits over the keyboard: its label, its
-    // error, a button after it.
-    fn around_field(&self) -> Option<(usize, Rect)> {
+    // The line that is written in, with the end of its field, its label and its error if they are near.
+    fn around_writing(&self, near: f32) -> Option<(usize, Rect)> {
         let field = self.editing_field()?;
+        let (scroller, room) = self.room_around(field)?;
+        let own = self.nodes.frames[field];
+        let line = self.line_of_a_long_text(field).unwrap_or(own);
+        let [first, last] = ends_of(line);
+        let mut ends = [first, last];
+        let mut whole = field;
+        for node in iter::once(field).chain(self.around_no_other(field, scroller)) {
+            let [above, below] = ends_of(self.nodes.frames[node]);
+            let is_near = [first - above <= near, below - last <= near];
+            if is_near[0] {
+                ends[0] = ends[0].min(above);
+            }
+            if is_near[1] {
+                ends[1] = ends[1].max(below);
+            }
+            if is_near == [true; 2] {
+                whole = node;
+            }
+        }
+        let fits = |ends: &[f32; 2]| ends[1] - ends[0] <= room;
+        let ends = [ends, ends_of(own)].into_iter().find(fits);
+        let [top, bottom] = ends.unwrap_or([first, last]);
+        Some((whole, Rect::new(own.x, top, own.w, bottom - top)))
+    }
+
+    fn room_around(&self, field: usize) -> Option<(usize, f32)> {
         let scroller = self.ancestors(Some(field)).find(|node| {
             let pane = self.panes.of_node.get(*node);
             pane.is_some_and(|pane| self.panes.scrollers.contains(&pane))
@@ -103,16 +146,28 @@ impl Host {
         let pane = &self.panes[self.panes.of_node.get(scroller)?];
         let (way, view) = (pane.way_along(Axis::Vertical)?, self.nodes.frames[scroller]);
         let [start, end] = way.open_part(view, self.keyboard_top_in(pane.parent));
-        let room = end - start - 2.0 * REVEAL_MARGIN[Axis::Vertical as usize];
+        let margins = 2.0 * REVEAL_MARGIN[Axis::Vertical as usize];
+        Some((scroller, end - start - margins))
+    }
+
+    fn around_no_other(&self, field: usize, scroller: usize) -> impl Iterator<Item = usize> {
         let others = self.fields.by_node.iter();
         let others = others.filter(|(node, other)| **node != field && other.is_editable());
         let of_others: FxHashSet<usize> = others
             .flat_map(|(node, _)| self.ancestors(Some(*node)))
             .collect();
-        let around = self.ancestors(Some(field));
-        let inside = around.take_while(|node| *node != scroller && !of_others.contains(node));
-        let frames = inside.map(|node| (node, self.nodes.frames[node]));
-        frames.take_while(|(_, frame)| frame.h <= room).last()
+        let pane = self.pane_of(field);
+        let around = self.ancestors(self.nodes.tree.parent(field));
+        around.take_while(move |node| {
+            *node != scroller && !of_others.contains(node) && self.pane_of(*node) == pane
+        })
+    }
+
+    fn line_of_a_long_text(&self, field: usize) -> Option<Rect> {
+        let grows = self.fields[field].inside.is_none();
+        let is_long = self.nodes.frames[field].h > FOUR_LINES * current_letters().scale;
+        let caret = self.caret_rect().filter(|_| grows && is_long);
+        caret.map(|(_, line)| line)
     }
 
     pub(super) fn keyboard_top_in(&self, pane: usize) -> f32 {

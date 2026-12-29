@@ -10,10 +10,12 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 #[cfg(hosted)]
 use objc2_foundation::NSString;
+use objc2_quartz_core::CABasicAnimation;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 #[cfg(hosted)]
 use super::hosted::{self, Around};
+use super::keyboard_row::KeyboardRow;
 #[cfg(hosted)]
 use super::status_bar;
 use super::{Responder, VIEW, View, app_of, bars, editor, menu, pen};
@@ -210,12 +212,19 @@ define_class!(
             done
         }
 
-        #[unsafe(method(editingChanged))]
-        fn editing_changed(&self) {
+        #[unsafe(method(editingChanged:))]
+        fn editing_changed(&self, field: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(field);
+        }
+
+        #[unsafe(method(pressReturn:))]
+        fn press_return(&self, _button: &AnyObject) {
+            if let Some(_turn) = app_of(self).begin_turn() {
+                notify_host(|host| host.editing_finished(true));
+            }
         }
     }
 
@@ -223,11 +232,11 @@ define_class!(
 
     unsafe impl UITextFieldDelegate for AratuView {
         #[unsafe(method(textFieldDidChangeSelection:))]
-        fn selection_changed(&self, _field: &AnyObject) {
+        fn selection_changed(&self, field: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(field);
         }
 
         #[unsafe(method(textFieldDidEndEditing:))]
@@ -249,11 +258,11 @@ define_class!(
 
     unsafe impl UITextViewDelegate for AratuView {
         #[unsafe(method(textViewDidChange:))]
-        fn page_changed(&self, _page: &AnyObject) {
+        fn page_changed(&self, page: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(page);
         }
 
         #[unsafe(method(textViewDidEndEditing:))]
@@ -265,11 +274,11 @@ define_class!(
         }
 
         #[unsafe(method(textViewDidChangeSelection:))]
-        fn page_selection_changed(&self, _page: &AnyObject) {
+        fn page_selection_changed(&self, page: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(page);
         }
     }
 
@@ -359,8 +368,11 @@ pub(super) struct ViewState {
     pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
     pub(super) follow_until: Cell<f64>,
+    pub(super) follow_from: Cell<CGFloat>,
+    pub(super) last_animation: RefCell<Option<Retained<CABasicAnimation>>>,
     pub(super) has_dragger: Cell<bool>,
     pub(super) drags_keyboard: Cell<bool>,
+    pub(super) row: KeyboardRow,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
     #[cfg(hosted)]

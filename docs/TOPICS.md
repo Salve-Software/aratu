@@ -82,13 +82,31 @@ one on a tab do so by themselves.
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
-`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
-it, which a test finds as "Show password".
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The keyboard of an
+iPhone for numbers has no return key, so there is a bar over it with what `return_key` says: "Next" or
+"Done", if it is not set. In a test `press_key(Key::Enter, …)` is that button too.
+
+A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
+password". The phone fills it in, and offers to save what was typed, with the user name of the field
+before it, once both have left the screen: sign in, and go on to another screen. An app that gives up
+empties the fields first. For all of this there is nothing to write, and a computer does none of it.
+
+A new password says so, and then an iPhone offers a strong one: `.autofill(Autofill::NewPassword)`. Two of
+them are new without a word. Other fields say what they are for in the same way: `Autofill::OneTimeCode` is
+for the code in a message, and `Name`, `StreetAddress` or `City` for what the phone knows of its user. The
+passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
+`app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
+phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
+
+`paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
+the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
+`system::copy("314159")` comes first, and then a tap on "Paste".
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
+signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
+caret behind its digit: `aratu docs phone_number`.
 
 ## values
 
@@ -285,6 +303,10 @@ A site has to agree to it, by two files. `aratu links` writes them and tells whe
 `aratu links --check` whether they are there: without them the phones open the browser. On the phone
 that `aratu run android` uses they open the app all the same. In a test,
 `Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
+The passwords that a phone keeps for a site are offered in the app too, and the other way round, with the
+same two files and `passwords = ["https://example.com"]` in `Cargo.toml`. An iPhone makes up a strong
+password only for an app that names a site.
 
 ## accessibility
 

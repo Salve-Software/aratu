@@ -18,7 +18,16 @@
         <package android:name="dev.aratu.push" />
         <package android:name="dev.aratu.hosted" />
     </queries>
-    <application android:label="Aratu tests" />
+    <application android:label="Aratu tests">
+        <service
+            android:name=".PasswordKeeper"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+        </service>
+    </application>
     <instrumentation
         android:name=".ActionsTest"
         android:targetPackage="dev.aratu.tests" />
@@ -68,10 +77,16 @@
         android:name=".HostTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".PasswordsTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".KeysTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".StylesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".LettersTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".LifeTest"

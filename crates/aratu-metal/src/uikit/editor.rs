@@ -1,5 +1,7 @@
 //! Hidden UIKit fields that receive the text the app's own field shows.
 
+mod bar;
+mod form;
 mod styled;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -14,6 +16,7 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
+use super::keyboard_row::RowOf;
 use super::view::{AratuView, EdgeInsets};
 use super::{
     FieldTraits, Responder, ScrollView, StyledField, VIEW, View, app_of, controller_of,
@@ -23,6 +26,8 @@ use super::{
 use crate::host::turns::Kept;
 use crate::host::{FieldAccess, FieldText, notify_host};
 use styled::Steps;
+
+pub use form::{FormField, end_form, leave_done_fields, show_form};
 
 const RETURN: isize = 0x28;
 const ESCAPE: isize = 0x29;
@@ -50,12 +55,18 @@ extern_class!(
     struct TextView;
 );
 
+fn address_of(text: Option<&NSString>) -> isize {
+    text.map_or(0, |text| {
+        std::ptr::from_ref(text).expose_provenance() as isize
+    })
+}
+
 // A `UITextView` hands them on to an object that its class does not tell of, so `msg_send!` would refuse
 // them in a build with debug assertions.
 fn set_trait(field: &AnyObject, setter: Sel, value: isize) {
     type Setter = unsafe extern "C-unwind" fn(&AnyObject, Sel, isize);
-    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, or a
-    // `BOOL`, which goes in the same register.
+    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, a `BOOL`
+    // or the address of a text that lives as long as the call, which go in the same register.
     unsafe {
         let send = std::mem::transmute::<*const (), Setter>(ffi::objc_msgSend as *const ());
         send(field, setter, value);
@@ -85,7 +96,15 @@ macro_rules! hidden_field {
                 #[unsafe(method(canBecomeFirstResponder))]
                 fn can_become_first_responder(&self) -> bool {
                     let turn = app_of(self).begin_turn();
-                    turn.is_some_and(|_turn| is_current(self))
+                    turn.is_some_and(|_turn| is_current(self) || form::is_open_to_uikit(self))
+                }
+
+                #[unsafe(method(becomeFirstResponder))]
+                fn become_first_responder(&self) -> bool {
+                    // SAFETY: `UIResponder` implements this method with this signature.
+                    let go = || unsafe { msg_send![super(self), becomeFirstResponder] };
+                    let turn = app_of(self).begin_turn();
+                    turn.is_some_and(|_turn| form::go_to(self, go))
                 }
 
                 // UIKit shows a handle of its own at the start of these, even of a field that is clear.
@@ -98,6 +117,13 @@ macro_rules! hidden_field {
                 fn input_view(&self) -> Option<Retained<AnyObject>> {
                     let turn = app_of(self).begin_turn();
                     turn.and_then(|_turn| hidden_keyboard::view_instead())
+                }
+
+                #[unsafe(method_id(inputAccessoryView))]
+                fn input_accessory_view(&self) -> Option<Retained<AnyObject>> {
+                    let turn = app_of(self).begin_turn();
+                    let word = turn.and_then(|_turn| button().filter(|_| is_current(self)));
+                    word.and_then(bar::with_button)
                 }
 
                 #[unsafe(method(pressesBegan:withEvent:))]
@@ -245,6 +271,8 @@ pub(super) fn keep_per_app(kept: &mut Kept) {
     for editor in [&TEXT_FIELD, &TEXT_VIEW, &CURRENT] {
         kept.ref_cell(editor, None);
     }
+    bar::keep_per_app(kept);
+    form::keep_per_app(kept);
 }
 
 /// Edits a field with a hidden UIKit one placed over it. Must run on the main thread.
@@ -254,22 +282,32 @@ pub fn edit(
     frame: [f32; 4],
     size: f32,
 ) {
+    let of_form = kind.number.and_then(form::editor_numbered);
+    if let Some(editor) = of_form.or_else(|| shared_editor(kind)) {
+        CURRENT.set(Some(Rc::clone(&editor)));
+        bar::set_hidden(kind.button.is_none());
+        editor.styled.set(styled);
+        editor.show(field, kind, frame, size);
+    }
+}
+
+fn shared_editor(kind: FieldTraits) -> Option<Rc<Editor>> {
     let kept = if kind.uses_text_view() {
         &TEXT_VIEW
     } else {
         &TEXT_FIELD
     };
-    let editor = kept.with_borrow(Clone::clone).or_else(|| {
+    kept.with_borrow(Clone::clone).or_else(|| {
         let view = VIEW.with_borrow(Clone::clone)?;
         let editor = Rc::new(Editor::new(&view, kind.uses_text_view())?);
+        // SAFETY: both are views, and this is the main thread.
+        unsafe {
+            let _: () = msg_send![&*editor.field, setAlpha: 0.0 as CGFloat];
+            let _: () = msg_send![&*view, addSubview: &*editor.field];
+        }
         kept.set(Some(Rc::clone(&editor)));
         Some(editor)
-    });
-    if let Some(editor) = editor {
-        CURRENT.set(Some(Rc::clone(&editor)));
-        editor.styled.set(styled);
-        editor.show(field, kind, frame, size);
-    }
+    })
 }
 
 /// Ends editing and hides the keyboard. Must run on the main thread.
@@ -286,6 +324,7 @@ pub(super) fn is_editing() -> bool {
 
 pub(super) fn let_go_of_focus() {
     if let Some(editor) = CURRENT.with_borrow(Clone::clone) {
+        await_row(None);
         // SAFETY: `UIResponder` has `resignFirstResponder`, which takes nothing.
         let _: bool = unsafe { msg_send![&*editor.field, resignFirstResponder] };
     }
@@ -355,6 +394,27 @@ fn is_current(field: &AnyObject) -> bool {
     })
 }
 
+fn await_row(kind: Option<FieldTraits>) {
+    let row = kind.and_then(|kind| RowOf::field(kind, form::has_new_password()));
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        view.await_row(row);
+    }
+}
+
+fn button() -> Option<&'static str> {
+    let editor = CURRENT.with_borrow(Clone::clone)?;
+    editor.traits.get()?.button
+}
+
+// UIKit has the other keys first, and brings or takes the bar over them some tenths of a second later.
+pub(super) fn bar_to_come() -> CGFloat {
+    match (button().is_some() && bar::may_come(), bar::is_there()) {
+        (true, false) => bar::HEIGHT,
+        (false, true) => -bar::HEIGHT,
+        _ => 0.0,
+    }
+}
+
 // What is shown over the app, as an alert, gives the keyboard back when it closes.
 pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
     let shown_over = controller_of(view).and_then(|controller| {
@@ -363,8 +423,15 @@ pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
             unsafe { msg_send![&*controller, presentedViewController] };
         over
     });
-    if is_current(field) && shown_over.is_none() && !hidden_keyboard::is_quiet() {
+    let is_left = !hidden_keyboard::is_quiet() && !form::is_led_by_uikit();
+    if is_current(field) && shown_over.is_none() && is_left {
         notify_host(|host| host.focus_lost());
+    }
+}
+
+pub(super) fn report_changes_of(field: &AnyObject) {
+    if !form::reports_itself(field) {
+        report_changes();
     }
 }
 
@@ -392,7 +459,6 @@ impl Editor {
         unsafe {
             let field: Option<Retained<AnyObject>> = msg_send![class, new];
             let field = field?;
-            let _: () = msg_send![&*field, setAlpha: 0.0 as CGFloat];
             let _: () = msg_send![&*field, setDelegate: view];
             if multiline {
                 let none = EdgeInsets::default();
@@ -404,11 +470,10 @@ impl Editor {
                 let _: () = msg_send![
                     &*field,
                     addTarget: view,
-                    action: sel!(editingChanged),
+                    action: sel!(editingChanged:),
                     forControlEvents: EDITING_CHANGED
                 ];
             }
-            let _: () = msg_send![view, addSubview: &*field];
             Some(Self {
                 field,
                 menu: OnceCell::new(),
@@ -421,11 +486,6 @@ impl Editor {
     }
 
     fn show(&self, field: &FieldText, kind: FieldTraits, frame: [f32; 4], size: f32) {
-        let [x, y, width, height] = frame.map(CGFloat::from);
-        let frame = CGRect {
-            origin: CGPoint { x, y },
-            size: CGSize { width, height },
-        };
         let now = self.content();
         self.set_traits(kind);
         let [from, to] = field.selection;
@@ -436,9 +496,9 @@ impl Editor {
             ..field.clone()
         });
         let native = &*self.field;
+        self.set_frame(frame);
         // SAFETY: UIKit methods with these signatures, called on the main thread.
         unsafe {
-            let _: () = msg_send![native, setFrame: frame];
             let font: Retained<AnyObject> =
                 msg_send![class!(UIFont), systemFontOfSize: CGFloat::from(size)];
             let _: () = msg_send![native, setFont: &*font];
@@ -452,6 +512,15 @@ impl Editor {
         if !self.has_focus() && !hidden_keyboard::is_leaving() {
             self.take_focus();
         }
+    }
+
+    fn set_frame(&self, [x, y, width, height]: [f32; 4]) {
+        let frame = CGRect {
+            origin: CGPoint::new(x.into(), y.into()),
+            size: CGSize::new(width.into(), height.into()),
+        };
+        // SAFETY: `UIView` has this setter.
+        let _: () = unsafe { msg_send![&*self.field, setFrame: frame] };
     }
 
     fn has_focus(&self) -> bool {
@@ -470,6 +539,9 @@ impl Editor {
     }
 
     fn reload_keyboard(&self) {
+        if self.has_focus() {
+            await_row(self.traits.get());
+        }
         // SAFETY: `UIResponder` has `reloadInputViews`, which takes nothing.
         let _: () = unsafe { msg_send![&*self.field, reloadInputViews] };
     }
@@ -486,12 +558,14 @@ impl Editor {
                 let _: () = msg_send![native, setScrollsToTop: false];
             }
         }
+        let content = kind.content.map(NSString::from_str);
         let traits = [
             (sel!(setKeyboardType:), kind.keyboard),
             (sel!(setAutocapitalizationType:), kind.capitals),
             (sel!(setReturnKeyType:), kind.return_key),
             (sel!(setAutocorrectionType:), isize::from(!kind.corrects)),
             (sel!(setSecureTextEntry:), isize::from(kind.secure)),
+            (sel!(setTextContentType:), address_of(content.as_deref())),
         ];
         for (setter, value) in traits {
             set_trait(native, setter, value);
@@ -500,11 +574,14 @@ impl Editor {
     }
 
     fn stop(&self) {
-        self.reported.take();
-        // SAFETY: `UIResponder` and both kinds of field have these with these signatures.
-        unsafe {
-            let _: bool = msg_send![&*self.field, resignFirstResponder];
-            let _: () = msg_send![&*self.field, setText: Option::<&NSString>::None];
+        await_row(None);
+        // SAFETY: `UIResponder` has this method, which takes nothing.
+        let _: bool = unsafe { msg_send![&*self.field, resignFirstResponder] };
+        let may_be_saved = form::has(&self.field);
+        if !may_be_saved {
+            self.reported.take();
+            // SAFETY: both kinds of field have this setter.
+            let _: () = unsafe { msg_send![&*self.field, setText: Option::<&NSString>::None] };
         }
     }
 

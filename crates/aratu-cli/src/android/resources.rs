@@ -9,7 +9,7 @@ use anyhow::Result;
 use super::sdk::Sdk;
 use super::sdks::Sdks;
 use super::sdks::archive::Parts;
-use super::{firebase, languages, launch};
+use super::{firebase, languages, launch, passwords};
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::icon::Icon;
@@ -44,6 +44,10 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
         compiled.push(compile_directory(&directory, "firebase", sdk, parts)?);
     }
     compiled.extend(compile_those_of_crates(project, sdk, parts)?);
+    let directory = parts.join("passwords");
+    if passwords::write(project, &directory)? {
+        compiled.push(compile_directory(&directory, "sites", sdk, parts)?);
+    }
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
         compiled.push(compile_directory(&directory, "names", sdk, parts)?);

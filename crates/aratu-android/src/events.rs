@@ -5,12 +5,26 @@ use std::time::{Duration, Instant};
 use crate::input::InputEvent;
 use crate::native_views::ReturnedTouch;
 
-/// The content of a text field, with its ranges in UTF-16 units.
+/// The content of a text field, with its ranges in UTF-16 units. What an input method wrote has the number
+/// of what the app had given it last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorState {
+    pub number: i32,
     pub text: String,
     pub selection: [i32; 2],
     pub composing: Option<[i32; 2]>,
+}
+
+/// A field that an autofill service may fill in: its number, its `android.text.InputType`, its hints with
+/// a space between them, its text, and its left, top, right and bottom in pixels of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FillableField {
+    pub number: u32,
+    pub input_type: i32,
+    pub hints: &'static str,
+    pub text: String,
+    pub is_enabled: bool,
+    pub sides: [i32; 4],
 }
 
 /// A keyboard animation, in pixels. The app drives it when it has no `start`, and the keyboard is
@@ -89,6 +103,7 @@ pub enum Event {
     InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),
+    FieldFilled { number: u32, text: String },
     TextSubmitted,
     FocusLost,
     MenuClosed,
@@ -104,15 +119,12 @@ pub enum Event {
 
 impl Event {
     pub(crate) fn replaces(&self, earlier: &Self) -> bool {
-        matches!(
-            (self, earlier),
+        match (self, earlier) {
+            (Self::TextEdited(state), Self::TextEdited(earlier)) => state.number == earlier.number,
             (Self::InsetsChanged(..), Self::InsetsChanged(..))
-                | (Self::TextEdited(_), Self::TextEdited(_))
-                | (Self::ConfigurationChanged, Self::ConfigurationChanged)
-                | (
-                    Self::Window(WindowEvent::Resized),
-                    Self::Window(WindowEvent::Resized)
-                )
-        )
+            | (Self::ConfigurationChanged, Self::ConfigurationChanged)
+            | (Self::Window(WindowEvent::Resized), Self::Window(WindowEvent::Resized)) => true,
+            _ => false,
+        }
     }
 }

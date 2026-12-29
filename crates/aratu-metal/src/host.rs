@@ -214,6 +214,14 @@ pub trait Host {
     fn field_edited(&mut self, field: FieldText) {
         let _ = field;
     }
+    /// The system filled in a field that is not the one being edited.
+    fn field_filled(&mut self, number: u32, text: String) {
+        let _ = (number, text);
+    }
+    /// The system went on to another field by itself.
+    fn field_focused(&mut self, number: u32) {
+        let _ = number;
+    }
     fn menu_closed(&mut self) {}
     /// A native view took the keyboard from the field being edited.
     fn focus_lost(&mut self) {}

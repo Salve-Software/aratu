@@ -333,13 +333,31 @@ one on a tab do so by themselves.
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
-`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
-it, which a test finds as "Show password".
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The keyboard of an
+iPhone for numbers has no return key, so there is a bar over it with what `return_key` says: "Next" or
+"Done", if it is not set. In a test `press_key(Key::Enter, …)` is that button too.
+
+A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
+password". The phone fills it in, and offers to save what was typed, with the user name of the field
+before it, once both have left the screen: sign in, and go on to another screen. An app that gives up
+empties the fields first. For all of this there is nothing to write, and a computer does none of it.
+
+A new password says so, and then an iPhone offers a strong one: `.autofill(Autofill::NewPassword)`. Two of
+them are new without a word. Other fields say what they are for in the same way: `Autofill::OneTimeCode` is
+for the code in a message, and `Name`, `StreetAddress` or `City` for what the phone knows of its user. The
+passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
+`app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
+phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
+
+`paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
+the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
+`system::copy("314159")` comes first, and then a tap on "Paste".
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
+signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
+caret behind its digit: `aratu docs phone_number`.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -351,7 +369,8 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.focused(focused: Signal<bool>)`: Binds the focus of the field to a signal, both ways.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected in the field to a signal, both ways. A place that the text does not have becomes the nearest one.
 - `.selection_color(color: ~Rgba)`: Sets the color behind what is selected in a field, or in a text that is `selectable`. If not set, it is the `tint` at a quarter of its opacity.
-- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field.
+- `.autofill(autofill: Autofill)`: Says what the field is for, so that the phone offers what it knows, and saves a password. If not set, a `secure` field takes a password, two of them a new one, and the field before them the user name.
+- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field. If not set, it is the one for what the field is for.
 - `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals. If not set, they are those of sentences in a field of plain text, and none in the others.
 - `.return_key(key: ReturnKey)`: Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the next field or ends the last one, which it does unless there is an `on_submit`.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
@@ -359,6 +378,7 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
+- `enum Autofill { Off, Username, Password, NewPassword, OneTimeCode, Email, Phone, Name, GivenName, FamilyName, StreetAddress, City, Region, PostalCode, Country }`: What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the code of a message, their name or their address.
 - `enum Keyboard { Text, Number, Decimal, SignedNumber, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
 - `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.
@@ -819,6 +839,10 @@ A site has to agree to it, by two files. `aratu links` writes them and tells whe
 that `aratu run android` uses they open the app all the same. In a test,
 `Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
 
+The passwords that a phone keeps for a site are offered in the app too, and the other way round, with the
+same two files and `passwords = ["https://example.com"]` in `Cargo.toml`. An iPhone makes up a strong
+password only for an app that names a site.
+
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things
@@ -885,6 +909,8 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
+- `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
 - `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.
@@ -1287,6 +1313,7 @@ or a `button`, has its padding.
 - `button(label: ~text) -> Button`
 - `icon_button(image: ~Icon, label: impl IntoText, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button that plays and pauses.
 - `round_button(image: Icon, label: ~text) -> Button`: A button with an icon in a circle in place of words, over the end of a list to add to it or beside a field to send that. The label is for screen readers. An `icon_button` has no color behind it.
+- `paste_button(on_paste: impl FnMut(String)) -> PasteButton`: A button that hands over the text that was copied last, if there is one. An iPhone draws it by itself, in the colors of its `kind`, and asks nobody then whether the app may paste.
 - `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`
@@ -1295,6 +1322,10 @@ or a `button`, has its padding.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
 - `enum ButtonKind { Primary, Secondary, Plain, Danger, PlainDanger }`: What a button is for, which gives it its colors.
+- `struct PasteButton`
+- `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
+- `.small()`
+- `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`
@@ -1356,9 +1387,10 @@ or a `button`, has its padding.
 - `struct TextField`
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`
+- `.autofill(autofill: Autofill)`: Says what the field is for, such as `Autofill::OneTimeCode`, so that the phone offers what it knows, and saves a password. A `secure` field needs no word, nor the field for the user name before it.
 - `.keyboard(keyboard: Keyboard)`
-- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
-- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set, or what suits what the field is for.
+- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one or the phone fills in the field.
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
 - `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.

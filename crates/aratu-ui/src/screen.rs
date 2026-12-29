@@ -93,7 +93,7 @@ impl<F> ScreenApp<F> {
         environment::set_font(version.config.font);
         (version.on_done)(root.replace(cx.scene, version.build));
         cx.set_config(version.config);
-        cx.set_text_input(None);
+        text_input::tell_of_field(cx);
         (self.caret, self.menu) = (None, None);
     }
 
@@ -105,7 +105,7 @@ impl<F> ScreenApp<F> {
         let field = (wishes.caret, wishes.menu, wishes.fields_revision);
         if field != (self.caret, self.menu, self.revision) {
             (self.caret, self.menu, self.revision) = field;
-            cx.set_text_input(text_input::text_input());
+            text_input::tell_of_field(cx);
         }
         if wishes.has_requests {
             pass_requests(cx);
@@ -148,6 +148,9 @@ fn pass_requests(cx: &mut Cx) {
         Some(KeyboardRequest::Show) => cx.show_keyboard(),
         Some(KeyboardRequest::Hide) => cx.hide_keyboard(),
         None => {}
+    }
+    if let Some(form) = requests.form {
+        (form.tell)(cx);
     }
     if requests.shows_another_screen {
         cx.screen_changed();
@@ -235,6 +238,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Text(text) => text_input::type_text(&text),
             Input::Compose(text) => text_input::compose(&text),
             Input::Edit(state) => text_input::restore(state),
+            Input::Fill { field, text } => text_input::fill_in(field, &text),
+            Input::FocusField(field) => text_input::focus(field),
             Input::FocusLost => text_input::leave_field(),
             Input::MenuClosed => text_input::close_menu(),
             Input::Woken => timer::run_due(clock::now()),

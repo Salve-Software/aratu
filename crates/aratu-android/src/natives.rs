@@ -38,7 +38,7 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 39] = [
+const NATIVES: [NativeMethod; 40] = [
     native_method! { static fn take_turn(app: jlong) },
     native_method! { static fn share_a_thread() -> jboolean },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
@@ -92,6 +92,7 @@ const NATIVES: [NativeMethod; 39] = [
     native_method! { fn present_keyboard_frame(vsync: jlong) },
     native_method! {
         fn text_edited(
+            number: jint,
             text: JString,
             anchor: jint,
             cursor: jint,
@@ -99,6 +100,7 @@ const NATIVES: [NativeMethod; 39] = [
             composing_end: jint,
         )
     },
+    native_method! { fn field_filled(number: jint, text: JString) },
     native_method! { fn text_submitted() },
     native_method! { fn focus_lost() },
     native_method! { fn menu_closed() },
@@ -383,9 +385,11 @@ fn present_keyboard_frame<'local>(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "JNI adds two of its own")]
 fn text_edited<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
+    number: jint,
     text: JString<'local>,
     anchor: jint,
     cursor: jint,
@@ -395,11 +399,23 @@ fn text_edited<'local>(
     let composing = [composing_start, composing_end];
     let is_composing = composing.iter().all(|offset| *offset >= 0);
     let state = EditorState {
+        number,
         text: text.try_to_string(env)?,
         selection: [anchor, cursor],
         composing: is_composing.then_some(composing),
     };
     tell(env, &app, Event::TextEdited(state))
+}
+
+fn field_filled<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    number: jint,
+    text: JString<'local>,
+) -> Result<()> {
+    let text = text.try_to_string(env)?;
+    let number = number.unsigned_abs();
+    tell(env, &app, Event::FieldFilled { number, text })
 }
 
 fn back_started<'local>(

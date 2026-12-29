@@ -139,8 +139,12 @@ fn language_of(tag: &str) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn languages() -> impl Iterator<Item = &'static str> {
+        TABLE.lines().filter_map(|line| line.split('|').next())
+    }
 
     #[test]
     fn every_language_has_every_phrase() {

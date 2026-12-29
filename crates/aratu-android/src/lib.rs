@@ -44,7 +44,8 @@ pub use context::{
     class_of_app, entry, prepare_process, sdk_version, set_entry, with_class, with_context,
 };
 pub use events::{
-    AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
+    AccessAction, ActivityEvent, BackEvent, EditorState, Event, FillableField, KeyboardMotion,
+    WindowEvent,
 };
 pub use inbox::Configuration;
 pub use input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};

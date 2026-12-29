@@ -83,7 +83,7 @@ fn channels(Rgba(color): Rgba) -> [f64; 4] {
 }
 
 #[cfg(target_os = "ios")]
-mod system {
+pub(crate) mod system {
     use objc2::rc::Allocated;
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{class, msg_send};
@@ -141,7 +141,7 @@ mod system {
         }
     }
 
-    fn color(color: Rgba) -> Retained<AnyObject> {
+    pub(crate) fn color(color: Rgba) -> Retained<AnyObject> {
         let [red, green, blue, alpha] = super::channels(color);
         // SAFETY: `UIColor` has this constructor.
         unsafe {

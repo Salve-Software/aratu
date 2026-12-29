@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use aratu_reactive::Signal;
-use aratu_shell::{EditState, Key, Modifiers, TextInput};
+use aratu_shell::{Autofill, EditState, Key, Modifiers, TextInput};
 use aratu_text::{Paragraph, Position, TextSystem};
 
 use super::field::Field;
@@ -12,6 +12,7 @@ use crate::element::fields::{Submit, Target};
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 use crate::rich::OBJECT;
+use crate::system::{System, system};
 
 #[derive(Default)]
 pub(crate) struct EditOutcome {
@@ -333,15 +334,25 @@ impl Host {
             None => (self.panes.of_layer.get(field.layer)?, field.words),
         };
         let text = self.to_window_rect(outer, self.nodes.frames[around]);
+        let autofill = self.fields.purpose;
+        let typing = field.typing_for(autofill);
+        let return_key = self.return_key(field);
+        let has_button =
+            system() == System::Iphone && typing.keyboard.is_pad() && field.is_editable();
+        let hooks = self.fields.hooks.filter(|_| has_button);
         Some(TextInput {
+            node,
+            number: field.number.filter(|_| autofill != Autofill::Off),
+            autofill,
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
             size: label.paragraph.font_size(),
             state: field.edit_state(),
-            keyboard: field.keyboard,
-            capitalize: field.capitalize,
-            return_key: self.return_key(field),
-            autocorrect: field.autocorrect,
+            keyboard: typing.keyboard,
+            button: hooks.map(|hooks| (hooks.word_for)(return_key)),
+            capitalize: typing.capitalize,
+            return_key,
+            autocorrect: typing.autocorrect,
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),

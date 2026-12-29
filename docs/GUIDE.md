@@ -515,9 +515,12 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | lift a card, or make a hollow in the screen         | `shadow`, `inner_shadow`                             | `drawing`      |
 | lift an image by its shape                          | `drop_shadow`                                        | `masks`        |
 | choose the keyboard of a field, and its capitals    | `keyboard`, `capitalize`                             |                |
+| fill in passwords, codes and addresses, or save one | `secure`, `autofill`, `passwords` in `Cargo.toml`    | `samples`      |
+| paste with a button, which asks nobody              | `paste_button`                                       | `components`   |
 | keep the system from correcting what is typed       | `autocorrect`                                        |                |
-| select text in a field, or keep the caret of a mask  | `selection`                                          |                |
-| color the caret and what is selected apart           | `tint`, `selection_color`                            |                |
+| select text in a field                              | `selection`                                          |                |
+| put a number in groups as it is typed               | an `effect`, `selection`                             | `samples`      |
+| color the caret and what is selected apart          | `tint`, `selection_color`                            |                |
 | color what an empty field says                      | `placeholder_color`                                  |                |
 | have the lines of a text reach both sides           | `justified`                                          |                |
 | cut a text at a number of lines                     | `max_lines`, `without_ellipsis`                      |                |

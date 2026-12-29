@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::languages::{LIST_REFERENCE, NAME_REFERENCE};
-use super::{MIN_SDK, TARGET_SDK, launch};
+use super::{MIN_SDK, TARGET_SDK, launch, passwords};
 use crate::project::{Orientation, Project};
 use crate::web_links::WebLink;
 
@@ -46,6 +46,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{queries}", &queries(&project.opens))
         .replace("{links}", &link_filters(&project.links))
         .replace("{web_links}", &web_link_filters(&project.web_links))
+        .replace("{passwords}", passwords::element(project))
         .replace("{languages}", &language_attributes(project))
         .replace("{name}", &label(project))
         .replace("{debuggable}", &is_debuggable.to_string())

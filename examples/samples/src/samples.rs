@@ -13,6 +13,7 @@ mod form;
 mod header;
 mod ink;
 mod logbook;
+mod phone_number;
 mod places;
 mod poster;
 mod questions;
@@ -21,6 +22,7 @@ mod rows;
 mod search;
 mod server;
 mod shared;
+mod sign_in;
 mod sleep;
 mod spending;
 mod stars;
@@ -40,10 +42,12 @@ const fn sample(name: &'static str, build: fn() -> Element) -> Sample {
     Sample { name, build }
 }
 
-pub(crate) const SAMPLES: [Sample; 27] = [
+pub(crate) const SAMPLES: [Sample; 29] = [
     sample("Poster", poster::sample),
     sample("Rows", rows::sample),
     sample("Form", form::sample),
+    sample("Sign in", sign_in::sample),
+    sample("Phone number", phone_number::sample),
     sample("Trip", trip::sample),
     sample("Server", server::sample),
     sample("Chat", chat::sample),

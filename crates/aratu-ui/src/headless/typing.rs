@@ -23,7 +23,7 @@ impl Headless {
     }
 
     #[track_caller]
-    fn expect_focus(&self, what: impl Display) {
+    pub(super) fn expect_focus(&self, what: impl Display) {
         if text_input::has_focus() {
             return;
         }

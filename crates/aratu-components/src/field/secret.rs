@@ -69,7 +69,7 @@ fn eye(is_shown: Signal<bool>, disabled: &Disabled) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Access, Headless, Key, Modifiers, safe_area};
+    use aratu_ui::{Access, Autofill, Headless, Key, Modifiers, safe_area};
 
     use super::*;
     use crate::text_field;
@@ -100,6 +100,18 @@ mod tests {
         assert_eq!(told(&app, "Show password").state.checked, Some(true));
         app.tap("Show password");
         assert_eq!(told(&app, "Password").value, DOTS);
+    }
+
+    #[test]
+    fn a_field_for_a_new_password_has_an_eye_too() {
+        let password = signal("abc".to_owned());
+        let mut app = Headless::new(400.0, 300.0, 1.0, move || {
+            let field = text_field(password).autofill(Autofill::NewPassword);
+            column().fill().child(field.label("Password"))
+        });
+        assert_eq!(told(&app, "Password").value, DOTS);
+        app.tap("Show password");
+        assert_eq!(told(&app, "Password").value, "abc");
     }
 
     #[test]

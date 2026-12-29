@@ -264,16 +264,18 @@ mod tests {
     }
 
     #[test]
-    fn a_site_opens_the_app_if_its_profile_lets_it() {
+    fn a_site_opens_the_app_and_shares_its_passwords_if_its_profile_lets_it() {
         let mut project = project("shopping-list");
         project.web_links = [WebLink::parse("https://example.com").expect("a site")].into();
+        project.sites_with_passwords = ["example.com".to_owned()].into();
         let refused = rights(&profile("TEAM.*", &[]), &project).expect_err("no such right");
         assert!(refused.to_string().contains("have Associated Domains"));
 
         let allowed = rights(&profile("TEAM.*", &[(DOMAINS, "*".into())]), &project);
         let allowed = allowed.expect("allowed");
         let hosts = allowed[DOMAINS].as_array().expect("a list");
-        assert_eq!(hosts, &[Value::from("applinks:example.com")]);
+        let expected = ["applinks:example.com", "webcredentials:example.com"];
+        assert_eq!(hosts, &expected.map(Value::from));
     }
 
     #[test]

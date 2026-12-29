@@ -3,12 +3,12 @@
 use std::time::Instant;
 
 use aratu_reactive::batch;
-use aratu_shell::{EditState, Input, Key, Modifiers, TextInput, clipboard};
+use aratu_shell::{Cx, EditState, FormEvent, Input, Key, Modifiers, TextInput, clipboard};
 
 use super::fields::selection::tell_selections;
 use super::fields::typing::{EditOutcome, Write};
 use super::kept::hooks;
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read, with};
 use crate::clock;
 use crate::headless::device::{set_test_clipboard, test_clipboard};
 use crate::tape::{self, fact};
@@ -25,7 +25,7 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
         return;
     }
     if key == Key::Character('v') && modifiers.command {
-        if let Some(pasted) = read_clipboard() {
+        if let Some(pasted) = read_clipboard(clipboard::read, is_secret_written) {
             type_text(&pasted);
         }
         return;
@@ -34,16 +34,19 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
     apply_outcome(edited);
 }
 
-fn read_clipboard() -> Option<String> {
+pub(crate) fn read_clipboard(
+    ask: fn() -> Option<String>,
+    is_secret: fn() -> bool,
+) -> Option<String> {
     if clock::is_of_test() {
         test_clipboard()
-    } else if tape::is_on() && is_secret_written() {
-        let read = clipboard::read().filter(|_| !tape::is_playing());
+    } else if tape::is_on() && is_secret() {
+        let read = ask().filter(|_| !tape::is_playing());
         let count = || read.as_ref().map(|text| text.chars().count());
         let count = fact(|| "letters on the clipboard".into(), count);
         read.or_else(|| Some(HIDDEN_LETTER.repeat(count?)))
     } else {
-        fact(|| "clipboard".into(), clipboard::read)
+        fact(|| "clipboard".into(), ask)
     }
 }
 
@@ -54,11 +57,21 @@ fn is_secret_written() -> bool {
     })
 }
 
+pub(crate) fn has_secure_field() -> bool {
+    read(Host::has_secure_field)
+}
+
 pub(crate) fn without_secrets(input: &Input) -> Input {
     let hidden = |text: &str| HIDDEN_LETTER.repeat(text.chars().count());
     match input {
         Input::Text(text) if is_secret_written() => Input::Text(hidden(text)),
         Input::Compose(text) if is_secret_written() => Input::Compose(hidden(text)),
+        Input::Fill { field, text } if read(|host| host.is_secret_numbered(*field)) => {
+            Input::Fill {
+                field: *field,
+                text: hidden(text),
+            }
+        }
         Input::Edit(state) if is_secret_written() => {
             let letters = |byte: usize| state.text[..byte].chars().count();
             let composing = state.composing.as_ref();
@@ -96,6 +109,23 @@ pub(crate) fn restore(state: EditState) {
     apply_outcome(edited);
 }
 
+pub(crate) fn fill_in(field: u32, text: &str) {
+    if let Some(hooks) = read(|host| host.fields.hooks) {
+        let edited = with(|host| (hooks.fill_in)(host, field, text));
+        apply_outcome(edited);
+    }
+}
+
+pub(crate) fn take_form_events() -> Vec<FormEvent> {
+    keeping_rest(Host::take_form_events)
+}
+
+pub(crate) fn focus(field: u32) {
+    if let Some(hooks) = read(|host| host.fields.hooks) {
+        with(|host| (hooks.focus)(host, field));
+    }
+}
+
 pub(super) fn apply_outcome(edited: EditOutcome) {
     if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
         write_clipboard(&copied);
@@ -127,6 +157,17 @@ pub(super) fn tell_blurs() -> bool {
         node.inspect(|node| with(|host| host.restore_blur(*node, handler)));
     }
     has_any
+}
+
+// Only a field names it, so that an app without one does not have the editor of the system.
+pub(crate) fn tell(cx: &mut Cx) {
+    cx.set_text_input(text_input());
+}
+
+pub(crate) fn tell_of_field(cx: &mut Cx) {
+    if let Some(tell) = read(|host| host.fields.tell) {
+        tell(cx);
+    }
 }
 
 pub(crate) fn text_input() -> Option<TextInput> {

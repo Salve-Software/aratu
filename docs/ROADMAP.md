@@ -250,6 +250,11 @@ The goals beyond the phases:
 - [x] A screen without the bars of the phone, on which nothing moves as they leave (ADR-0136); not
   tried on a phone yet
 - [x] A password that is shown for a moment, and stays one for the keyboard (ADR-0136)
+- [x] Passwords, codes and addresses that the phone fills in, and a password that it offers to save
+  (ADR-0147); not tried with the account of a site yet
+- [x] A return key over the keyboards of an iPhone that have none (ADR-0149)
+- [x] A button that pastes, of which an iPhone does not ask its user (ADR-0149); nobody has tapped it
+  yet
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)

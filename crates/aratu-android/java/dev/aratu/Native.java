@@ -78,8 +78,10 @@ final class Native {
 
     native void presentKeyboardFrame(long vsync);
 
-    native void textEdited(
-            String text, int anchor, int cursor, int composingStart, int composingEnd);
+    native void textEdited(int number, String text, int anchor, int cursor, int composingStart,
+            int composingEnd);
+
+    native void fieldFilled(int number, String text);
 
     native void textSubmitted();
 

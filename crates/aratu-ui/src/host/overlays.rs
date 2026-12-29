@@ -130,10 +130,11 @@ impl Host {
         let root = self.overlays.root_node()?;
         let overlays = self.nodes.tree.children(root);
         let contents = overlays.flat_map(|overlay| self.nodes.tree.children(overlay));
-        let is_modal = |node: &usize| {
-            let spec = self.accessibility.specs.get(node);
-            spec.is_some_and(|spec| spec.is_modal)
-        };
-        contents.filter(is_modal).last()
+        contents.filter(|node| self.is_modal(*node)).last()
+    }
+
+    pub(super) fn is_modal(&self, node: usize) -> bool {
+        let spec = self.accessibility.specs.get(&node);
+        spec.is_some_and(|spec| spec.is_modal)
     }
 }
