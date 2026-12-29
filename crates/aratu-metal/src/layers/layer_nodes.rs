@@ -105,6 +105,7 @@ impl LayerNodes {
             lift,
             begins_to_turn,
         }: &PlaceChange,
+        has_new_content: bool,
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
@@ -114,10 +115,15 @@ impl LayerNodes {
         self.quads.lift = lift;
         self.pictures.lift = lift;
         *self.runs.lift_mut() = lift;
-        self.sync_quads(layer, is_stretched, resources, stats);
-        self.sync_pictures(layer, is_stretched, resources, stats);
+        let slots = [layer.quads.slots(), layer.pictures.slots()];
+        let has_others = [self.quads.len(), self.pictures.len()] != slots;
+        if has_new_content || is_stretched || has_others {
+            self.sync_quads(layer, is_stretched, resources, stats);
+            self.sync_pictures(layer, is_stretched, resources, stats);
+            self.pictures.attach_new();
+        }
+        self.make_what_is_near(layer, resources, stats);
         self.quads.attach_new();
-        self.pictures.attach_new();
     }
 
     fn sync_quads(
@@ -139,6 +145,15 @@ impl LayerNodes {
         layer.quads.flush_styles(|first, styles| {
             quads.set_styles(first, styles, &mut paints, stats);
         });
+    }
+
+    fn make_what_is_near(
+        &mut self,
+        layer: &Layer,
+        resources: &mut Resources<'_>,
+        stats: &mut SyncStats,
+    ) {
+        let (quads, stretch) = (&mut self.quads, layer.stretch());
         if quads.has_all_made() {
             return;
         }

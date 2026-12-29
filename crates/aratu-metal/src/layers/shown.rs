@@ -84,7 +84,9 @@ impl Shown {
                 layer.forget_changes();
             }
             Content::Box(_) => {}
-            Content::Nodes(nodes) => nodes.sync(layer, &change, resources, stats),
+            Content::Nodes(nodes) => {
+                nodes.sync(layer, &change, has_new_content, resources, stats);
+            }
         }
         if track_changed && let Some(along) = self.holder.follow_stretch(layer, resources.scale) {
             match &mut self.content {
