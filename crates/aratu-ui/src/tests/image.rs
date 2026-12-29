@@ -298,34 +298,20 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
         1.0,
     );
     settle(&mut scene, 200.0, 200.0, 1.0);
-    let made = |scene: &mut Scene| {
+    let made = |scene: &mut Scene, expected: u32| {
         let deadline = Instant::now() + Duration::from_secs(5);
-        let mut width = 0;
-        while Instant::now() < deadline {
+        loop {
             std::thread::sleep(Duration::from_millis(5));
             flush::flush(scene, 200.0, 200.0, 1.0);
-            let shown = pictures(scene);
-            width = scene
-                .images
-                .slot(shown[0].1.image())
-                .expect("the image")
-                .1
-                .width();
-            if wishes().sharpen_at.is_none() && width != 0 {
-                std::thread::sleep(Duration::from_millis(40));
-                flush::flush(scene, 200.0, 200.0, 1.0);
-                let shown = pictures(scene);
-                return scene
-                    .images
-                    .slot(shown[0].1.image())
-                    .expect("the image")
-                    .1
-                    .width();
+            let image = pictures(scene)[0].1.image();
+            let width = scene.images.slot(image).expect("the image").1.width();
+            let is_done = width == expected && wishes().sharpen_at.is_none();
+            if is_done || Instant::now() > deadline {
+                return width;
             }
         }
-        width
     };
-    assert_eq!(made(&mut scene), 32);
+    assert_eq!(made(&mut scene, 32), 32);
 
     grown.set(2.5);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
@@ -334,18 +320,18 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
         "it waits to see that it stays"
     );
     assert_eq!(
-        made(&mut scene),
+        made(&mut scene, 96),
         96,
         "√2 cubed times as fine, to a multiple of 16"
     );
 
     grown.set(200.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
-    assert_eq!(made(&mut scene), 1024, "no larger than the image");
+    assert_eq!(made(&mut scene, 1024), 1024, "no larger than the image");
 
     grown.set(1.0);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
-    assert_eq!(made(&mut scene), 32);
+    assert_eq!(made(&mut scene, 32), 32);
 }
 
 #[test]
