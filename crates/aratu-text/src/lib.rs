@@ -6,6 +6,7 @@ mod color;
 mod drawn;
 mod emit;
 mod fonts;
+mod glance;
 mod glyph_cache;
 mod grounds;
 mod icons;
