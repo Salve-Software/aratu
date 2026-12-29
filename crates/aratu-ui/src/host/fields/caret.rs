@@ -100,9 +100,10 @@ impl Host {
 
     pub(crate) fn caret_rect(&self) -> Option<(LayerId, Rect)> {
         let node = self.fields.focused?;
-        let (field, label) = self.field_and_label(node)?;
+        let (field, _) = self.field_and_label(node)?;
         let (_, at) = self.visible_caret_line(node, field.shown_cursor())?;
-        let x = (at.x - CARET_WIDTH / 2.0).max(label.origin[0]);
+        let [left, _] = self.labels.origin_in(field.words);
+        let x = (at.x - CARET_WIDTH / 2.0).max(left);
         Some((field.layer, Rect::new(x, at.y, CARET_WIDTH, at.h)))
     }
 
@@ -127,7 +128,7 @@ impl Host {
 
     fn visible_caret_line(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
         let (field, label) = self.field_and_label(node)?;
-        let [left, down] = label.origin;
+        let [left, down] = self.labels.origin_in(field.words);
         let text = self.labels.system.as_ref()?;
         let [x, top, height] = text.caret(&label.paragraph, at);
         Some((field.layer, Rect::new(left + x, down + top, 0.0, height)))
@@ -147,7 +148,7 @@ impl Host {
         let focused = self.fields.focused;
         let focused = focused.and_then(|node| self.field_and_label(node));
         if let (Some((field, label)), Some(text)) = (focused, &self.labels.system) {
-            let [left, top] = label.origin;
+            let [left, top] = self.labels.origin_in(field.words);
             text.highlight(&label.paragraph, field.shown_selection(), |rect| {
                 push_or_extend(&mut selection, rect.at(left + rect.x, top + rect.y));
             });

@@ -57,6 +57,7 @@ impl WrittenStyle {
 struct TextMeasurer<'a> {
     label_of: &'a Places,
     labels: &'a mut [Option<Label>],
+    spots: &'a mut [Spot],
     text: Option<&'a mut TextSystem>,
 }
 
@@ -66,14 +67,15 @@ impl TextMeasurer<'_> {
         node: usize,
         ask: impl FnOnce(&mut TextSystem, &mut Paragraph) -> f32,
     ) -> f32 {
-        let label = self
-            .label_of
-            .get(node)
-            .and_then(|label| self.labels[label].as_mut());
-        match (label, self.text.as_deref_mut()) {
-            (Some(label), Some(text)) => ask(text, &mut label.paragraph),
-            _ => 0.0,
-        }
+        let (Some(index), Some(text)) = (self.label_of.get(node), self.text.as_deref_mut()) else {
+            return 0.0;
+        };
+        let Some(label) = &mut self.labels[index] else {
+            return 0.0;
+        };
+        let answer = ask(text, &mut label.paragraph);
+        self.spots[index].is_settled &= label.paragraph.wraps_at() == Some(label.width);
+        answer
     }
 }
 
@@ -113,8 +115,6 @@ pub(super) struct Label {
     pub(super) rows: Range<usize>,
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
-    within: [f32; 2],
-    pub(super) origin: [f32; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -123,13 +123,21 @@ pub(super) struct LabelPlace {
     pub(super) pane: usize,
 }
 
-// What culling asks of every label, apart from the rest of it, which is large.
+// What is asked of every label that moves or may come near sight, apart from the rest of it, which is
+// large. `above` is how far its letters go over where it begins.
 #[derive(Clone, Copy, Default)]
+#[repr(align(64))]
 pub(super) struct Spot {
     pub(super) place: Option<LabelPlace>,
     pub(super) bounds: Rect,
+    pub(super) origin: [f32; 2],
+    within: [f32; 2],
+    above: f32,
+    is_settled: bool,
     pub(super) is_drawn: bool,
 }
+
+const _: () = assert!(size_of::<Spot>() == 64, "a line of the cache");
 
 struct DefaultColor(Rgba);
 
@@ -158,6 +166,11 @@ impl Labels {
     pub(super) fn default_color(&self) -> Rgba {
         self.default_color.0
     }
+
+    pub(super) fn origin_in(&self, node: usize) -> [f32; 2] {
+        let label = self.of_node.get(node);
+        label.map_or([0.0; 2], |label| self.spots[label].origin)
+    }
 }
 
 impl Label {
@@ -171,8 +184,6 @@ impl Label {
             rows: 0..0,
             shown_for: None,
             drawn_at: [0.0, 0.0],
-            within: [0.0, 0.0],
-            origin: [0.0, 0.0],
         }
     }
 
@@ -493,6 +504,7 @@ impl Host {
         let mut texts = TextMeasurer {
             label_of: &self.labels.of_node,
             labels: &mut self.labels.all,
+            spots: &mut self.labels.spots,
             text: self.labels.system.as_mut(),
         };
         for root in [Some(ROOT), self.overlays.root_node()]
@@ -518,31 +530,31 @@ impl Host {
             label.width = content.w;
         }
         let over = (label.paragraph.top_in(content.h) * scale).round() / scale;
-        label.within = [content.x - element.x, content.y - element.y + over];
-        label.move_to(element, scale);
-        self.labels.spots[index].bounds = label.bounds_in(content);
+        let spot = &mut self.labels.spots[index];
+        spot.within = [content.x - element.x, content.y - element.y + over];
+        spot.above = label.paragraph.overhang()[0];
+        spot.bounds = label.bounds_in(content);
+        spot.is_settled = !is_empty(spot.bounds) && label.paragraph.wraps_at() == Some(label.width);
+        spot.move_to(element, scale);
     }
 
     // For an element that is as large as it was, with the same in it. Returns whether that is enough.
     pub(super) fn take_label_along(&mut self, index: usize, element: Rect, scale: f32) -> bool {
-        let label = self.labels.all[index].as_mut().expect("mounted label");
-        let bounds = &mut self.labels.spots[index].bounds;
-        let is_as_wide = label.paragraph.wraps_at() == Some(label.width);
-        if !is_as_wide || is_empty(*bounds) {
-            return false;
+        let spot = &mut self.labels.spots[index];
+        if spot.is_settled {
+            spot.move_to(element, scale);
         }
-        label.move_to(element, scale);
-        let ([x, y], [above, _]) = (label.origin, label.paragraph.overhang());
-        (bounds.x, bounds.y) = (x, y - above);
-        true
+        spot.is_settled
     }
 }
 
-impl Label {
+impl Spot {
     fn move_to(&mut self, element: Rect, scale: f32) {
-        let [left, top] = self.within;
-        let origin = [element.x + left, element.y + top];
+        let origin = [element.x + self.within[0], element.y + self.within[1]];
         self.origin = origin.map(|side| (side * scale).round() / scale);
+        if !is_empty(self.bounds) {
+            (self.bounds.x, self.bounds.y) = (self.origin[0], self.origin[1] - self.above);
+        }
     }
 }
 
