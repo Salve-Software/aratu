@@ -32,7 +32,8 @@ pub(super) fn widened(rect: Rect, [aside, up]: [f32; 2]) -> Rect {
 }
 
 pub(super) fn holds(outer: Rect, inner: Rect) -> bool {
-    outer.union(inner) == outer
+    let is_after = outer.x <= inner.x && outer.y <= inner.y;
+    is_after && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 }
 
 pub(super) fn is_transparent(layer: &Layer, now: Instant) -> bool {
