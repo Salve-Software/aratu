@@ -20,6 +20,8 @@ pub use aratu_database as database;
 pub use aratu_explorer as explorer;
 #[cfg(feature = "location")]
 pub use aratu_location as location;
+#[cfg(feature = "lottie")]
+pub use aratu_lottie as lottie;
 #[cfg(feature = "maps")]
 pub use aratu_maps as maps;
 #[cfg(feature = "media")]

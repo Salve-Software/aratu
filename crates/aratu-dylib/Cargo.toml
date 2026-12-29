@@ -19,6 +19,7 @@ charts = ["dep:aratu-charts"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
+lottie = ["dep:aratu-lottie"]
 maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
@@ -38,6 +39,7 @@ aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-location = { workspace = true, optional = true }
+aratu-lottie = { workspace = true, optional = true }
 aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
