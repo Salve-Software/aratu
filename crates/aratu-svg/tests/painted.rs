@@ -3,9 +3,13 @@
 use aratu_vector::Rasterizer;
 
 fn painted(inside: &str) -> Vec<[u8; 4]> {
+    painted_as_large_as(8, inside)
+}
+
+fn painted_as_large_as(side: u32, inside: &str) -> Vec<[u8; 4]> {
     let svg = format!("<svg viewBox='0 0 4 4'>{inside}</svg>");
     let drawing = aratu_svg::parse(&svg).expect("a drawing");
-    let texels = drawing.paint([8, 8]);
+    let texels = drawing.paint([side; 2]);
     let texels = texels.chunks_exact(4);
     texels
         .map(|texel| texel.try_into().expect("four channels"))
@@ -273,9 +277,10 @@ fn what_is_cut_from_an_icon_is_not_covered() {
 #[test]
 fn groups_past_the_memory_for_layers_do_not_fade() {
     let deep = "<g opacity='.5'><rect width='4' height='4' fill='#ff0000'/>".repeat(40);
-    let texels = painted(&(deep + "<rect width='4' height='4' fill='#00ff00'/>"));
-    let [_, green, ..] = at(&texels, 4, 4);
-    assert_eq!(green, 16, "half of a half, four times, and no more");
+    let deep = deep + "<rect width='4' height='4' fill='#00ff00'/>";
+    let green = |side: u32| painted_as_large_as(side, &deep)[0][1];
+    assert_eq!(green(600), 16, "half of a half, four times, and no more");
+    assert!(green(8) < 2, "a small one has room for all of them");
     let beside = "<g opacity='.5'><rect width='4' height='4' fill='#ff0000'/>
         <rect width='4' height='4' fill='#00ff00'/></g>";
     let texels = painted(&beside.repeat(7));

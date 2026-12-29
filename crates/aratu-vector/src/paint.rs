@@ -19,10 +19,10 @@ use crate::{
     Stencil, StencilKind, Texels,
 };
 
-// Groups in groups hold a canvas each. A drawing gets this many times its size for them.
+// Groups in groups hold a canvas each. A drawing gets this many times its size for them, or more
+// where it is small: the shadow of an icon is larger than the icon.
 const LAYERS: usize = 4;
-// The shadow of an icon is larger than that.
-const LEAST_TEXELS_OF_A_FILTER: usize = 1 << 20;
+const LEAST_TEXELS_OF_LAYERS: usize = 1 << 20;
 // The picture that a filter begins with, and the shadows that it makes of it.
 const CANVASES_OF_A_FILTER: usize = 2;
 
@@ -120,7 +120,7 @@ impl Drawing {
             gradients: &self.gradients,
             map: *map,
             rasterizer,
-            texels_left: canvas.texels.len() * LAYERS,
+            texels_left: (canvas.texels.len() * LAYERS).max(LEAST_TEXELS_OF_LAYERS),
         };
         if let Some(area) = intersection(self.view(map), area) {
             painter.paint(&self.items, area, canvas);
@@ -194,10 +194,9 @@ impl<'a> Painter<'a> {
         let near = whole_pixels(near);
         let [width, height] = Canvas::size(near);
         let needed = CANVASES_OF_A_FILTER * width * height;
-        if needed > self.texels_left.max(LEAST_TEXELS_OF_A_FILTER) {
+        let Some(left) = self.texels_left.checked_sub(needed) else {
             return self.paint(items, area, canvas);
-        }
-        let left = self.texels_left.saturating_sub(needed);
+        };
         let before = std::mem::replace(&mut self.texels_left, left);
         let mut picture = Canvas::new(near);
         self.paint(items, near, &mut picture);
