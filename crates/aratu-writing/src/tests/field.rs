@@ -89,6 +89,20 @@ fn a_note_is_written_with_a_list_a_heading_and_bold_words() {
 }
 
 #[test]
+fn enter_goes_on_in_bold_until_it_is_switched_off() {
+    let (mut app, editor) = open_markdown("**one**");
+    app.press_key(Key::Enter, NONE);
+    assert!(editor.has(&Mark::Bold));
+    app.press_key(Key::Enter, NONE);
+    app.type_text("two");
+    app.press_key(Key::Enter, NONE);
+    app.press_key(Key::Character('b'), COMMAND);
+    assert!(!editor.has(&Mark::Bold));
+    app.type_text("three");
+    assert_eq!(markdown(editor), "**one**\n\n**two**  \nthree");
+}
+
+#[test]
 fn the_caret_goes_from_row_to_row_over_the_room_between_lines() {
     let (mut app, editor) = open_markdown("# One\n## Two\n- three\n- four\n\nfive");
     let line_of = |editor: Editor| {

@@ -300,8 +300,9 @@ impl Keeper for Editor {
             next,
             before_shorthand,
         } = before.text.typed(&edit, chosen);
+        let after = caret.unwrap_or(edit.range.start + edit.typed.len());
         self.composing.set(None);
-        self.chosen.set(caret.zip(next));
+        self.chosen.set(next.map(|next| (after, next)));
         if text == before.text {
             self.show_again();
             return caret;
