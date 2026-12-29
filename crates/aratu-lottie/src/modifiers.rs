@@ -4,6 +4,13 @@ use crate::bezier::{Bezier, Corner, Segment, distance, mix};
 
 const ROUND: f32 = 0.5519;
 const UNSEEN: f32 = 1e-5;
+// Only the pieces at the ends of a line that grows are painted again. Core Animation takes an outline as a whole.
+const PIECES: f32 = if cfg!(target_vendor = "apple") {
+    1.0
+} else {
+    16.0
+};
+const SHORTEST_PIECE: f32 = 1e-3;
 
 pub(crate) fn parts_left([start, end]: [f32; 2], offset: f32) -> Vec<[f32; 2]> {
     let [start, end] = [start, end].map(|at| at.clamp(0.0, 1.0));
@@ -23,7 +30,25 @@ pub(crate) fn parts_left([start, end]: [f32; 2], offset: f32) -> Vec<[f32; 2]> {
     }
 }
 
+fn pieces_cut_at_fixed_places([from, to]: [f32; 2], count: f32) -> impl Iterator<Item = [f32; 2]> {
+    let mut at = from;
+    std::iter::from_fn(move || {
+        let next = |from: f32| ((from * count).floor() + 1.0) / count;
+        let end = if next(at) - at < SHORTEST_PIECE {
+            next(next(at))
+        } else {
+            next(at)
+        };
+        let end = if to - end < SHORTEST_PIECE { to } else { end };
+        (at < to).then(|| [std::mem::replace(&mut at, end), end])
+    })
+}
+
 pub(crate) fn cut(outline: &Bezier, parts: &[[f32; 2]]) -> Vec<Bezier> {
+    cut_into(PIECES, outline, parts)
+}
+
+fn cut_into(pieces: f32, outline: &Bezier, parts: &[[f32; 2]]) -> Vec<Bezier> {
     let measured: Vec<(Segment, f32)> = outline
         .segments()
         .map(|segment| (segment, segment.length()))
@@ -48,8 +73,8 @@ pub(crate) fn cut(outline: &Bezier, parts: &[[f32; 2]]) -> Vec<Bezier> {
             } else {
                 1.0
             };
-            if first < last {
-                part.go_on(segment.between(first, last));
+            for [from, to] in pieces_cut_at_fixed_places([first, last], pieces) {
+                part.go_on(segment.between(from, to));
             }
         }
         let goes_on = outline.is_closed && *from <= 0.0 && !left.is_empty();
@@ -146,6 +171,23 @@ mod tests {
         assert_eq!(over.len(), 1, "one line without an end at the start");
         let places: Vec<_> = over[0].corners.iter().map(|corner| corner.at).collect();
         assert_eq!(places, [[0.0, 5.0], [0.0, 0.0], [5.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_line_in_pieces_changes_only_at_its_ends() {
+        let arch = [[0.0, 0.0], [0.0, 40.0], [60.0, 40.0], [60.0, 0.0]];
+        let mut line = Bezier::default();
+        line.go_on(Segment(arch));
+        line.go_on(Segment([arch[3], arch[3], [160.0, 0.0], [160.0, 0.0]]));
+        let part = |from: f32, to: f32| cut_into(16.0, &line, &[[from, to]]).remove(0);
+        let whole = cut_into(1.0, &line, &[[10.0, 150.0]]).remove(0);
+        assert_eq!(whole.corners.len(), 3);
+        assert!((length_of(&part(10.0, 150.0)) - length_of(&whole)).abs() < 0.5);
+        let segments = |line: Bezier| line.segments().collect::<Vec<_>>();
+        let (one, other) = (segments(part(10.0, 150.0)), segments(part(12.0, 155.0)));
+        let is_in_both = |segment: &&Segment| other.contains(segment);
+        let shared = one.iter().filter(is_in_both).count();
+        assert!(shared + 4 >= one.len(), "{shared} of {}", one.len());
     }
 
     #[test]
