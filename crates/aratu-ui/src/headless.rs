@@ -182,6 +182,12 @@ impl Headless {
         &self.scene
     }
 
+    /// Lends the scene to what shows it, which marks its changes as seen.
+    #[doc(hidden)]
+    pub fn lend_scene(&mut self, show: impl FnOnce(&mut Scene)) {
+        show(&mut self.scene);
+    }
+
     /// Goes back. Returns `false` when the app would be left.
     pub fn go_back(&mut self) -> bool {
         let inside = back::go_back();

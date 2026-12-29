@@ -1311,6 +1311,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "frame-cost"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-charts",
+ "aratu-maps",
+ "aratu-metal",
+ "aratu-raster",
+ "aratu-render",
+ "aratu-scene",
+ "aratu-surfaces",
+ "aratu-ui",
+ "aratu-writing",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
