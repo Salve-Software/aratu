@@ -26,6 +26,10 @@ impl Host {
         found
     }
 
+    fn is_shown(&self, node: usize) -> bool {
+        self.is_read(node) && !self.nodes.tree.is_hidden(node)
+    }
+
     // The fields too, so that the rest of a page is not gone through.
     fn all_around_fields(&self) -> FxHashSet<usize> {
         let mut around = FxHashSet::default();
@@ -37,7 +41,7 @@ impl Host {
     }
 
     fn collect_fields(&self, node: usize, around: &FxHashSet<usize>, found: &mut Vec<usize>) {
-        if !(around.contains(&node) && self.is_read(node)) {
+        if !(around.contains(&node) && self.is_shown(node)) {
             return;
         }
         #[cfg(test)]

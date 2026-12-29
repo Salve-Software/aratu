@@ -372,6 +372,10 @@ impl Tree {
         }
     }
 
+    pub fn is_hidden(&self, node: usize) -> bool {
+        self.styles.common(node).hidden
+    }
+
     /// Asks the column around a node that came, was hidden or lies otherwise whether it goes to the edges,
     /// if it joins `as_children`. Returns that column if this changed.
     pub fn follow_child(&mut self, child: usize) -> Option<usize> {

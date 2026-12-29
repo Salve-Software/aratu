@@ -157,6 +157,26 @@ fn a_disabled_field_is_passed_over() {
 }
 
 #[test]
+fn a_field_that_is_not_shown_is_passed_over() {
+    let (is_short, is_asked_again) = (signal(true), signal(false));
+    let mut app = open(move || {
+        let again = column().hidden(move || !is_asked_again.get());
+        let form = column().fill().child(field("name"));
+        let form = form.child(field("street").hidden(is_short));
+        form.child(again.child(field("again")))
+            .child(field("phone"))
+    });
+    app.tap_at(100.0, 20.0);
+    assert_eq!(press(&mut app, ENTER), Some("phone".into()));
+    is_short.set(false);
+    is_asked_again.set(true);
+    app.settle();
+    app.press_key(Key::Tab, Modifiers::default());
+    assert_eq!(press(&mut app, ENTER), Some("street".into()));
+    assert_eq!(press(&mut app, ENTER), Some("again".into()));
+}
+
+#[test]
 fn the_fields_of_a_list_come_in_the_order_of_its_rows() {
     let position = signal(0.0);
     let mut app = open(move || {
