@@ -74,6 +74,7 @@ run_inside samples "$here/tests/bar_icons.m"
 run_inside components "$here/tests/passwords.m"
 run_inside components "$here/tests/paste_button.m"
 run_inside gallery "$here/tests/materials.m"
+run_inside samples "$here/tests/lottie.m"
 run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false

@@ -62,6 +62,7 @@ drive samples BarIconsTest
 drive chat KeyboardTest
 drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PicturesTest PlaceTest TransfersTest
 drive form TextMenuTest KeysTest LifeTest
+drive samples LottieTest
 drive views TouchTest MenuTest
 
 # The same apps in an activity that is not of Aratu, on the main thread or on one of their own.
