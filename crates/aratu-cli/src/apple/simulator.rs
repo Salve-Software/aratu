@@ -16,6 +16,9 @@ use crate::command::run;
 use crate::output::status;
 use crate::project::Project;
 
+// `simctl` says so once it has told the app.
+const NOTHING_TO_SHOW: [&str; 2] = ["UNErrorDomain, code=1401", "UNErrorDomain, code=2002"];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Simulator {
     pub(crate) udid: String,
@@ -90,7 +93,12 @@ impl Simulator {
         let file = project.target_directory.join("pushed.apns");
         fs::write(&file, payload.to_string())?;
         let identifier = &project.identifiers.apple;
-        run(simctl().args(["push", &self.udid, identifier]).arg(file)).map(drop)
+        let told = run(simctl().args(["push", &self.udid, identifier]).arg(file));
+        let is_told = |why: &str| NOTHING_TO_SHOW.iter().any(|code| why.contains(code));
+        match told {
+            Err(error) if !is_told(&error.to_string()) => Err(error),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn launch(

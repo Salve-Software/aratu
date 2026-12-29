@@ -22,13 +22,17 @@ on_iphone() {
     xcrun simctl launch --console --terminate-running-process "$phone" dev.aratu.push |
         while read -r line; do
             echo "$line"
-            case "$line" in "send "*) send "${line#send }" ;; esac
+            # shellcheck disable=SC2086
+            case "$line" in "send "*) send ${line#send } ;; esac
         done | tee "$out/ios.txt"
     grep -q '^ok$' "$out/ios.txt"
 }
 send() {
-    cargo aratu push "$1" --body in --link "aratu-push://boats/$1" --package push \
-        --device "${ARATU_SIMULATOR:-ios}"
+    case "$1" in
+        --*) ;;
+        *) set -- "$1" --body in --link "aratu-push://boats/$1" ;;
+    esac
+    cargo aratu push "$@" --package push --device "${ARATU_SIMULATOR:-ios}"
 }
 
 # The shell of a phone acts in the name of an app only if that is one for development.

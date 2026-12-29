@@ -20,6 +20,7 @@ pub(crate) struct Message {
     pub(crate) title: Option<String>,
     pub(crate) body: Option<String>,
     pub(crate) link: Option<String>,
+    pub(crate) badge: Option<u32>,
     pub(crate) data: Vec<(String, String)>,
 }
 
@@ -53,25 +54,33 @@ impl Message {
         link.chain(self.data.iter().map(|(name, value)| (&**name, &**value)))
     }
 
+    fn all_beside(&self) -> Value {
+        let beside = self.beside();
+        beside
+            .map(|(name, value)| (name.to_owned(), json!(value)))
+            .collect()
+    }
+
     fn for_apple(&self) -> Value {
         let texts = [("title", &self.title), ("body", &self.body)];
         let texts = texts
             .into_iter()
-            .filter_map(|(name, text)| Some((name, text.as_ref()?)));
-        let alert: Map<_, _> = texts
-            .map(|(name, text)| (name.into(), json!(text)))
-            .collect();
-        let aps = if alert.is_empty() {
-            json!({ "content-available": 1 })
-        } else {
-            json!({ "alert": alert, "sound": "default" })
-        };
-        let beside = self
-            .beside()
-            .map(|(name, value)| (name.into(), json!(value)));
-        std::iter::once(("aps".to_owned(), aps))
-            .chain(beside)
-            .collect()
+            .filter_map(|(name, text)| Some((name.to_owned(), json!(text.as_ref()?))));
+        let alert: Map<_, _> = texts.collect();
+        let mut aps = Map::new();
+        if !alert.is_empty() {
+            aps.insert("alert".into(), alert.into());
+            aps.insert("sound".into(), json!("default"));
+        }
+        if let Some(badge) = self.badge {
+            aps.insert("badge".into(), json!(badge));
+        }
+        if aps.is_empty() {
+            aps.insert("content-available".into(), json!(1));
+        }
+        let mut payload = self.all_beside();
+        payload["aps"] = aps.into();
+        payload
     }
 
     // What Google Play services hand to an app. Only the app itself may do so besides them, for which the shell
@@ -89,6 +98,9 @@ impl Message {
                 add("gcm.n.e", "1");
                 add(&format!("gcm.n.{name}"), text);
             }
+        }
+        if let Some(badge) = self.badge {
+            add("gcm.n.notification_count", &badge.to_string());
         }
         for (name, value) in self.beside() {
             add(name, value);
@@ -111,6 +123,7 @@ mod tests {
             title: Some("Ana's boat".into()),
             body: None,
             link: Some("app://boats/7".into()),
+            badge: None,
             data: vec![("berth".into(), "7".into())],
         }
     }
@@ -124,8 +137,11 @@ mod tests {
         });
         assert_eq!(message().for_apple(), sent);
         let title = None;
-        let for_the_app = Message { title, ..message() }.for_apple();
-        assert_eq!(for_the_app["aps"], json!({ "content-available": 1 }));
+        let mut for_the_app = Message { title, ..message() };
+        let of_the_system = |message: &Message| message.for_apple()["aps"].clone();
+        assert_eq!(of_the_system(&for_the_app), json!({ "content-available": 1 }));
+        for_the_app.badge = Some(3);
+        assert_eq!(of_the_system(&for_the_app), json!({ "badge": 3 }));
     }
 
     #[test]

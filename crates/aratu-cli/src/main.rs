@@ -114,6 +114,12 @@ enum Command {
         body: Option<String>,
         #[arg(long, help = "The link that a tap on it opens the app with")]
         link: Option<String>,
+        #[arg(
+            long,
+            value_name = "COUNT",
+            help = "The number on the icon of the app, which Android has only with a title"
+        )]
+        badge: Option<u32>,
         #[arg(long, value_name = "NAME=VALUE", value_parser = pair, help = "What else is beside it")]
         data: Vec<(String, String)>,
         #[arg(
@@ -228,6 +234,7 @@ fn execute(command: Command) -> Result<()> {
             title,
             body,
             link,
+            badge,
             data,
             device,
             package,
@@ -237,6 +244,7 @@ fn execute(command: Command) -> Result<()> {
                 title,
                 body,
                 link,
+                badge,
                 data,
             };
             push::send(&project, device.as_deref(), &message)

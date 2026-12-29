@@ -33,8 +33,8 @@ static UNNotification *shown(NSString *title) {
     return found;
 }
 
-static void ask(NSString *boat) {
-    printf("send %s\n", boat.UTF8String);
+static void ask(NSString *what) {
+    printf("send %s\n", what.UTF8String);
 }
 
 static void waitUntilShown(NSString *title) {
@@ -63,7 +63,7 @@ static void runTests(void) {
     waitUntil(@"the app is open", ^BOOL { return elementLabeled(@"No news yet") != nil; });
     __block BOOL isAllowed = NO;
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionBadge
                                             | UNAuthorizationOptionProvisional
                           completionHandler:^(BOOL granted, __unused NSError *error) {
                               isAllowed = granted;
@@ -82,6 +82,13 @@ static void runTests(void) {
         return hasElementWith(@"Token, ") && !hasElementWith(@"None yet");
     });
 
+    ask(@"--badge 3");
+    waitUntil(@"the number is on the icon", ^BOOL {
+        id count = [UIApplication.sharedApplication valueForKey:@"applicationIconBadgeNumber"];
+        return [count integerValue] == 3;
+    });
+    ask(@"--body Low");
+    waitUntil(@"one without a title is in the app", ^BOOL { return hasElementWith(@"Low"); });
     ask(@"Aurora");
     waitUntil(@"a message is in the app", ^BOOL { return hasElementWith(@"Aurora"); });
     waitUntilShown(@"Aurora");
