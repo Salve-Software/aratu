@@ -5,6 +5,8 @@ use aratu_shell::{NativeView, view_of_material};
 use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
+use super::by_node::take_of;
+use super::few::sort_few;
 use super::flush::snap_from;
 use super::panes::Seal;
 use super::{Host, read};
@@ -94,7 +96,7 @@ impl NativeViews {
     }
 
     fn unmount(&mut self, node: usize) -> Option<MountedView> {
-        let view = self.by_node.remove(&node)?;
+        let view = take_of(&mut self.by_node, node)?;
         if view.shown().is_some() {
             self.changes.push((view.number, None));
         }
@@ -310,7 +312,7 @@ impl Host {
         let views = self.native_views.by_node.values();
         let views = views.filter(|view| view.material.is_none());
         let mut areas: Vec<_> = views.filter_map(hit_area).collect();
-        areas.sort_unstable_by_key(|(number, _)| *number);
+        sort_few(&mut areas, |(one, _), (other, _)| one < other);
         areas
     }
 

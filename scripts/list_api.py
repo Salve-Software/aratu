@@ -39,7 +39,7 @@ CORE = [
     ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
     ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
-    ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
+    ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Autofill Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
     ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
@@ -62,13 +62,15 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button round_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
 ]
 FEATURES = [
     ("system", "Values on the disk, secrets, links, sharing, photos, files and the clipboard"),
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
+    ("push", "Notifications that a server sends"),
+    ("refresh", "What the app does while nobody sees it"),
     ("camera", "Photos and a live preview"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
@@ -81,6 +83,8 @@ FEATURES = [
     ("web", "Web pages as elements"),
     ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]
+# Modules of `aratu` that are only there on one system.
+OF_ONE_SYSTEM = [("android", "On Android: Java of your own and of SDKs, called from Rust")]
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector", "geo"]
 # What is public for the crates of the framework, or for other languages.
@@ -318,6 +322,11 @@ def written():
         shown = [name for name in dict.fromkeys(names) if name not in UNSHOWN]
         lines = [line for name in shown for line in reader.lines_of(name, reader.public)] + reader.lines_of_modules()
         topics.append((word, f"{about}, in `aratu::{word}`, with the feature `{word}`", lines))
+    for word, about in OF_ONE_SYSTEM:
+        reader = Reader("", {**ui, word: Crate(word)})
+        public = {shown: (name, crate) for shown, name, crate in uses(reader.own.files[reader.own.folder / f"{word}.rs"])}
+        lines = [line for name in public for line in reader.lines_of(name, public)]
+        topics.append((word, f"{about}, in `aratu::{word}`", lines))
     first = first_lines()
     if first.keys() != {word for word, _, _ in topics}:
         sys.exit(f"docs/TOPICS.md has other topics: {' '.join(first.keys() ^ {word for word, _, _ in topics})}")

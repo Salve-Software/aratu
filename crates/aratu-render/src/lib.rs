@@ -7,6 +7,7 @@ mod changes;
 pub mod conformance;
 mod gpu;
 mod mirror;
+mod page_bounds;
 mod renderer;
 mod staging;
 
@@ -21,6 +22,7 @@ pub use changes::{
 };
 pub use gpu::{Arcs, Blend, Gpu, LayerConstants, Pass, Shader, TexelFormat};
 pub use mirror::{AtlasMirror, Columns, LayerMirror, SceneMirror, SlotChange, SlotStyle};
+pub use page_bounds::PageBounds;
 pub use renderer::{Renderer, SceneRenderer};
 pub use staging::Staging;
 

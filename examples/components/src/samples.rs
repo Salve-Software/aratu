@@ -19,9 +19,10 @@ mod looks;
 mod menu;
 mod nav_bar;
 mod number_field;
+mod paste_button;
 mod progress_bar;
 mod radio_group;
-mod refresh;
+mod refreshable;
 mod reorder;
 mod search_field;
 mod segmented;
@@ -76,6 +77,12 @@ const ACTIONS: &[Sample] = &[
         "An action that everyone knows by its icon. Screen readers say its name.",
         include_str!("samples/icon_button.rs"),
         icon_button::sample,
+    ),
+    sample(
+        "Paste button",
+        "Hands over what was copied. An iPhone draws it, and then asks nobody whether the app may.",
+        include_str!("samples/paste_button.rs"),
+        paste_button::sample,
     ),
     sample(
         "Menu",
@@ -230,8 +237,8 @@ const LISTS: &[Sample] = &[
     sample(
         "Pull to refresh",
         "Loads a list again when it is pulled down and let go.",
-        include_str!("samples/refresh.rs"),
-        refresh::sample,
+        include_str!("samples/refreshable.rs"),
+        refreshable::sample,
     ),
     sample(
         "Swipe actions",

@@ -365,6 +365,32 @@ fn runs_follow_changes_as_if_found_anew() {
     }
 }
 
+#[test]
+fn the_bounds_of_a_page_are_those_of_what_it_paints() {
+    let glass = QuadStyle::fill(Rgba::TRANSPARENT);
+    let mut boxes = Store::default();
+    boxes.insert(Rect::new(-500.0, 0.0, 2_000.0, 10.0), glass);
+    boxes.insert(Rect::new(10.0, 20.0, 30.0, 0.0), PLAIN);
+    for _ in 2..PAGE_SLOTS {
+        boxes.insert(Rect::new(20.0, 40.0, 5.0, 5.0), PLAIN);
+    }
+    boxes.insert(Rect::new(100.0, 900.0, 50.0, 60.0), SHADOW);
+    let mut plan = BoxPlan::default();
+    assert_eq!(plan.bounds(), None);
+    plan.sync(&boxes, VIEWPORT);
+
+    let [first, shadow] = [
+        Rect::new(10.0, 20.0, 30.0, 25.0),
+        Rect::new(94.0, 894.0, 62.0, 72.0),
+    ];
+    assert_eq!(plan.bounds(), Some(first.union(shadow)));
+    let pages = |sight| plan.pages_in(sight).collect::<Vec<_>>();
+    assert_eq!(pages(square(30.0)), [(0..PAGE_SLOTS, first)]);
+    let below = Rect::new(0.0, 890.0, 100.0, 5.0);
+    assert_eq!(pages(below), [(PAGE_SLOTS..PAGE_SLOTS + 1, shadow)]);
+    assert!(pages(Rect::new(0.0, 100.0, 400.0, 700.0)).is_empty());
+}
+
 fn start(layers: &[(Rect, QuadStyle, Placement)]) -> FrameBackdrop {
     let layers: Vec<_> = layers
         .iter()

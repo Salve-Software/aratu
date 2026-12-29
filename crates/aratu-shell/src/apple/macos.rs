@@ -6,11 +6,16 @@ use aratu_metal::host::{FieldText, after_host};
 
 use super::{State, waker_of};
 use crate::editor_mirror::EditorMirror;
+use crate::session::Session;
 use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
 
 thread_local! {
     static OUTCOME: RefCell<Option<Result<Report, Error>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn pass_fields<A: App>(session: &mut Session<A>, mirror: &mut EditorMirror) {
+    session.pass_input(mirror);
 }
 
 pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {

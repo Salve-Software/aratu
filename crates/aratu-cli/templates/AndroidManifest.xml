@@ -13,8 +13,8 @@
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">
         <meta-data android:name="dev.aratu.library" android:value="{library}" />
-        <activity
-            android:name="dev.aratu.AratuActivity"
+{passwords}        <activity
+            android:name="{activity}"
             android:exported="true"
             android:launchMode="singleTask"
             android:hardwareAccelerated="false"

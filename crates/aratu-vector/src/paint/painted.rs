@@ -1,15 +1,15 @@
 //! A drawing in pixels: only the part that it covers, and later only what changes in it.
 
+use super::areas::Areas;
 use super::canvas::Canvas;
-use crate::bounds::{Bounds, contains, intersection, union, whole_pixels};
-use crate::drawing::{bounds_of, changed_bounds, steps_of};
+use crate::bounds::{Bounds, contains, intersection, whole_pixels};
+use crate::drawing::{bounds_of, steps_of};
 use crate::{Affine, Drawing, Rasterizer};
 
 const LEAST_GROWTH: f32 = 64.0;
-const MOST_AREAS: usize = 4;
-// What another area costs, in pixels: the paths that go through it are followed once more.
+// What another area costs, in pixels: the lines that go through it are cut once more.
 const PIXELS_FOR_AN_AREA: f32 = 1_024.0;
-const PIXELS_FOR_A_STEP: f32 = 16.0;
+const PIXELS_FOR_A_STEP: f32 = 2.0;
 
 /// The part of a drawing's view that it covers, painted at a scale.
 #[derive(Clone, Debug)]
@@ -25,7 +25,7 @@ impl Painted {
         let map = drawing.map_at(scale);
         let area = drawing.covered(&map)?;
         let mut canvas = Canvas::new(area);
-        drawing.paint_in(area, &map, &mut canvas, rasterizer);
+        drawing.paint_in(&[area], &map, &mut canvas, rasterizer);
         Some(Self {
             canvas,
             scale,
@@ -41,10 +41,7 @@ impl Painted {
         now: &Drawing,
         rasterizer: &mut Rasterizer,
     ) -> Option<Self> {
-        let is_alike = before.size == now.size
-            && before.origin == now.origin
-            && before.gradients == now.gradients;
-        if !is_alike {
+        if before.size != now.size || before.origin != now.origin {
             return Self::new(now, self.scale, rasterizer);
         }
         let map = now.map_at(self.scale);
@@ -56,17 +53,14 @@ impl Painted {
             intersection(grown(area, covered), now.pixels_of_view(&map))?
         };
         let (mut canvas, mut changed) = (self.canvas.moved_to(area), self.changed);
-        changed.clear();
-        let worth = PIXELS_FOR_AN_AREA + PIXELS_FOR_A_STEP * steps_of(&now.items) as f32;
-        for bounds in changes(before, now, &map) {
-            if let Some(bounds) = intersection(whole_pixels(bounds), area) {
-                add_area(&mut changed, bounds, worth);
-            }
+        let mut areas = Areas::new(area);
+        now.changes_from(before, &map, &mut |bounds| areas.add(bounds));
+        let steps = steps_of(&now.items) as f32;
+        areas.join_into(PIXELS_FOR_AN_AREA + PIXELS_FOR_A_STEP * steps, &mut changed);
+        for area in &changed {
+            canvas.clear_in(*area);
         }
-        for part in &changed {
-            canvas.clear_in(*part);
-            now.paint_in(*part, &map, &mut canvas, rasterizer);
-        }
+        now.paint_in(&changed, &map, &mut canvas, rasterizer);
         if !is_enough {
             changed.clear();
             changed.push(area);
@@ -147,32 +141,6 @@ fn grown(area: Bounds, covered: Bounds) -> Bounds {
     [low, high]
 }
 
-fn changes(before: &Drawing, now: &Drawing, map: &Affine) -> impl Iterator<Item = Bounds> {
-    let count = before.items.len().max(now.items.len());
-    let pairs = (0..count).map(|at| (before.items.get(at), now.items.get(at)));
-    let changed = pairs.filter(|(before, now)| before != now);
-    changed.filter_map(|(before, now)| changed_bounds(before, now, map))
-}
-
-fn add_area(areas: &mut Vec<Bounds>, added: Bounds, worth: f32) {
-    let pixels = |[low, high]: Bounds| (high[0] - low[0]) * (high[1] - low[1]);
-    let mut added = added;
-    loop {
-        let wasted = |area: Bounds| pixels(union(area, added)) - pixels(area) - pixels(added);
-        let nearest = areas
-            .iter()
-            .enumerate()
-            .map(|(at, area)| (at, wasted(*area)));
-        let nearest = nearest.min_by(|(_, one), (_, other)| one.total_cmp(other));
-        match nearest {
-            Some((at, wasted)) if wasted <= worth || areas.len() == MOST_AREAS => {
-                added = union(areas.swap_remove(at), added);
-            }
-            _ => return areas.push(added),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -212,6 +180,74 @@ mod tests {
                     _ => Paint::Color([0, 1, 2].map(|_| self.below(256) as u8)),
                 },
                 opacity: [1.0, 0.4][self.below(2) as usize],
+            }
+        }
+
+        fn towers(&mut self) -> Shape {
+            let count = 1 + self.below(9);
+            let towers = (0..count).flat_map(|at| {
+                let [left, top] = [at as f32 * 6.3 + 0.4, self.point()[1]];
+                let round = [
+                    [left, top - 2.0],
+                    [left + 4.0, top - 2.0],
+                    [left + 4.0, top],
+                ];
+                let ends = [PathCommand::Line([left + 4.0, 33.0]), PathCommand::Close];
+                let start = [[left, 33.0], [left, top]];
+                let start = [PathCommand::Move(start[0]), PathCommand::Line(start[1])];
+                start
+                    .into_iter()
+                    .chain([PathCommand::Cubic(round)])
+                    .chain(ends)
+            });
+            Shape {
+                steps: towers.collect(),
+                map: [Affine::default(), Affine([0.9, 0.3, -0.3, 0.9, 4.0, -2.0])]
+                    [self.below(2) as usize],
+                ..self.shape()
+            }
+        }
+
+        // Another point for some steps, beside or over where it was, or anywhere.
+        fn nudge(&mut self, shape: &mut Shape) {
+            let way = self.below(3);
+            for step in &mut shape.steps {
+                if self.below(3) > 0 {
+                    continue;
+                }
+                let to = self.point();
+                let moved = |[x, y]: [f32; 2]| match way {
+                    0 => [x, to[1]],
+                    1 => [to[0], y],
+                    _ => to,
+                };
+                match step {
+                    PathCommand::Move(at) | PathCommand::Line(at) => *at = moved(*at),
+                    PathCommand::Quad([.., at]) | PathCommand::Cubic([.., at]) => *at = moved(*at),
+                    PathCommand::Close => {}
+                }
+            }
+        }
+
+        fn change_group(&mut self, group: &mut Group) {
+            let [one, other] = [self.point(), self.point()];
+            let whole = |point: [f32; 2]| point.map(|side| (side * 2.0).round() / 2.0);
+            let area = [0, 1].map(|end| {
+                let of = |side: usize| match end {
+                    0 => one[side].min(other[side]),
+                    _ => one[side].max(other[side]) + 1.0,
+                };
+                [of(0), of(1)]
+            });
+            match self.below(6) {
+                0 => group.area = None,
+                1 => group.area = Some(area),
+                2 => group.area = Some(area.map(whole)),
+                3 => match &mut group.stencils[..] {
+                    [stencil, ..] => self.change(&mut stencil.items),
+                    [] => group.opacity = 1.6 - group.opacity,
+                },
+                _ => self.change(&mut group.items),
             }
         }
 
@@ -295,8 +331,13 @@ mod tests {
         }
 
         fn change(&mut self, items: &mut Vec<Item>) {
-            let item = self.item();
-            match (self.below(8), items.last_mut()) {
+            let item = match self.below(4) {
+                0 => Item::Shape(self.towers()),
+                _ => self.item(),
+            };
+            match (self.below(14), items.last_mut()) {
+                (8.., Some(Item::Shape(shape))) => return self.nudge(shape),
+                (5.., Some(Item::Group(group))) => return self.change_group(group),
                 (0, Some(Item::Shape(line))) => {
                     line.steps.pop();
                     line.steps.push(self.step());
@@ -459,7 +500,7 @@ mod tests {
             drawing
         };
         let areas = |steps| changes_to(&drawing(steps, 0.0), &drawing(steps, 1.0), 4.0).len();
-        assert_eq!([areas(20), areas(2_000)], [2, 1]);
+        assert_eq!([areas(20), areas(20_000)], [2, 1]);
     }
 
     #[test]
@@ -470,7 +511,7 @@ mod tests {
         };
         let [before, now] = [1.0, 2.0].map(|by| dots([1_000.0, 400.0], places(by)));
         let changes = changes_to(&before, &now, 1.0);
-        assert!((2..=MOST_AREAS).contains(&changes.len()), "{changes:?}");
+        assert!((2..=16).contains(&changes.len()), "{changes:?}");
     }
 
     #[test]
@@ -497,16 +538,26 @@ mod tests {
         assert!(sizes.len() <= 12, "{sizes:?}");
     }
 
+    fn seeds(count: u32) -> std::ops::Range<u32> {
+        let asked = |name| std::env::var(name).ok()?.parse().ok();
+        let first = asked("FIRST_SEED").unwrap_or(0);
+        first..first + asked("SEEDS").unwrap_or(count)
+    }
+
     #[test]
     fn a_drawing_that_changes_ends_as_if_it_were_painted_anew() {
         let mut rasterizer = Rasterizer::default();
-        for seed in 0..60 {
+        for seed in seeds(120) {
             let mut dice = Dice(seed * 977 + 5);
             let mut before = drawing();
             let mut painted: Option<Painted> = None;
-            for step in 0..12 {
+            for step in 0..16 {
                 let mut now = before.clone();
-                dice.change(&mut now.items);
+                if dice.below(12) == 0 {
+                    now.gradients.rotate_left(1);
+                } else {
+                    dice.change(&mut now.items);
+                }
                 painted = match painted {
                     Some(painted) => painted.update(&before, &now, &mut rasterizer),
                     None => Painted::new(&now, 2.0, &mut rasterizer),

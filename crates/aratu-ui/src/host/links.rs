@@ -124,7 +124,7 @@ impl Host {
         let range = &self.handlers.links.get(&node)?.get(link.number)?.range;
         let label = self.label_of(node)?;
         let text = self.labels.system.as_ref()?;
-        let [left, top] = label.origin;
+        let [left, top] = self.labels.origin_in(node);
         let mut boxes = Vec::new();
         text.highlight(&label.paragraph, range.clone(), |rect| {
             boxes.push(rect.at(left + rect.x, top + rect.y));

@@ -181,6 +181,11 @@ impl Paragraph {
         (height - own).max(0.0) * self.content.style.vertical_align.part_before()
     }
 
+    /// Returns the width at which its rows wrap, if they do.
+    pub fn wraps_at(&self) -> Option<f32> {
+        self.width
+    }
+
     /// Returns the number of rows.
     pub fn rows(&self) -> usize {
         let styled = self.styled.as_ref();

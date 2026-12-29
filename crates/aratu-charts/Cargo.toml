@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 aratu-components.workspace = true
 aratu-ui.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

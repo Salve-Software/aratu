@@ -88,6 +88,27 @@ impl Shader {
         }
     }
 
+    // Whether nothing behind it shows through, at any point.
+    pub(crate) fn is_opaque(&self) -> bool {
+        let is_everywhere = match self {
+            Self::Radial { circles, .. } => {
+                let [([left, top], inner), ([x, y], outer)] = *circles;
+                (x - left).hypot(y - top) + inner < outer
+            }
+            Self::Solid(_) | Self::Linear { .. } | Self::Sweep { .. } => true,
+        };
+        let is_whole = |[.., alpha]: Color| alpha >= 1.0;
+        is_everywhere
+            && match (self, self.line()) {
+                (Self::Solid(color), _) => is_whole(*color),
+                (_, Some(line)) => {
+                    let mut stops = line.stops.iter();
+                    stops.len() > 0 && stops.all(|(_, color)| is_whole(*color))
+                }
+                (_, None) => false,
+            }
+    }
+
     pub(crate) fn line(&self) -> Option<&ColorStops> {
         match self {
             Self::Solid(_) => None,

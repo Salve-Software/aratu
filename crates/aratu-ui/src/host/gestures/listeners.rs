@@ -64,7 +64,7 @@ impl Host {
     }
 
     fn finger(&self, pointer: Pointer) -> Option<&Finger> {
-        let mut fingers = self.pointers.fingers.iter();
+        let mut fingers = self.pointers.fingers.iter().map(Box::as_ref);
         fingers.find(|finger| finger.pointer == pointer)
     }
 

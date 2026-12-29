@@ -1,7 +1,6 @@
 //! Packs the app as an `.aar`, with which an app in Java or Kotlin shows it.
 //! <https://developer.android.com/studio/projects/android-library#aar-contents>
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -10,8 +9,10 @@ use anyhow::Result;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
+use super::code::{self, Files};
 use super::package::{self, Contents};
 use super::sdk::Sdk;
+use super::sdks::Sdks;
 use super::{MIN_SDK, manifest, resources};
 use crate::cache::files_in;
 use crate::command::run;
@@ -20,8 +21,6 @@ use crate::project::Project;
 
 const MANIFEST: &str = "AndroidManifest.xml";
 const NAMES: &str = "R.txt";
-
-type FilesByPlace = BTreeMap<String, Vec<u8>>;
 
 pub(super) fn pack(
     project: &Project,
@@ -33,7 +32,8 @@ pub(super) fn pack(
     fs::create_dir_all(&parts)?;
     fs::write(parts.join(MANIFEST), manifest::render_library(project))?;
     let names = names_of_resources(project, sdk, &parts)?;
-    let classes = read_all(&package::compile_java(project, sdk, &parts)?)?;
+    let sdks = Sdks::of(project, &parts)?;
+    let classes = read_all(&code::compile(project, sdk, &sdks, &parts)?)?;
 
     let mut files = resources_in(&project.resources)?;
     if let Some(kept) = kept_resources(&names) {
@@ -46,7 +46,8 @@ pub(super) fn pack(
     }
     files.insert(MANIFEST.into(), fs::read(parts.join(MANIFEST))?);
     files.insert(NAMES.into(), names.into_bytes());
-    files.insert("proguard.txt".into(), rules_for(&classes).into_bytes());
+    let rules = code::rules_for(classes.keys().map(String::as_str));
+    files.insert("proguard.txt".into(), rules.into_bytes());
     files.insert("classes.jar".into(), zipped(&classes)?);
 
     let made = project.library_directory();
@@ -55,10 +56,20 @@ pub(super) fn pack(
     fs::write(&made, zipped(&files)?)?;
     let needs = format!("of the app that shows it has `minSdk {MIN_SDK}` or a later one");
     status("build.gradle", needs);
+    for artifact in &project.android_sdks.artifacts {
+        let needs = format!("of that app has `implementation(\"{artifact}\")` too");
+        status("build.gradle", needs);
+    }
+    for file in &project.android_sdks.files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let needs =
+            format!("of that app has `implementation(files(\"libs/{name}\"))` too, and the file");
+        status("build.gradle", needs);
+    }
     Ok(made)
 }
 
-fn zipped(files: &FilesByPlace) -> Result<Vec<u8>> {
+fn zipped(files: &Files) -> Result<Vec<u8>> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     for (place, content) in files {
         archive.start_file(place, SimpleFileOptions::default())?;
@@ -67,7 +78,7 @@ fn zipped(files: &FilesByPlace) -> Result<Vec<u8>> {
     Ok(archive.finish()?.into_inner())
 }
 
-fn read_all(directory: &Path) -> Result<FilesByPlace> {
+fn read_all(directory: &Path) -> Result<Files> {
     let read = |file: PathBuf| {
         let inside = file.strip_prefix(directory)?.iter();
         let place: Vec<_> = inside.map(|part| part.to_string_lossy()).collect();
@@ -76,8 +87,8 @@ fn read_all(directory: &Path) -> Result<FilesByPlace> {
     files_in(directory)?.into_iter().map(read).collect()
 }
 
-fn resources_in(directories: &[PathBuf]) -> Result<FilesByPlace> {
-    let mut resources = FilesByPlace::new();
+fn resources_in(directories: &[PathBuf]) -> Result<Files> {
+    let mut resources = Files::new();
     for (number, directory) in directories.iter().enumerate() {
         for (mut place, content) in read_all(directory)? {
             if place.starts_with("values") {
@@ -118,16 +129,6 @@ fn kept_resources(names: &str) -> Option<String> {
     (!references.is_empty()).then_some(element)
 }
 
-// The native code finds these classes by their names.
-fn rules_for(classes: &FilesByPlace) -> String {
-    let packages = classes.keys().filter_map(|class| class.rsplit_once('/'));
-    let packages: BTreeSet<String> = packages
-        .map(|(package, _)| package.replace('/', "."))
-        .collect();
-    let rule = |package: &String| format!("-keep class {package}.* {{ *; }}\n");
-    packages.iter().map(rule).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,9 +140,8 @@ mod tests {
             "dev/aratu/Around$1.class",
             "dev/aratu/media/Sounds.class",
         ];
-        let classes = classes.map(|class| (class.to_owned(), Vec::new())).into();
         let rules = "-keep class dev.aratu.* { *; }\n-keep class dev.aratu.media.* { *; }\n";
-        assert_eq!(rules_for(&classes), rules);
+        assert_eq!(code::rules_for(classes.into_iter()), rules);
 
         let names = "int drawable aratu_play 0x7f010000\nint[] styleable Bar { 0x7f020000 }\n\
             int styleable Bar_size 0\nint string aratu_name 0x7f030000\n";

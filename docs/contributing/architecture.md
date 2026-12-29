@@ -30,11 +30,13 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-macros`        | `words!`, which checks what an app says in each language      |                      |
 | `aratu-ui`            | elements, gestures, lists, animation, text input              | shell, text, layout… |
 | `aratu-components`    | buttons, fields, sheets, tabs… with one theme                 | ui                   |
-| `aratu-web`           | the web view of the system as an element                      | ui, android          |
+| `aratu-web`           | the web view of the system as an element                      | ui, system, android  |
 | `aratu-system`        | links, sharing, clipboard, photos, kept values and secrets    | ui, android          |
 | `aratu-auth`          | signing in with the browser of the system                     | ui, android          |
 | `aratu-biometrics`    | the face, the finger or the code of who holds the phone       | ui, system, android  |
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
+| `aratu-push`          | notifications that a server sends                             | notifications, refresh, ui, metal, android |
+| `aratu-refresh`       | what an app does while nobody sees it                         | ui, metal, android   |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |

@@ -20,6 +20,8 @@ mod order;
 mod other_commands;
 mod output;
 mod project;
+mod push;
+mod refresh;
 mod rough_location;
 mod run;
 mod session;
@@ -103,7 +105,47 @@ enum Command {
         )]
         library: bool,
     },
-    #[command(about = "Writes what a site needs so that its addresses open the app")]
+    #[command(
+        about = "Sends the app on a simulator or an emulator a notification, as its server does"
+    )]
+    Push {
+        #[arg(help = "What it says first [default: nothing, and only the app hears of it]")]
+        title: Option<String>,
+        #[arg(long, help = "What it says under that")]
+        body: Option<String>,
+        #[arg(long, help = "The link that a tap on it opens the app with")]
+        link: Option<String>,
+        #[arg(
+            long,
+            value_name = "COUNT",
+            help = "The number on the icon of the app, which Android has only with a title"
+        )]
+        badge: Option<u32>,
+        #[arg(long, value_name = "NAME=VALUE", value_parser = pair, help = "What else is beside it")]
+        data: Vec<(String, String)>,
+        #[arg(
+            short,
+            long,
+            help = "`ios`, `android`, or the name of a device [default: the one that runs]"
+        )]
+        device: Option<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+    },
+    #[command(
+        about = "Wakes the app on a simulator or an emulator for its work without a screen, as the system does"
+    )]
+    Refresh {
+        #[arg(
+            short,
+            long,
+            help = "`ios`, `android`, or the name of a device [default: the one that runs]"
+        )]
+        device: Option<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+    },
+    #[command(about = "Writes what a site needs to open the app and to share its passwords")]
     Links {
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
@@ -162,6 +204,12 @@ fn main() -> ExitCode {
     }
 }
 
+fn pair(text: &str) -> Result<(String, String), String> {
+    let pair = text.split_once('=');
+    let (name, value) = pair.ok_or("it is a name and a value, as in `berth=7`")?;
+    Ok((name.into(), value.into()))
+}
+
 fn execute(command: Command) -> Result<()> {
     match command {
         Command::New { path, identifier } => new::create(&path, identifier),
@@ -195,6 +243,28 @@ fn execute(command: Command) -> Result<()> {
             let path = build::build(&project, platform, to, &profile)?;
             println!("{}", path.display());
             Ok(())
+        }
+        Command::Push {
+            title,
+            body,
+            link,
+            badge,
+            data,
+            device,
+            package,
+        } => {
+            let project = Project::load(package.as_deref())?;
+            let message = push::Message {
+                title,
+                body,
+                link,
+                badge,
+                data,
+            };
+            push::send(&project, device.as_deref(), &message)
+        }
+        Command::Refresh { device, package } => {
+            refresh::wake(&Project::load(package.as_deref())?, device.as_deref())
         }
         Command::Links { package, check } => {
             let project = Project::load(package.as_deref())?;

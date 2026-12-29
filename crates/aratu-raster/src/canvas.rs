@@ -145,7 +145,9 @@ impl Area {
 
     /// Returns whether all of another is in it.
     pub fn has(&self, other: &Self) -> bool {
-        self.around(other) == *self
+        let holds =
+            |own: &Range<i32>, other: &Range<i32>| own.start <= other.start && other.end <= own.end;
+        other.is_empty() || (holds(&self.across, &other.across) && holds(&self.down, &other.down))
     }
 
     /// Returns the smallest area with both in it.

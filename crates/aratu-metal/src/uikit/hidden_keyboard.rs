@@ -72,11 +72,14 @@ pub(super) fn is_quiet() -> bool {
     IS_QUIET.get()
 }
 
+pub(super) fn is_gone() -> bool {
+    STAGE.get() != Stage::Shown
+}
+
 pub(super) fn view_instead() -> Option<Retained<AnyObject>> {
     // SAFETY: `UIView` has `new`, and UIKit asks for this view on the main thread.
     let empty = || unsafe { msg_send![class!(UIView), new] };
-    let is_hidden = STAGE.get() != Stage::Shown;
-    is_hidden.then(|| NOTHING.with(|nothing| nothing.get_or_init(empty).clone()))
+    is_gone().then(|| NOTHING.with(|nothing| nothing.get_or_init(empty).clone()))
 }
 
 pub(super) fn quietly(change_focus: impl FnOnce()) {

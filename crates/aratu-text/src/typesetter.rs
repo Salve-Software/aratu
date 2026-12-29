@@ -4,6 +4,7 @@ use aratu_fonts::FontFamily;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::fonts::{FontRequest, Fonts};
+use crate::known_styles::KnownStyles;
 use crate::lines::optimal::Break;
 use crate::lines::shaped_row::ShapedRow;
 use crate::paragraph::Content;
@@ -21,6 +22,7 @@ pub(crate) struct Typesetter {
     pub(crate) family: Option<&'static FontFamily>,
     pub(crate) fonts: Fonts,
     pub(crate) styles: Vec<FontStyle>,
+    pub(crate) known: KnownStyles,
     pub(crate) words: WordCache,
     pub(crate) scale: f32,
     breaks: Vec<Break>,
@@ -33,6 +35,7 @@ impl Typesetter {
             family: None,
             fonts: Fonts::new(),
             styles: Vec::new(),
+            known: KnownStyles::default(),
             words: WordCache::default(),
             scale: 1.0,
             breaks: Vec::new(),
@@ -42,9 +45,8 @@ impl Typesetter {
 
     pub(crate) fn choose_fonts(&mut self, content: &mut Content) {
         let (style, is_mirrored) = (content.style, content.is_mirrored);
-        content.font_style = self.font_style(style);
-        let own = self.fonts.tracking(self.first_font(content), style.size);
-        content.tracking = own + style.letter_spacing_ems();
+        let settled = self.settle(&style);
+        (content.font_style, content.tracking) = (settled.font_style, settled.tracking);
         content.style_runs.clear();
         if let Some(icon) = content.icon {
             content.style_runs.make().push(StyleRun {

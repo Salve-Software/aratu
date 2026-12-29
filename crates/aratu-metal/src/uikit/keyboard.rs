@@ -1,6 +1,6 @@
 //! Follows the keyboard, so that the content moves with it.
 
-use objc2::DefinedClass;
+use objc2::{DefinedClass, Message};
 use objc2_quartz_core::CAMediaTiming;
 use std::ptr::NonNull;
 
@@ -15,7 +15,7 @@ use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransac
 use super::keyboard_drag::add_dragger;
 use super::notifications::observe;
 use super::view::AratuView;
-use super::{VIEW, hidden_keyboard};
+use super::{VIEW, editor, hidden_keyboard};
 use crate::host::turns::each_app;
 use crate::host::{after_host, with_host};
 use crate::slide;
@@ -49,7 +49,7 @@ pub(super) fn observe_keyboard() {
         });
     });
     let left = RcBlock::new(|_: NonNull<AnyObject>| {
-        each_app(|| after_host(hidden_keyboard::keyboard_left));
+        each_app(|| after_host(keyboard_left));
     });
     // SAFETY: UIKit has both names.
     let [changes, leaves] = unsafe {
@@ -62,16 +62,27 @@ pub(super) fn observe_keyboard() {
     observe(leaves, &left);
 }
 
-fn keyboard_moves(duration: f64) {
+pub(super) fn keyboard_moves(duration: f64) {
     let Some(view) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
     if !view.ivars().has_dragger.replace(true) {
         add_dragger(&view);
     }
+    if let Some([_, covered]) = view.probe_heights() {
+        view.keyboard_told(covered);
+    }
     if !view.animate_with_keyboard() {
         view.follow_keyboard_for(duration);
         with_host(|host| host.woken());
+    }
+}
+
+fn keyboard_left() {
+    hidden_keyboard::keyboard_left();
+    let view = VIEW.with_borrow(Clone::clone);
+    if let Some(view) = view.filter(|view| !view.is_keyboard_shown()) {
+        view.set_covered_height(0.0);
     }
 }
 
@@ -137,19 +148,28 @@ impl AratuView {
         };
         let before = self.bottom_inset();
         self.ivars().follow_until.set(0.0);
-        self.set_covered_height(end);
+        self.set_covered_height(self.with_row_to_come(end));
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
+        let is_gone = end <= self.safe_area().bottom;
         let animation = self.keyboard_animation();
-        match &animation {
+        let like = animation.filter(|animation| self.is_new(animation) || is_gone);
+        match &like {
             Some(like) => slide::animate_along(like, self.bottom_inset() - before, lay_out),
             None => lay_out(),
         }
-        let vanishes = animation.is_some_and(|animation| animation.beginTime() != 0.0);
-        if vanishes {
+        if is_gone && like.is_some_and(|like| like.beginTime() != 0.0) {
             CATransaction::flush();
         }
         true
+    }
+
+    // UIKit adds none for a step that it makes at once, as for a row that comes over the keys.
+    fn is_new(&self, animation: &CABasicAnimation) -> bool {
+        let last = &self.ivars().last_animation;
+        let last = last.replace(Some(animation.retain()));
+        let is_last = last.is_some_and(|last| std::ptr::eq(&raw const *last, animation));
+        !is_last && animation.beginTime() == 0.0
     }
 
     fn keyboard_animation(&self) -> Option<Retained<CABasicAnimation>> {
@@ -176,7 +196,7 @@ impl AratuView {
         covered.is_some_and(|height| height > self.safe_area().bottom)
     }
 
-    fn bottom_inset(&self) -> CGFloat {
+    pub(super) fn bottom_inset(&self) -> CGFloat {
         self.safe_area()
             .bottom
             .max(self.ivars().keyboard_height.get())
@@ -218,6 +238,7 @@ impl AratuView {
     fn follow_keyboard_for(&self, duration: f64) {
         let until = CACurrentMediaTime() + duration + 0.1;
         self.ivars().follow_until.set(until);
+        self.ivars().follow_from.set(self.bottom_inset());
     }
 
     pub(super) fn follow_keyboard(&self) {
@@ -225,18 +246,26 @@ impl AratuView {
         if until == 0.0 {
             return;
         }
-        let Some([now, end]) = self.probe_heights() else {
+        let Some([now, end]) = self.guide_heights() else {
             return self.ivars().follow_until.set(0.0);
         };
         if now == end && CACurrentMediaTime() >= until {
             self.ivars().follow_until.set(0.0);
         }
-        self.set_covered_height(now);
+        let whole = self.ivars().follow_from.get() - end;
+        let part_left = if now == end { 0.0 } else { (now - end) / whole };
+        let covered = now + editor::bar_to_come() * (1.0 - part_left.clamp(0.0, 1.0));
+        self.set_covered_height(self.with_row_to_come(covered));
         // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
         unsafe { msg_send![self, layoutIfNeeded] }
     }
 
     fn probe_heights(&self) -> Option<[CGFloat; 2]> {
+        let heights = self.guide_heights()?;
+        Some(heights.map(|height| height + editor::bar_to_come()))
+    }
+
+    fn guide_heights(&self) -> Option<[CGFloat; 2]> {
         let probe = self.ivars().probe.borrow().clone()?;
         // SAFETY: `UIView` and `CALayer` have these getters, with these types.
         unsafe {

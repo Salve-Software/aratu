@@ -42,6 +42,8 @@ mod insets;
 mod keyboard_animation;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_drag;
+#[cfg(any(target_os = "android", test))]
+mod late_edits;
 mod locale;
 mod native;
 mod network;
@@ -66,6 +68,11 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+#[cfg(target_os = "android")]
+use android::requests::{PassForm, pass_form};
+#[cfg(target_os = "ios")]
+use apple::ios::{PassForm, pass_form};
+
 #[cfg(all(target_os = "android", feature = "hosted"))]
 #[doc(hidden)]
 pub use android::open_in_activity;
@@ -84,11 +91,13 @@ pub use aratu_fonts::FontFamily;
 #[doc(hidden)]
 #[cfg(target_vendor = "apple")]
 pub use aratu_metal::locale as written;
+#[cfg(target_os = "ios")]
+pub use aratu_metal::uikit::{PasteButton, PasteLook};
 pub use bars::{BarIcons, set_bar_icons, set_bars_hidden};
 pub use haptic::{Haptic, haptic};
 pub use input::{
-    BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
-    ReturnKey, StyledInput, TextInput, TracePoint,
+    Autofill, BackEdge, BackPreview, Capitalize, EditState, FillableField, FormEvent, Input, Key,
+    Keyboard, Modifiers, Pointer, ReturnKey, StyledInput, TextInput, TracePoint,
 };
 pub use insets::Insets;
 pub use locale::{
@@ -366,6 +375,10 @@ pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
+    #[cfg(target_vendor = "apple")]
+    pub(crate) pass_input: Option<apple::PassInput>,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) form: Option<(PassForm, Vec<FormEvent>)>,
     pub(crate) shows_keyboard: Option<bool>,
     pub(crate) access_changed: bool,
     pub(crate) screen: bool,
@@ -426,7 +439,23 @@ impl Cx<'_> {
 
     /// Sets the focused text field, or `None`.
     pub fn set_text_input(&mut self, input: Option<TextInput>) {
+        #[cfg(target_vendor = "apple")]
+        {
+            self.requests.pass_input = Some(apple::PASS_INPUT);
+        }
         self.requests.text_input = Some(input);
+    }
+
+    /// Tells what happens to the fields that the phone may fill in. A computer fills in nothing.
+    pub fn follow_form(&mut self, events: Vec<FormEvent>) {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let form = &mut self.requests.form;
+            let (_, all) = form.get_or_insert((pass_form as PassForm, Vec::new()));
+            all.extend(events);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        drop(events);
     }
 
     /// Shows the soft keyboard for the focused field again.

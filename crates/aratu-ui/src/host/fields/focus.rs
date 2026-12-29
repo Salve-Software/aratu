@@ -28,7 +28,7 @@ impl Host {
         let pane = self.panes.of_layer.get(field.layer);
         let point = pane.and_then(|pane| self.to_content(pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
-        let [left, top] = label.origin;
+        let [left, top] = self.labels.origin_in(field.words);
         let shown = text.position_at(&label.paragraph, x - left, y - top);
         Position {
             byte: field.to_typed(shown.byte),

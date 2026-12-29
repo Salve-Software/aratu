@@ -52,7 +52,8 @@ impl TextSystem {
 
     /// Sets the platform that provides fallback fonts and the glyphs Aratu cannot draw.
     pub fn with_platform(mut self, platform: Platform) -> Self {
-        self.typesetter.get_mut().fonts.platform = platform;
+        let typesetter = self.typesetter.get_mut();
+        typesetter.change(|own| own.fonts.platform = platform);
         self.glyphs.tones = platform.letter_gamma.map(Tones::new);
         self
     }
@@ -60,7 +61,8 @@ impl TextSystem {
     /// Takes another upright and another italic font for the interface font, before a text is laid out: those
     /// of a phone, for what was done on it.
     pub fn with_interface(mut self, files: [PathBuf; 2]) -> Self {
-        self.typesetter.get_mut().fonts.set_interface(files);
+        let typesetter = self.typesetter.get_mut();
+        typesetter.change(|own| own.fonts.set_interface(files));
         self
     }
 
@@ -73,26 +75,28 @@ impl TextSystem {
 
     /// Sets the default family of what is laid out from now on; `None` is the interface font.
     pub fn set_family(&mut self, family: Option<&'static FontFamily>) {
-        self.typesetter.get_mut().family = family;
+        self.typesetter.get_mut().change(|own| own.family = family);
     }
 
     /// Sets what the user adds to the weight of every text, for what is laid out from now on.
     pub fn set_added_weight(&mut self, added: i16) {
-        self.typesetter.get_mut().fonts.added_weight = added;
+        let typesetter = self.typesetter.get_mut();
+        typesetter.change(|own| own.fonts.added_weight = added);
     }
 
     /// Sets how many pixels a point has, for what is laid out from now on. Returns whether what was
     /// laid out before has another size than it would have now.
     pub fn set_scale(&mut self, scale: f32) -> bool {
         let typesetter = self.typesetter.get_mut();
-        let before = std::mem::replace(&mut typesetter.scale, scale);
+        let before = typesetter.scale;
+        typesetter.change(|own| own.scale = scale);
         let snaps_letters = || typesetter.styles.iter().any(|style| style.snaps_letters);
         before != scale && (typesetter.fonts.platform.has_whole_pixel_rows || snaps_letters())
     }
 
     /// Returns the height of a row of a text in this style, in points.
     pub fn line_height(&mut self, style: TextStyle) -> f32 {
-        self.typesetter.get_mut().row_height(style)
+        self.typesetter.get_mut().settle(&style).row_box.height
     }
 
     /// Forgets the drawn glyphs, which are in the scene that `emit` got, to go on with another.

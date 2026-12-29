@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Fit, HitTest, ImageSource, ImageState, Length, Memo, Side, Signal, column,
-    display_scale, effect, image, memo, on_cleanup, preload_image, signal,
+    Element, Fit, HitTest, ImageSource, ImageState, Length, Memo, Side, Signal, column, effect,
+    image, memo, on_cleanup, preload_image, signal,
 };
 use rustc_hash::FxHashMap;
 
@@ -152,7 +152,8 @@ impl Ground {
     fn sheet(&self, sheet: Sheet, cover: Memo<Cover>) -> Element {
         let spots = self.of_sheet(sheet.z, cover);
         let is_covered = memo(move || cover.with(|cover| cover.is_whole && sheet.z < cover.z));
-        let (look, side) = (self.camera.look, self.tiles.side);
+        let (camera, side) = (self.camera, self.tiles.side);
+        let look = camera.look;
         let times = move || width_at(look.get().zoom - f64::from(sheet.z)) / f64::from(side);
         let (book, image) = (self.book.clone(), Rc::clone(&self.tiles.image));
         let tile = move |spot: Spot| {
@@ -161,10 +162,7 @@ impl Ground {
             tile.absolute().left(place[0]).top(place[1])
         };
         around_the_middle()
-            .offset(move || {
-                let place = look.get().on_screen(sheet.point());
-                in_whole_pixels(place, times() == 1.0 && look.get().bearing == 0.0)
-            })
+            .offset(move || camera.place_along(sheet.point()))
             .scale(move || times() as f32)
             .rotation(move || -look.get().bearing as f32)
             .opacity(move || if is_covered.get() { 0.0 } else { 1.0 })
@@ -209,13 +207,6 @@ pub(crate) fn around_the_middle() -> Element {
         .size(0.0, 0.0)
         .length(Side::Left, Length::Fraction(0.5))
         .length(Side::Top, Length::Fraction(0.5))
-}
-
-// Where it is as large and as upright as it was made, each of its pixels is one of the screen.
-pub(crate) fn in_whole_pixels(place: [f64; 2], is_as_made: bool) -> [f32; 2] {
-    let scale = f64::from(display_scale());
-    let whole = |side: f64| (side * scale).round() / scale;
-    place.map(|side| (if is_as_made { whole(side) } else { side }) as f32)
 }
 
 fn tile(spot: Spot, source: ImageOf, book: &Book) -> Element {

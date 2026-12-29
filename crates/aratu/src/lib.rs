@@ -1,5 +1,7 @@
 //! Apps for iOS, Android and the desktop, with one code base in Rust.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod prelude;
 
 #[cfg(feature = "auth")]
@@ -24,6 +26,10 @@ pub use aratu_maps as maps;
 pub use aratu_media as media;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
+#[cfg(feature = "push")]
+pub use aratu_push as push;
+#[cfg(feature = "refresh")]
+pub use aratu_refresh as refresh;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
 #[cfg(feature = "transfers")]
@@ -60,6 +66,10 @@ pub fn run_with(
 fn prepare() {
     #[cfg(feature = "notifications")]
     notifications::prepare();
+    #[cfg(feature = "push")]
+    push::prepare();
+    #[cfg(feature = "refresh")]
+    refresh::prepare();
     #[cfg(feature = "transfers")]
     transfers::prepare();
 }

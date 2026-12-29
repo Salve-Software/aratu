@@ -5,8 +5,8 @@ mod search;
 mod secret;
 
 use aratu_ui::{
-    Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, Phrase, ReturnKey,
-    Selection, Signal, Words, column, effect, memo, signal, text, text_area, text_input,
+    Autofill, Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, Phrase,
+    ReturnKey, Selection, Signal, Words, column, effect, memo, signal, text, text_area, text_input,
 };
 
 use crate::disabled::{Condition, Disabled};
@@ -63,6 +63,7 @@ pub fn multiline_text_field(value: Signal<String>) -> TextField {
 #[track_caller]
 pub fn search_field(value: Signal<String>) -> TextField {
     let input = text_input(value)
+        .autofill(Autofill::Off)
         .placeholder(Phrase::Search.text())
         .return_key(ReturnKey::Search);
     TextField {
@@ -102,18 +103,28 @@ impl TextField {
         self
     }
 
+    /// Says what the field is for, such as `Autofill::OneTimeCode`, so that the phone offers what it knows,
+    /// and saves a password. A `secure` field needs no word, nor the field for the user name before it.
+    pub fn autofill(mut self, autofill: Autofill) -> Self {
+        self.input = self.input.autofill(autofill);
+        self.is_secret |= autofill.is_password();
+        self
+    }
+
     pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
         self.input = self.input.keyboard(keyboard);
         self
     }
 
-    /// Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
+    /// Sets which letters the soft keyboard starts in capitals: those of sentences, if not set, or what
+    /// suits what the field is for.
     pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
         self.input = self.input.capitalize(capitalize);
         self
     }
 
-    /// Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+    /// Sets whether the system corrects what is typed. It does, unless the keyboard is a special one or the
+    /// phone fills in the field.
     pub fn autocorrect(mut self, autocorrect: bool) -> Self {
         self.input = self.input.autocorrect(autocorrect);
         self
@@ -352,6 +363,22 @@ mod tests {
         app.settle();
         assert_eq!(app.read(), ["Email"]);
         assert_eq!(email.get(), "ana@example.com");
+    }
+
+    #[test]
+    fn a_form_to_sign_in_is_filled_in_without_a_word() {
+        let [email, password] = [signal(String::new()), signal(String::new())];
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            column()
+                .fill()
+                .child(text_field(email).label("Email"))
+                .child(search_field(signal(String::new())))
+                .child(text_field(password).label("Password").secure())
+        });
+        app.tap("Password");
+        let known = [(Autofill::Username, "ana"), (Autofill::Password, "tide")];
+        app.autofill(&known);
+        assert_eq!((email.get(), password.get()), ("ana".into(), "tide".into()));
     }
 
     #[test]

@@ -1,0 +1,15 @@
+{
+  "project_info": {
+    "project_number": "100000000000",
+    "project_id": "aratu-push-example"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:100000000000:android:0123456789abcdef",
+        "android_client_info": { "package_name": "dev.aratu.push" }
+      },
+      "api_key": [{ "current_key": "A-key-of-no-project-0000000000000000000" }]
+    }
+  ]
+}

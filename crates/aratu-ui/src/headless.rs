@@ -2,6 +2,7 @@
 
 pub(crate) mod device;
 mod elsewhere;
+pub(crate) mod filling;
 mod launch;
 pub(crate) mod live;
 mod out_of_sight;
@@ -28,7 +29,7 @@ use aratu_shell::{
 
 use crate::element::source::Source;
 use crate::host::pictures::decoded::is_any_decoding;
-use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
+use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling, text_input};
 use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
@@ -59,6 +60,7 @@ pub struct Headless {
     finger: [f32; 2],
     tapped: Option<u64>,
     phone: Phone,
+    has_ended: bool,
 }
 
 impl Headless {
@@ -111,6 +113,7 @@ impl Headless {
             finger: [0.0; 2],
             tapped: None,
             phone: Phone::default(),
+            has_ended: false,
         }
     }
 
@@ -178,6 +181,12 @@ impl Headless {
 
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// Lends the scene to what shows it, which marks its changes as seen.
+    #[doc(hidden)]
+    pub fn lend_scene(&mut self, show: impl FnOnce(&mut Scene)) {
+        show(&mut self.scene);
     }
 
     /// Goes back. Returns `false` when the app would be left.
@@ -282,6 +291,7 @@ impl Headless {
         environment::set_appearance(self.shown_appearance());
         self.lay_out();
         self.cover_app();
+        filling::hear(text_input::take_form_events());
     }
 
     fn forget_the_phone() {

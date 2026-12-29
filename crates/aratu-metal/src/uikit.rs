@@ -11,9 +11,11 @@ mod hidden_keyboard;
 mod hosted;
 mod keyboard;
 mod keyboard_drag;
+mod keyboard_row;
 mod loupe;
 mod menu;
 mod notifications;
+mod paste;
 mod pen;
 mod preferences;
 mod scenes;
@@ -43,21 +45,27 @@ pub use access::{
 };
 pub use appearance::update_appearance;
 pub use bars::{set_bars_hidden, set_status_bar};
-pub use editor::{edit, stop_editing};
+pub use editor::{FormField, edit, end_form, leave_done_fields, show_form, stop_editing};
 pub use hidden_keyboard::{hide_keyboard, show_keyboard};
 #[cfg(hosted)]
 pub use hosted::{around, open_view};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
+pub use paste::{PasteButton, PasteLook};
 pub use pen::{next_presentation, set_shows_sooner};
+#[doc(hidden)]
+pub use scenes::add_to_delegate;
 pub use scenes::run;
 
-/// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`, its
-/// `UIReturnKeyType`, autocorrection, secure entry and lines.
+/// How UIKit edits a field: with which `UITextInputTraits`, in how many lines, with which button over a
+/// keyboard that has no return key, and with the number of one that it may fill in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTraits {
+    pub number: Option<u32>,
+    pub content: Option<&'static str>,
     pub keyboard: isize,
+    pub button: Option<&'static str>,
     pub capitals: isize,
     pub return_key: isize,
     pub corrects: bool,

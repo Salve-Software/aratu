@@ -37,6 +37,7 @@ import java.util.function.Consumer;
  */
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
+    private static final String LINK_BESIDE_A_NOTIFICATION = "link";
     private static final int LIGHT_ICONS = 1;
     private static final int DARK_ICONS = 2;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
@@ -239,9 +240,16 @@ public final class AratuDelegate {
         }
     }
 
+    // Firebase opens the app with what the server put beside a notification. The list of the apps that
+    // were open has the first intent of each, whose link was opened long ago.
     private static String linkOf(Intent intent) {
-        boolean hasLink = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
-        return hasLink ? intent.getDataString() : null;
+        boolean isOld = intent == null
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (isOld) {
+            return null;
+        }
+        return Intent.ACTION_VIEW.equals(intent.getAction())
+                ? intent.getDataString() : intent.getStringExtra(LINK_BESIDE_A_NOTIFICATION);
     }
 
     public void onNewIntent(Intent intent) {
@@ -306,11 +314,25 @@ public final class AratuDelegate {
     }
 
     void startEditing(String text, int anchor, int cursor, int inputType, int action,
-            boolean editable, boolean hasStyles) {
+            boolean editable, boolean hasStyles, int field, int number) {
         activity.runOnUiThread(() -> {
             editor.setHasStyles(hasStyles);
-            editor.start(text, anchor, cursor, inputType, action, editable);
+            editor.fillable.enter(field);
+            editor.start(text, anchor, cursor, inputType, action, editable, number);
         });
+    }
+
+    void showFields(int[] numbers, String[] texts) {
+        activity.runOnUiThread(() -> editor.fillable.show(numbers, texts));
+    }
+
+    void moveField(int number, int left, int top, int right, int bottom) {
+        Rect place = new Rect(left, top, right, bottom);
+        activity.runOnUiThread(() -> editor.fillable.move(number, place));
+    }
+
+    void saveFields() {
+        activity.runOnUiThread(() -> editor.fillable.save());
     }
 
     void stopEditing() {

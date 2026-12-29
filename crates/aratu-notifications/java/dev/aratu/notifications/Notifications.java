@@ -9,7 +9,7 @@ import android.content.Intent;
 import android.net.Uri;
 
 /** Shows notifications, now or with an alarm. */
-final class Notifications {
+public final class Notifications {
     private static final String CHANNEL = "default";
     private static final String ICON = "aratu_notification";
 
@@ -26,11 +26,20 @@ final class Notifications {
         }
     }
 
-    static void show(Context context, Reminder reminder) {
-        NotificationManager manager = managerOf(context);
+    /** Shows a notification now, also while the app has no screen. The link may be null. */
+    public static void show(Context context, String id, String title, String body, String link) {
+        show(context, new Reminder(id, title, body, link, Schedule.after(0)));
+    }
+
+    /** Makes the channel of the app, which the user finds in the settings by its name. */
+    public static void createChannel(Context context) {
         CharSequence appName = context.getApplicationInfo().loadLabel(context.getPackageManager());
-        manager.createNotificationChannel(new NotificationChannel(
+        managerOf(context).createNotificationChannel(new NotificationChannel(
                 CHANNEL, appName, NotificationManager.IMPORTANCE_HIGH));
+    }
+
+    static void show(Context context, Reminder reminder) {
+        createChannel(context);
         int icon = context.getResources()
                 .getIdentifier(ICON, "drawable", context.getPackageName());
         Notification notification = new Notification.Builder(context, CHANNEL)
@@ -41,7 +50,11 @@ final class Notifications {
                 .setContentIntent(openApp(context, reminder))
                 .setAutoCancel(true)
                 .build();
-        manager.notify(reminder.id, 0, notification);
+        managerOf(context).notify(reminder.id, 0, notification);
+    }
+
+    static void dismissAll(Context context) {
+        managerOf(context).cancelAll();
     }
 
     static void cancel(Context context, String id) {

@@ -7,7 +7,9 @@ use std::slice;
 use anyhow::Result;
 
 use super::sdk::Sdk;
-use super::{languages, launch};
+use super::sdks::Sdks;
+use super::sdks::archive::Parts;
+use super::{firebase, languages, launch, passwords};
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::icon::Icon;
@@ -34,7 +36,18 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
     let directory = parts.join("network");
     remake_folder(&directory, "", &[], || write_local_servers(&directory))?;
     compiled.push(compile_directory(&directory, "servers", sdk, parts)?);
+    if let Some(file) = &project.android_sdks.google_services {
+        let (directory, identifier) = (parts.join("firebase"), &project.identifiers.android);
+        remake_folder(&directory, identifier, slice::from_ref(file), || {
+            firebase::write(file, identifier, &directory)
+        })?;
+        compiled.push(compile_directory(&directory, "firebase", sdk, parts)?);
+    }
     compiled.extend(compile_those_of_crates(project, sdk, parts)?);
+    let directory = parts.join("passwords");
+    if passwords::write(project, &directory)? {
+        compiled.push(compile_directory(&directory, "sites", sdk, parts)?);
+    }
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
         compiled.push(compile_directory(&directory, "names", sdk, parts)?);
@@ -51,6 +64,16 @@ pub(super) fn compile_those_of_crates(
         compile_directory(directory, &format!("resources-{number}"), sdk, parts)
     };
     project.resources.iter().enumerate().map(compile).collect()
+}
+
+pub(super) fn compile_those_of_sdks(sdks: &Sdks, sdk: &Sdk, parts: &Path) -> Result<Vec<PathBuf>> {
+    let folders = sdks.last_first().filter_map(Parts::resources);
+    let compile = |folder: PathBuf| {
+        let of_sdk = folder.parent().and_then(Path::file_name);
+        let name = of_sdk.unwrap_or_default().to_string_lossy();
+        compile_directory(&folder, &format!("sdks/{name}"), sdk, parts)
+    };
+    folders.map(compile).collect()
 }
 
 fn write_local_servers(directory: &Path) -> Result<()> {
@@ -79,7 +102,7 @@ fn draw_icon(source: &Path, directory: &Path) -> Result<()> {
 
 fn compile_directory(directory: &Path, name: &str, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
     let archive = parts.join(format!("{name}.zip"));
-    let record = parts.join(format!("{name}.txt"));
+    let record = parts.join(format!("{name}-resources.txt"));
     remake(&record, &files_in(directory)?, || {
         let mut compile = sdk.build_tool("aapt2")?;
         compile.args(["compile", "--dir"]).arg(directory);

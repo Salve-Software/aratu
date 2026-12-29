@@ -288,9 +288,12 @@ impl<C: Compositor> Tile<C> {
 
     pub(crate) fn drop_backs_but_the_freshest(&mut self, spare: &mut SpareBuffers<C::Buffer>) {
         let lacks = |back: &Sheet<C::Buffer>| back.stale.pixels();
-        self.backs.sort_by_key(lacks);
-        let first = self.backs.first();
-        let is_fresh = first.is_some_and(|back| 2 * lacks(back) < back.area.pixels());
+        let backs = self.backs.iter().enumerate();
+        let Some((freshest, _)) = backs.min_by_key(|(_, back)| lacks(back)) else {
+            return;
+        };
+        self.backs.swap(0, freshest);
+        let is_fresh = 2 * lacks(&self.backs[0]) < self.backs[0].area.pixels();
         self.keep_backs(usize::from(is_fresh), spare);
     }
 

@@ -60,6 +60,10 @@ impl Exits {
         }
     }
 
+    pub(super) fn may_animate(&self) -> bool {
+        !self.sprung.is_empty() || self.are_pending()
+    }
+
     pub(super) fn are_pending(&self) -> bool {
         let passes = !self.entering.is_empty() || !self.leaving.is_empty();
         let lags = self.sprung.iter().any(SpringingContent::lags);

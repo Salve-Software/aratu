@@ -3,14 +3,19 @@
 mod aar;
 mod apk;
 mod bundle;
+mod code;
 pub(crate) mod device;
+mod firebase;
 mod languages;
 mod launch;
 mod manifest;
 mod package;
+mod passwords;
 mod resources;
 pub(crate) mod sdk;
+mod sdks;
 mod signing;
+mod xml;
 
 use std::fs;
 use std::path::{Path, PathBuf};

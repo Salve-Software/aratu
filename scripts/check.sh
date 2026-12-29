@@ -44,6 +44,7 @@ run_part() {
             python3 -B scripts/check_source.py
             python3 -B scripts/list_api.py --check
             python3 -B scripts/release_test.py
+            python3 -B scripts/cost_test.py
             ;;
         java)
             if [ -d "$sdk/platforms" ]; then
@@ -74,6 +75,7 @@ run_part() {
         app-android)
             cargo aratu build android --package services --profile ship
             cargo aratu build android --store --package services --profile ship
+            cargo aratu build android --package push --profile quick
             ;;
         app-apple)
             cargo aratu build desktop --package services --profile quick

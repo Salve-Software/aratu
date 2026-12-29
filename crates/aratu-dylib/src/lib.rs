@@ -29,11 +29,15 @@ use aratu_maps as _;
 use aratu_media as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
+#[cfg(feature = "push")]
+use aratu_push as _;
+#[cfg(feature = "refresh")]
+use aratu_refresh as _;
 #[cfg(feature = "system")]
 use aratu_system as _;
 #[cfg(feature = "transfers")]
 use aratu_transfers as _;
-use aratu_ui::{Config, Element, Error, Report, Tick};
+use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
 #[cfg(feature = "web")]
 use aratu_web as _;
 #[cfg(feature = "writing")]
@@ -45,7 +49,7 @@ pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(
         replay::tell(&session, config, with_tools(root));
         return Ok(());
     }
-    let _connection = client::connect(&config);
+    let _connection = (!is_unseen()).then(|| client::connect(&config));
     aratu_ui::run(config, with_tools(root))
 }
 
@@ -59,7 +63,7 @@ pub fn run_with(
         replay::tell(&session, config, with_tools(root));
         return Ok(Report::default());
     }
-    let _connection = client::connect(&config);
+    let _connection = (!is_unseen()).then(|| client::connect(&config));
     aratu_ui::run_with(config, with_tools(root), on_frame)
 }
 

@@ -1,5 +1,6 @@
 //! Paints a drawing in its colors, or as an icon of a single one.
 
+mod areas;
 mod blur;
 mod canvas;
 mod colors;
@@ -10,6 +11,7 @@ pub use painted::Painted;
 
 use canvas::{Brush, Canvas};
 use filtered::Pixels;
+use smallvec::SmallVec;
 
 use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels, wider};
 use crate::drawing::{bounds_of, fit_transform, outline_items};
@@ -19,10 +21,10 @@ use crate::{
     Stencil, StencilKind, Texels,
 };
 
-// Groups in groups hold a canvas each. A drawing gets this many times its size for them.
+// Groups in groups hold a canvas each. A drawing gets this many times its size for them, or more
+// where it is small: the shadow of an icon is larger than the icon.
 const LAYERS: usize = 4;
-// The shadow of an icon is larger than that.
-const LEAST_TEXELS_OF_A_FILTER: usize = 1 << 20;
+const LEAST_TEXELS_OF_LAYERS: usize = 1 << 20;
 // The picture that a filter begins with, and the shadows that it makes of it.
 const CANVASES_OF_A_FILTER: usize = 2;
 
@@ -91,7 +93,7 @@ impl Drawing {
         rasterizer: &'a mut Rasterizer,
     ) -> Option<Mask<'a>> {
         rasterizer.begin(*map);
-        if outline_items(&self.items, map, area, rasterizer) {
+        if outline_items(&self.items, &self.gradients, map, area, rasterizer) {
             return rasterizer.mask(longest);
         }
         let shown = intersection(bounds_of(&self.items, map)?, self.view(map))?;
@@ -106,12 +108,12 @@ impl Drawing {
     }
 
     fn paint_view(&self, map: &Affine, canvas: &mut Canvas, rasterizer: &mut Rasterizer) {
-        self.paint_in(canvas.bounds(), map, canvas, rasterizer);
+        self.paint_in(&[canvas.bounds()], map, canvas, rasterizer);
     }
 
     fn paint_in(
         &self,
-        area: Bounds,
+        areas_apart: &[Bounds],
         map: &Affine,
         canvas: &mut Canvas,
         rasterizer: &mut Rasterizer,
@@ -120,11 +122,10 @@ impl Drawing {
             gradients: &self.gradients,
             map: *map,
             rasterizer,
-            texels_left: canvas.texels.len() * LAYERS,
+            texels_left: (canvas.texels.len() * LAYERS).max(LEAST_TEXELS_OF_LAYERS),
         };
-        if let Some(area) = intersection(self.view(map), area) {
-            painter.paint(&self.items, area, canvas);
-        }
+        let areas = parts_within(self.view(map), areas_apart);
+        painter.paint(&self.items, &areas, canvas);
     }
 
     fn view(&self, map: &Affine) -> Bounds {
@@ -133,37 +134,57 @@ impl Drawing {
     }
 }
 
+fn parts_within(outer: Bounds, areas: &[Bounds]) -> SmallVec<[Bounds; 4]> {
+    let parts = areas.iter().filter_map(|area| intersection(outer, *area));
+    parts.collect()
+}
+
 impl<'a> Painter<'a> {
-    fn paint(&mut self, items: &[Item], area: Bounds, canvas: &mut Canvas) {
+    fn paint(&mut self, items: &[Item], areas: &[Bounds], canvas: &mut Canvas) {
+        if areas.is_empty() {
+            return;
+        }
         for item in items {
             match item {
-                Item::Shape(shape) => self.paint_shape(shape, area, canvas),
-                Item::Group(group) => self.paint_group(group, area, canvas),
-                Item::Bitmap(bitmap) => self.paint_bitmap(bitmap, area, canvas),
+                Item::Shape(shape) => self.paint_shape(shape, areas, canvas),
+                Item::Group(group) if group.is_layer() => {
+                    for area in areas {
+                        self.paint_layer(group, *area, canvas);
+                    }
+                }
+                Item::Group(group) => match group.area_in(&self.map, EVERYWHERE) {
+                    Some(area) if area != EVERYWHERE => {
+                        self.paint(&group.items, &parts_within(area, areas), canvas);
+                    }
+                    Some(_) => self.paint(&group.items, areas, canvas),
+                    None => {}
+                },
+                Item::Bitmap(bitmap) => {
+                    for area in areas {
+                        self.paint_bitmap(bitmap, *area, canvas);
+                    }
+                }
             }
         }
     }
 
-    fn paint_group(&mut self, group: &Group, area: Bounds, canvas: &mut Canvas) {
+    fn paint_layer(&mut self, group: &Group, area: Bounds, canvas: &mut Canvas) {
         let Some(area) = group.area_in(&self.map, area) else {
             return;
         };
-        if !group.is_layer() {
-            return self.paint(&group.items, area, canvas);
-        }
         let bounds = group.bounds(&self.map).map(whole_pixels);
         let Some(area) = bounds.and_then(|bounds| intersection(area, bounds)) else {
             return;
         };
         let [width, height] = Canvas::size(area);
         let Some(left) = self.texels_left.checked_sub(width * height) else {
-            return self.paint(&group.items, area, canvas);
+            return self.paint(&group.items, &[area], canvas);
         };
         let before = std::mem::replace(&mut self.texels_left, left);
         let mut layer = Canvas::new(area);
         match &group.filter {
             Some(filter) => self.paint_filtered(&group.items, filter, area, &mut layer),
-            None => self.paint(&group.items, area, &mut layer),
+            None => self.paint(&group.items, &[area], &mut layer),
         }
         for stencil in &group.stencils {
             match self.cover(stencil, whole_pixels(area)) {
@@ -194,13 +215,12 @@ impl<'a> Painter<'a> {
         let near = whole_pixels(near);
         let [width, height] = Canvas::size(near);
         let needed = CANVASES_OF_A_FILTER * width * height;
-        if needed > self.texels_left.max(LEAST_TEXELS_OF_A_FILTER) {
-            return self.paint(items, area, canvas);
-        }
-        let left = self.texels_left.saturating_sub(needed);
+        let Some(left) = self.texels_left.checked_sub(needed) else {
+            return self.paint(items, &[area], canvas);
+        };
         let before = std::mem::replace(&mut self.texels_left, left);
         let mut picture = Canvas::new(near);
-        self.paint(items, near, &mut picture);
+        self.paint(items, &[near], &mut picture);
         self.texels_left = before;
 
         let shown = Canvas::size(area);
@@ -223,13 +243,13 @@ impl<'a> Painter<'a> {
     }
 
     fn cover(&mut self, stencil: &Stencil, area: Bounds) -> Option<Mask<'_>> {
-        let is_alpha = stencil.kind == StencilKind::Alpha;
+        let (is_alpha, items) = (stencil.kind == StencilKind::Alpha, &stencil.items);
         self.rasterizer.begin(self.map);
-        if is_alpha && outline_items(&stencil.items, &self.map, area, self.rasterizer) {
+        if is_alpha && outline_items(items, self.gradients, &self.map, area, self.rasterizer) {
             return self.rasterizer.mask(u32::MAX);
         }
         let mut canvas = Canvas::new(area);
-        self.paint(&stencil.items, area, &mut canvas);
+        self.paint(items, &[area], &mut canvas);
         let (corner, width) = (canvas.corner, canvas.width);
         Some(match stencil.kind {
             StencilKind::Alpha => self.rasterizer.hold_mask(corner, width, canvas.alpha()),
@@ -239,18 +259,28 @@ impl<'a> Painter<'a> {
         })
     }
 
-    fn paint_shape(&mut self, shape: &Shape, area: Bounds, canvas: &mut Canvas) {
-        let is_there = |bounds| intersection(bounds, area).is_some();
-        if !shape.bounds(&self.map).is_some_and(is_there) {
+    fn paint_shape(&mut self, shape: &Shape, areas: &[Bounds], canvas: &mut Canvas) {
+        let Some(bounds) = shape.bounds(&self.map) else {
+            return;
+        };
+        let is_there = |area: &&Bounds| intersection(bounds, **area).is_some();
+        let there: SmallVec<[Bounds; 4]> = areas.iter().filter(is_there).copied().collect();
+        if there.is_empty() {
             return;
         }
         let Some(brush) = self.brush(shape) else {
             return;
         };
-        self.rasterizer.begin_clipped(self.map, area);
-        shape.outline(&self.map, self.rasterizer);
-        if let Some(mask) = self.rasterizer.mask(u32::MAX) {
-            canvas.fill(&mask, &brush);
+        if let [area] = there[..] {
+            self.rasterizer.begin_clipped(self.map, area);
+            shape.outline(&self.map, self.rasterizer);
+            if let Some(mask) = self.rasterizer.mask(u32::MAX) {
+                canvas.fill(&mask, &brush);
+            }
+        } else {
+            self.rasterizer.begin(self.map);
+            shape.outline(&self.map, self.rasterizer);
+            (self.rasterizer).masks_in(&there, |mask| canvas.fill(mask, &brush));
         }
     }
 

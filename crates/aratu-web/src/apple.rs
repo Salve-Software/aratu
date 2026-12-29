@@ -4,14 +4,17 @@ mod delegate;
 mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
+mod layout;
+mod messages;
 #[cfg_attr(target_os = "macos", path = "apple/scrolling_macos.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "apple/scrolling_ios.rs")]
 mod scrolling;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
+use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
@@ -20,9 +23,12 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{
-    Command, Controller, Error, Execute, LoadError, PageEvent, PageState, Source, parse_result,
-};
+use crate::controller::{Command, Controller, Execute, Listener};
+use crate::event::{PageEvent, PageState};
+use crate::rules::Rules;
+use crate::script::{parse_result, script_to, wrap_script};
+use crate::source::Source;
+use crate::{Error, LoadError};
 use delegate::Delegate;
 
 #[link(name = "WebKit", kind = "framework")]
@@ -43,7 +49,11 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::new(move |main| {
-        let web_view = WebView::new(main, events);
+        let web_view = {
+            let controller = controller.borrow();
+            let store = controller.store.as_ref().map(Store::get);
+            WebView::new(main, events, controller.rules.clone(), store)
+        };
         let view = web_view.view.clone();
         controller.borrow_mut().attach(web_view);
         on_cleanup(move || controller.borrow_mut().detach());
@@ -51,12 +61,33 @@ pub(crate) fn native_view(
     })
 }
 
+// It is in memory only, and has to live as long as its page, which gets a new view each time that it is shown.
+#[derive(Default)]
+pub(crate) struct Store(OnceCell<Retained<AnyObject>>);
+
+impl Store {
+    fn get(&self) -> &AnyObject {
+        self.0.get_or_init(|| {
+            // SAFETY: this returns a new `WKWebsiteDataStore`, on the main thread.
+            unsafe { msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore] }
+        })
+    }
+}
+
+struct Heard {
+    events: Sender<PageEvent>,
+    listeners: RefCell<Vec<Listener>>,
+    follows_scroll: Cell<bool>,
+    #[cfg(target_os = "ios")]
+    told: scrolling::Told,
+}
+
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Observer` has no `Drop`.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuPageObserver"]
-    #[ivars = Sender<PageEvent>]
+    #[ivars = Heard]
     struct Observer;
 
     impl Observer {
@@ -71,16 +102,27 @@ define_class!(
             let (Some(key), Some(web_view)) = (key, web_view) else {
                 return;
             };
-            let event = scrolling::event_of(key, web_view);
-            let event = event.unwrap_or_else(|| PageEvent::Changed(state_of(web_view)));
-            self.ivars().send(event);
+            if scrolling::is_followed(key) {
+                return scrolling::tell(self, key, web_view);
+            }
+            let state = state_of(web_view);
+            self.ivars().events.send(PageEvent::Changed(state));
         }
 
-        #[cfg(target_os = "macos")]
+        #[cfg(target_os = "ios")]
+        #[unsafe(method(tellSize:))]
+        fn tell_size(&self, web_view: &AnyObject) {
+            scrolling::tell_size(self, web_view);
+        }
+
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn told_by_the_page(&self, _controller: &AnyObject, message: &AnyObject) {
-            if let Some(event) = scrolling::event_in(message) {
-                self.ivars().send(event);
+            let Heard {
+                events, listeners, ..
+            } = self.ivars();
+            let said = messages::event_in(message, &listeners.borrow());
+            if let Some(event) = said.or_else(|| scrolling::event_in(message)) {
+                events.send(event);
             }
         }
     }
@@ -107,20 +149,33 @@ fn state_of(web_view: &AnyObject) -> PageState {
 pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
-    follows_scroll: Cell<bool>,
-    _delegate: Retained<Delegate>,
+    rules: Rules,
+    delegate: Retained<Delegate>,
 }
 
 impl WebView {
-    fn new(main: MainThreadMarker, events: Sender<PageEvent>) -> Self {
-        let delegate = Delegate::new(main, events.clone());
-        let observer = Observer::alloc(main).set_ivars(events);
+    fn new(
+        main: MainThreadMarker,
+        events: Sender<PageEvent>,
+        rules: Rules,
+        store: Option<&AnyObject>,
+    ) -> Self {
+        let observer = Observer::alloc(main).set_ivars(Heard {
+            events: events.clone(),
+            listeners: RefCell::default(),
+            follows_scroll: Cell::new(false),
+            #[cfg(target_os = "ios")]
+            told: scrolling::Told::default(),
+        });
         // SAFETY: these are the initializers of the two classes, on the main thread.
         let (view, observer) = unsafe {
             let observer: Retained<Observer> = msg_send![super(observer), init];
             let configuration: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
             let preferences: Retained<AnyObject> = msg_send![&*configuration, preferences];
             let () = msg_send![&*preferences, setElementFullscreenEnabled: true];
+            if let Some(store) = store {
+                let () = msg_send![&*configuration, setWebsiteDataStore: store];
+            }
             #[cfg(target_os = "ios")]
             let () = msg_send![&*configuration, setAllowsInlineMediaPlayback: true];
             let view: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
@@ -133,6 +188,7 @@ impl WebView {
             }
             (view, observer)
         };
+        let delegate = Delegate::new(main, events, rules.clone(), observer.clone());
         // SAFETY: a `WKWebView` does not retain its delegates, and clears them when they go.
         unsafe {
             let () = msg_send![&*view, setUIDelegate: &*delegate];
@@ -153,34 +209,63 @@ impl WebView {
         Self {
             view,
             observer,
-            follows_scroll: Cell::new(false),
-            _delegate: delegate,
+            rules,
+            delegate,
         }
     }
 
-    fn load(&self, url: &str) {
-        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-            self.observer.ivars().send(PageEvent::Failed(LoadError {
+    // What WebKit asks about is the address as `NSURL` writes it.
+    fn address(&self, url: &str) -> Option<Retained<NSURL>> {
+        let address = NSURL::URLWithString(&NSString::from_str(url));
+        if let Some(written) = address
+            .as_ref()
+            .and_then(|address| address.absoluteString())
+        {
+            self.rules.allow(&written.to_string());
+        } else {
+            let events = &self.observer.ivars().events;
+            events.send(PageEvent::Failed(LoadError {
                 url: url.to_owned(),
                 message: "it is not an address".into(),
                 code: BAD_ADDRESS,
             }));
-            return;
-        };
-        // SAFETY: the view is a `WKWebView`, on the main thread.
-        let _: Option<Retained<AnyObject>> = unsafe {
-            let request: Retained<AnyObject> =
-                msg_send![class!(NSURLRequest), requestWithURL: &*url];
-            msg_send![&*self.view, loadRequest: &*request]
-        };
+        }
+        address
     }
 
-    fn load_html(&self, html: &str) {
-        let html = NSString::from_str(html);
-        let base_url: Option<&NSURL> = None;
+    fn load(&self, request: &Request) {
+        let Some(url) = self.address(&request.url) else {
+            return;
+        };
+        let has_headers = request.method == Method::Get && !request.headers.is_empty();
+        self.delegate.expect(&request.url, has_headers);
+        let method = NSString::from_str(request.method.name());
+        // SAFETY: an `NSMutableURLRequest` of our own, and a `WKWebView`, on the main thread.
+        unsafe {
+            let asked: Retained<AnyObject> =
+                msg_send![class!(NSMutableURLRequest), requestWithURL: &*url];
+            let () = msg_send![&*asked, setHTTPMethod: &*method];
+            for (name, value) in &request.headers {
+                let [name, value] = [name, value].map(|text| NSString::from_str(text));
+                let () = msg_send![&*asked, setValue: &*value, forHTTPHeaderField: &*name];
+            }
+            if !request.body.is_empty() {
+                let () = msg_send![&*asked, setHTTPBody: &*NSData::with_bytes(&request.body)];
+            }
+            let _: Option<Retained<AnyObject>> = msg_send![&*self.view, loadRequest: &*asked];
+        }
+    }
+
+    fn load_html(&self, html: &str, address: Option<&str>) {
+        let base_url = address.map(|address| self.address(address));
+        if base_url.as_ref().is_some_and(Option::is_none) {
+            return;
+        }
+        self.delegate.expect(address.unwrap_or_default(), false);
+        let (html, base_url) = (NSString::from_str(html), base_url.flatten());
         // SAFETY: the view is a `WKWebView`, on the main thread.
         let _: Option<Retained<AnyObject>> =
-            unsafe { msg_send![&*self.view, loadHTMLString: &*html, baseURL: base_url] };
+            unsafe { msg_send![&*self.view, loadHTMLString: &*html, baseURL: base_url.as_deref()] };
     }
 
     fn navigate(&self, navigation: Navigation) {
@@ -199,8 +284,8 @@ impl WebView {
         unsafe { msg_send![&*self.view, stopLoading] }
     }
 
-    fn evaluate(&self, script: &str, reply: ReplySender<Result<String, Error>>) {
-        let reply = Cell::new(Some(reply));
+    fn evaluate(&self, script: &str, reply: Option<ReplySender<Result<String, Error>>>) {
+        let reply = Cell::new(reply);
         let completion = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             // SAFETY: both are null or alive during the call.
             let result = unsafe { script_result(value.as_ref(), error.as_ref()) };
@@ -220,17 +305,28 @@ impl WebView {
 }
 
 impl Execute for WebView {
+    fn loses_texts(&self) -> bool {
+        true
+    }
+
     fn execute(&self, command: Command) {
         match command {
-            Command::Load(Source::Url(url)) => self.load(&url),
-            Command::Load(Source::Html(html)) => self.load_html(&html),
-            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
+            Command::Load(Source::Request(request)) => self.load(&request),
+            Command::Load(Source::Html { html, address }) => {
+                self.load_html(&html, address.as_deref());
+            }
+            Command::GoTo(address) => self.evaluate(&script_to(&address), None),
+            Command::Evaluate(script, reply) => self.evaluate(&wrap_script(&script), Some(reply)),
+            Command::Listen(listener) => {
+                messages::expect(&self.view, &self.observer, &listener.name);
+                self.observer.ivars().listeners.borrow_mut().push(listener);
+            }
             Command::Back => self.navigate(Navigation::Back),
             Command::Forward => self.navigate(Navigation::Forward),
             Command::Reload => self.navigate(Navigation::Reload),
             Command::Stop => self.stop(),
             Command::FollowScroll => {
-                if !self.follows_scroll.replace(true) {
+                if !self.observer.ivars().follows_scroll.replace(true) {
                     scrolling::follow(&self.view, &self.observer);
                 }
             }
@@ -256,7 +352,7 @@ impl Drop for WebView {
                 ];
             }
         }
-        if self.follows_scroll.get() {
+        if self.observer.ivars().follows_scroll.replace(false) {
             scrolling::leave(&self.view, &self.observer);
         }
         self.stop();

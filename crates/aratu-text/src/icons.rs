@@ -2,7 +2,7 @@
 
 use aratu_fonts::DrawSymbol;
 use aratu_scene::Atlas;
-use aratu_vector::{Drawing, Mask, Rasterizer};
+use aratu_vector::{Drawing, Mask, Point, Rasterizer};
 use rustc_hash::FxHashMap;
 
 use crate::Weight;
@@ -15,21 +15,47 @@ const THINNEST: f32 = 0.25;
 #[derive(Clone, Copy, Debug)]
 pub struct Icon {
     source: Source,
-    on_android: Option<&'static str>,
+    on_android: Option<Svg>,
     is_filled: bool,
     is_directional: bool,
 }
 
+// It comes with what draws it, so that an app that shows none has no reader of SVG (ADR-0154).
+#[derive(Clone, Copy, Debug)]
+struct Svg {
+    text: &'static str,
+    draw: fn(&str, i16, bool) -> Look,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Source {
-    Svg(&'static str),
+    Svg(Svg),
     System(&'static str),
+}
+
+impl Svg {
+    const fn new(text: &'static str) -> Self {
+        let draw = draw_svg;
+        Self { text, draw }
+    }
+}
+
+fn draw_svg(text: &str, added: i16, is_filled: bool) -> Look {
+    let mut drawing = aratu_svg::parse(text).unwrap_or_default();
+    if added != 0 {
+        let by = 1.0 + f32::from(added) / WEIGHT_OF_A_LINE_AS_THICK;
+        drawing = drawing.thickened(by.max(THINNEST));
+    }
+    if is_filled {
+        drawing = drawing.filled();
+    }
+    Look::Drawing(drawing, Drawing::cover)
 }
 
 impl Icon {
     /// An icon from the text of an SVG file.
     pub const fn new(svg: &'static str) -> Self {
-        Self::of(Source::Svg(svg))
+        Self::of(Source::Svg(Svg::new(svg)))
     }
 
     /// An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only
@@ -52,9 +78,9 @@ impl Icon {
     #[must_use]
     pub const fn on_android(mut self, svg: &'static str) -> Self {
         if cfg!(target_os = "android") {
-            self.source = Source::Svg(svg);
+            self.source = Source::Svg(Svg::new(svg));
         } else if cfg!(not(target_os = "ios")) {
-            self.on_android = Some(svg);
+            self.on_android = Some(Svg::new(svg));
         }
         self
     }
@@ -82,7 +108,9 @@ impl Icon {
 
     fn key(self, (weight, added): (Weight, i16), is_mirrored: bool) -> IconKey {
         let source = match self.source {
-            Source::Svg(svg) => SourceKey::Svg(svg.as_ptr().addr(), svg.len(), added),
+            Source::Svg(Svg { text, .. }) => {
+                SourceKey::Svg(text.as_ptr().addr(), text.len(), added)
+            }
             Source::System(name) => SourceKey::System(name, weight),
         };
         IconKey {
@@ -94,18 +122,7 @@ impl Icon {
 
     fn look(self, weight: Weight, added: i16) -> Look {
         match self.source {
-            Source::Svg(svg) => {
-                let mut drawing = aratu_svg::parse(svg).unwrap_or_default();
-                if added != 0 {
-                    let by = 1.0 + f32::from(added) / WEIGHT_OF_A_LINE_AS_THICK;
-                    drawing = drawing.thickened(by.max(THINNEST));
-                }
-                Look::Drawing(if self.is_filled {
-                    drawing.filled()
-                } else {
-                    drawing
-                })
-            }
+            Source::Svg(Svg { text, draw }) => draw(text, added, self.is_filled),
             Source::System(name) => {
                 let end = if self.is_filled { ".fill" } else { "" };
                 Look::System(format!("{name}{end}"), weight)
@@ -134,8 +151,10 @@ enum SourceKey {
     System(&'static str, Weight),
 }
 
+type Cover = for<'a> fn(&Drawing, Point, Point, u32, &'a mut Rasterizer) -> Option<Mask<'a>>;
+
 enum Look {
-    Drawing(Drawing),
+    Drawing(Drawing, Cover),
     System(String, Weight),
 }
 
@@ -171,8 +190,8 @@ impl Icons {
     ) -> Option<Mask<'a>> {
         let (look, is_mirrored) = &self.looks[usize::from(number)];
         match look {
-            Look::Drawing(drawing) => {
-                let mask = drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)?;
+            Look::Drawing(drawing, cover) => {
+                let mask = cover(drawing, [0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)?;
                 if !is_mirrored {
                     return Some(mask);
                 }
@@ -188,7 +207,9 @@ impl Icons {
             Look::System(name, weight) => {
                 let side = size.ceil();
                 let room = [side as u32; 2];
-                *coverage = draw?(name, weight.0, size, &mut |icon| (room, inside(size, icon)))?;
+                *coverage = draw?(name, weight.0, size, &mut |icon| {
+                    (room, corners_in_a_square(size, icon))
+                })?;
                 if *is_mirrored {
                     turn_around(coverage, room[0]);
                 }
@@ -209,8 +230,7 @@ fn turn_around(texels: &mut [u8], width: u32) {
     rows.for_each(<[u8]>::reverse);
 }
 
-// The corners of an icon as large as it fits in a square, in the middle of it.
-fn inside(side: f32, icon: [f32; 2]) -> [[f32; 2]; 2] {
+fn corners_in_a_square(side: f32, icon: [f32; 2]) -> [[f32; 2]; 2] {
     let by = side / icon[0].max(icon[1]);
     let start = icon.map(|length| (side - length * by) / 2.0);
     [start, start.map(|start| side - start)]

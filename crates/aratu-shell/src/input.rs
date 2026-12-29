@@ -105,6 +105,13 @@ pub enum Input {
     Text(String),
     Compose(String),
     Edit(EditState),
+    /// The phone filled in a field, which need not have the focus.
+    Fill {
+        field: u32,
+        text: String,
+    },
+    /// The phone went on to another field by itself, as after it filled in some.
+    FocusField(u32),
     /// A native view took the keyboard from the focused field.
     FocusLost,
     MenuClosed,
@@ -131,6 +138,43 @@ pub enum Keyboard {
     Phone,
     Email,
     Url,
+}
+
+impl Keyboard {
+    /// Whether an iPhone shows only digits for it, with no return key.
+    #[doc(hidden)]
+    pub fn is_pad(self) -> bool {
+        matches!(self, Self::Number | Self::Decimal | Self::Phone)
+    }
+}
+
+/// What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the
+/// code of a message, their name or their address.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Autofill {
+    #[default]
+    Off,
+    Username,
+    Password,
+    NewPassword,
+    OneTimeCode,
+    Email,
+    Phone,
+    Name,
+    GivenName,
+    FamilyName,
+    StreetAddress,
+    City,
+    Region,
+    PostalCode,
+    Country,
+}
+
+impl Autofill {
+    #[doc(hidden)]
+    pub fn is_password(self) -> bool {
+        matches!(self, Self::Password | Self::NewPassword)
+    }
 }
 
 /// The letters that a soft keyboard starts in capitals.
@@ -163,14 +207,42 @@ pub struct StyledInput {
     pub can_redo: bool,
 }
 
-/// The focused text field, as given to the platform's text input.
+/// A field of the screen that a phone may fill in, with its number, which stays the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillableField {
+    pub number: u32,
+    pub autofill: Autofill,
+    pub keyboard: Keyboard,
+    pub frame: [f32; 4],
+    pub text: String,
+    pub is_multiline: bool,
+    pub is_enabled: bool,
+}
+
+/// What happens to the fields that a phone may fill in, once one of them had the focus.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FormEvent {
+    /// These are on the screen, in the order in which they are read.
+    Shown(Vec<FillableField>),
+    /// The one that is written in is somewhere else, as after its page was scrolled.
+    Moved { number: u32, frame: [f32; 4] },
+    /// Those with these numbers left, a field for a password among them, which the phone offers to save.
+    Done(Vec<u32>),
+}
+
+/// The focused text field, as given to the platform's text input. One that a phone may fill in has a
+/// number, and one whose keyboard has no return key the word of a button over it, which does the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
+    pub node: usize,
+    pub number: Option<u32>,
+    pub autofill: Autofill,
     pub caret: [f32; 4],
     pub frame: [f32; 4],
     pub size: f32,
     pub state: EditState,
     pub keyboard: Keyboard,
+    pub button: Option<&'static str>,
     pub capitalize: Capitalize,
     pub return_key: ReturnKey,
     pub autocorrect: bool,

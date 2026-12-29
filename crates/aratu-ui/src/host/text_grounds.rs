@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use super::Host;
 use super::boxes::paint_over;
 use super::flush::snap_from;
-use super::labels::LabelPlace;
+use super::labels::{LabelPlace, Spot};
 
 pub(crate) struct Grounds {
     pub(super) note: fn(&mut Host, usize),
@@ -62,11 +62,11 @@ impl Host {
         scale: f32,
     ) {
         let (label, text) = (self.labels.all[index].as_ref(), self.labels.system.as_ref());
-        let place = self.labels.spots[index].place;
+        let Spot { place, origin, .. } = self.labels.spots[index];
         let (Some(label), Some(text), Some(LabelPlace { layer, .. })) = (label, text, place) else {
             return;
         };
-        let (corner, [left, top]) = (self.panes.corner_of(layer), label.origin);
+        let (corner, [left, top]) = (self.panes.corner_of(layer), origin);
         let mut shown = Vec::new();
         text.grounds(&label.paragraph, label.rows.clone(), &mut |rect, ground| {
             let rect = snap_from(corner, rect.at(left + rect.x, top + rect.y), scale);

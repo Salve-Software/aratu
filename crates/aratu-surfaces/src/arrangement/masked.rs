@@ -118,7 +118,7 @@ impl Arrangement {
         view: &View<'_>,
     ) -> Option<Lead> {
         let extent = Extent::of_layer(*bounds, area_changed, place, view);
-        self.lead_of((base.index() as u32, place), (*bounds, &extent), view)
+        self.lead_of((base.index() as u32, place), &extent, view)
     }
 
     fn join_in_place(&mut self, (index, place): &Member, fade: Fade, view: &View<'_>) {

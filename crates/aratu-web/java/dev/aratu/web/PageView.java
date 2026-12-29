@@ -3,22 +3,16 @@ package dev.aratu.web;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
-import android.net.http.SslError;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -26,50 +20,55 @@ import android.widget.FrameLayout;
 
 import dev.aratu.AratuDelegate;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Set;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Consumer;
 
 /** Shows a web page and reports its state to native code. The page ends above the keyboard. */
 final class PageView extends FrameLayout {
-    private static final Set<String> WEB_SCHEMES =
-            Set.of("http", "https", "about", "blob", "data", "file", "javascript");
-
     private static final String REVEAL_FOCUSED_FIELD = "addEventListener('resize', () => {"
             + "document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });"
             + "}, { once: true })";
 
+    private static final String TOO_OLD = "the web view of this phone is too old for this page";
+
     private final long id;
-    private WebView webView;
+    private final PageClient client;
+    private final PrivateStore store;
+    private final List<Consumer<WebView>> listeners = new ArrayList<>();
+    private MeasuredWebView webView;
     private FullScreen fullScreen;
-    private String server;
+    private Runnable load;
     private int keyboardInset;
     private boolean isKeyboardMoving;
     private boolean isScrollFollowed;
+    private boolean isStoreReady;
+    private boolean isTooOld;
+    private boolean isLeaving;
 
-    PageView(Context context, long id) {
+    PageView(Context context, long id, boolean isPrivate, long page) {
         super(context);
         this.id = id;
+        client = new PageClient(this, id);
+        store = isPrivate ? PrivateStore.of(page, WebViewExtras::emptyStore) : null;
         setBackgroundColor(Color.WHITE);
         setWindowInsetsAnimationCallback(new KeyboardCallback());
         createWebView();
     }
 
-    private static native void stateChanged(long id, String url, String title, int progress,
-            boolean canGoBack, boolean canGoForward);
-
-    private static native void pageEnded(long id);
-
-    private static native void loadFailed(long id, String url, String message, int code);
-
-    private static native void pageScrolled(long id, float across, float down);
-
-    private static native void scriptFinished(long id, long scriptId, String result);
-
     @SuppressLint("SetJavaScriptEnabled")
     private void createWebView() {
-        webView = new WebView(getContext());
+        webView = new MeasuredWebView(getContext());
+        isStoreReady = store == null;
+        if (store != null && WebViewExtras.useStore(webView, store.name())) {
+            store.enter(this::loadWhatWaited);
+        } else {
+            isTooOld |= store != null;
+        }
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -78,7 +77,7 @@ final class PageView extends FrameLayout {
         settings.setLoadWithOverviewMode(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
-        webView.setWebViewClient(new PageClient());
+        webView.setWebViewClient(client);
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int progress) {
@@ -111,10 +110,90 @@ final class PageView extends FrameLayout {
         });
         webView.setDownloadListener(
                 (url, agent, disposition, type, length) -> openElsewhere(url));
+        listeners.forEach(listener -> listener.accept(webView));
         addView(webView);
         if (isScrollFollowed) {
             followScroll();
         }
+    }
+
+    private void loadWhatWaited() {
+        isStoreReady = true;
+        if (load != null) {
+            load.run();
+            load = null;
+        }
+    }
+
+    private void loadOnceStoreIsReady(String url, Runnable load) {
+        if (isTooOld) {
+            Native.loadFailed(id, url, TOO_OLD, WebViewClient.ERROR_UNKNOWN);
+        } else if (isStoreReady) {
+            load.run();
+        } else {
+            this.load = load;
+        }
+    }
+
+    void execute(String command, String[] texts, long number) {
+        switch (command) {
+            case "load":
+                load(texts);
+                break;
+            case "loadForm":
+                loadForm(texts[0], texts[1]);
+                break;
+            case "loadHtml":
+                loadHtml(texts[0], texts.length > 1 ? texts[1] : null);
+                break;
+            case "goBack":
+                webView.goBack();
+                break;
+            case "goForward":
+                webView.goForward();
+                break;
+            case "reload":
+                webView.reload();
+                break;
+            case "stop":
+                stop();
+                break;
+            case "followScroll":
+                followScroll();
+                break;
+            case "listen":
+                listen(texts[0], Arrays.copyOfRange(texts, 1, texts.length), (int) number);
+                break;
+            case "evaluate":
+                evaluate(texts[0], number);
+                break;
+            default:
+                throw new IllegalArgumentException(command);
+        }
+    }
+
+    void replaceView() {
+        removeView(webView);
+        destroyView();
+        createWebView();
+    }
+
+    private void destroyView() {
+        webView.destroy();
+        if (store != null && !isTooOld) {
+            store.leave();
+        }
+    }
+
+    private void listen(String name, String[] sites, int listener) {
+        Consumer<WebView> listen = view -> isTooOld |= !WebViewExtras.listen(
+                view, name, sites, text -> Native.said(id, listener, text));
+        listeners.add(listen);
+        listen.accept(webView);
+    }
+
+    void setLeaving(boolean isLeaving) {
+        this.isLeaving = isLeaving;
     }
 
     private void chooseFiles(
@@ -123,57 +202,65 @@ final class PageView extends FrameLayout {
                 chosen -> onChosen.onReceiveValue(OtherApps.filesIn(chosen)));
     }
 
-    private void reportState() {
-        stateChanged(id, webView.getUrl(), webView.getTitle(), webView.getProgress(),
-                webView.canGoBack(), webView.canGoForward());
-    }
-
-    void load(String url) {
-        Uri address = Uri.parse(url);
-        if (!"javascript".equalsIgnoreCase(address.getScheme())) {
-            server = address.getHost();
-            webView.loadUrl(url);
+    void reportState() {
+        if (!isLeaving) {
+            Native.stateChanged(id, webView.getUrl(), webView.getTitle(), webView.getProgress(),
+                    webView.canGoBack(), webView.canGoForward());
         }
     }
 
-    private void openElsewhere(String link) {
+    private void load(String... urlAndHeaders) {
+        String url = urlAndHeaders[0];
+        if ("javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
+            return;
+        }
+        Map<String, String> named = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (int at = 1; at < urlAndHeaders.length; at += 2) {
+            named.put(urlAndHeaders[at], urlAndHeaders[at + 1]);
+        }
+        client.expect(url);
+        loadOnceStoreIsReady(url, () -> webView.loadUrl(url, named));
+    }
+
+    private void loadForm(String url, String form) {
+        client.expect(url);
+        byte[] sent = form.getBytes(StandardCharsets.US_ASCII);
+        loadOnceStoreIsReady(url, () -> webView.postUrl(url, sent));
+    }
+
+    void openElsewhere(String link) {
         OtherApps.open(getContext(), link, this::load);
     }
 
-    void loadHtml(String html) {
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    private void loadHtml(String html, String address) {
+        loadOnceStoreIsReady(address, () -> webView.loadDataWithBaseURL(
+                address, html, "text/html", "utf-8", address));
     }
 
-    void goBack() {
-        webView.goBack();
-    }
-
-    void goForward() {
-        webView.goForward();
-    }
-
-    void reload() {
-        webView.reload();
-    }
-
-    void stop() {
+    private void stop() {
+        load = null;
         webView.stopLoading();
     }
 
-    void followScroll() {
+    private void followScroll() {
         isScrollFollowed = true;
-        webView.setOnScrollChangeListener(
-                (view, across, down, fromAcross, fromDown) -> reportScroll(across, down));
-        reportScroll(webView.getScrollX(), webView.getScrollY());
+        webView.follow(sides -> Native.pageScrolled(id, sides));
     }
 
-    private void reportScroll(int across, int down) {
-        float density = getResources().getDisplayMetrics().density;
-        pageScrolled(id, across / density, down / density);
+    void holdSize() {
+        webView.hold();
     }
 
-    void evaluate(String script, long scriptId) {
-        webView.evaluateJavascript(script, result -> scriptFinished(id, scriptId, result));
+    void tellSize() {
+        webView.measure();
+    }
+
+    void tellFinished() {
+        webView.finish(() -> Native.pageFinished(id));
+    }
+
+    private void evaluate(String script, long scriptId) {
+        webView.evaluateJavascript(script, result -> Native.scriptFinished(id, scriptId, result));
     }
 
     // A web view can only be destroyed after it leaves the view hierarchy.
@@ -183,7 +270,7 @@ final class PageView extends FrameLayout {
         if (fullScreen != null) {
             fullScreen.dismiss();
         }
-        new Handler(Looper.getMainLooper()).post(webView::destroy);
+        new Handler(Looper.getMainLooper()).post(this::destroyView);
     }
 
     @Override
@@ -230,63 +317,6 @@ final class PageView extends FrameLayout {
         @Override
         public void onEnd(WindowInsetsAnimation animation) {
             setMoving(animation, false);
-        }
-    }
-
-    private final class PageClient extends WebViewClient {
-        @Override
-        public void onPageStarted(WebView view, String url, Bitmap icon) {
-            reportState();
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            reportState();
-        }
-
-        @Override
-        public void onReceivedError(
-                WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) {
-                loadFailed(id, request.getUrl().toString(), error.getDescription().toString(),
-                        error.getErrorCode());
-            }
-        }
-
-        @Override
-        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            handler.cancel();
-            if (Objects.equals(server, Uri.parse(error.getUrl()).getHost())) {
-                loadFailed(id, error.getUrl(), "its certificate is not trusted",
-                        ERROR_FAILED_SSL_HANDSHAKE);
-            }
-        }
-
-        @Override
-        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-            reportState();
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            String scheme = request.getUrl().getScheme();
-            boolean isWebPage =
-                    scheme == null || WEB_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT));
-            if (isWebPage && request.isForMainFrame()) {
-                server = request.getUrl().getHost();
-            } else if (!isWebPage && request.hasGesture()) {
-                openElsewhere(request.getUrl().toString());
-            }
-            return !isWebPage;
-        }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            removeView(view);
-            view.destroy();
-            createWebView();
-            pageEnded(id);
-            return true;
         }
     }
 }

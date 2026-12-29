@@ -1,7 +1,7 @@
 //! Packs an APK with the tools of the SDK, without Gradle.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -22,8 +22,8 @@ pub(super) fn pack(
     directory: &Path,
 ) -> Result<PathBuf> {
     let is_debuggable = contents.is_debuggable;
-    let linked = package::link(project, sdk, is_debuggable, Format::Binary, directory)?;
-    add_files(&linked, contents)?;
+    let linked = package::link(project, sdk, contents, Format::Binary, directory)?;
+    add_files(&linked, contents.abi)?;
 
     let apk = directory.join(format!("{}.apk", project.package));
     let mut align = sdk.build_tool("zipalign")?;
@@ -41,24 +41,26 @@ pub(super) fn pack(
     Ok(apk)
 }
 
-fn add_files(linked: &Linked, contents: &Contents) -> Result<()> {
+fn add_files(linked: &Linked, abi: &str) -> Result<()> {
     let file = File::options()
         .read(true)
         .write(true)
         .open(&linked.archive)?;
     let mut archive = ZipWriter::new_append(file)?;
     let options = SimpleFileOptions::default();
-    archive.start_file(
-        "classes.dex",
-        options.compression_method(CompressionMethod::Deflated),
-    )?;
-    io::copy(&mut File::open(&linked.classes)?, &mut archive)?;
-    for library in &contents.libraries {
+    let small = options.compression_method(CompressionMethod::Deflated);
+    for (place, file) in linked.dex() {
+        archive.start_file(place, small)?;
+        io::copy(&mut File::open(file)?, &mut archive)?;
+    }
+    for (place, content) in &linked.code.data {
+        archive.start_file(place, small)?;
+        archive.write_all(content)?;
+    }
+    for library in &linked.libraries {
         let name = library.file_name().unwrap_or_default().to_string_lossy();
-        archive.start_file(
-            format!("lib/{}/{name}", contents.abi),
-            options.compression_method(CompressionMethod::Stored),
-        )?;
+        let whole = options.compression_method(CompressionMethod::Stored);
+        archive.start_file(format!("lib/{abi}/{name}"), whole)?;
         io::copy(&mut File::open(library)?, &mut archive)?;
     }
     archive.finish()?;

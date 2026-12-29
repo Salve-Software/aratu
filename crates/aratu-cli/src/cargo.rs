@@ -14,7 +14,7 @@ use crate::project::Project;
 use crate::{command, sqlite};
 
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
-const SELDOM_RUN: [&str; 14] = [
+const BUILT_FOR_SIZE: [&str; 17] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
@@ -22,11 +22,14 @@ const SELDOM_RUN: [&str; 14] = [
     "aratu-location",
     "aratu-media",
     "aratu-notifications",
+    "aratu-push",
+    "aratu-refresh",
     "aratu-shell",
     "aratu-svg",
     "aratu-system",
     "aratu-transfers",
     "aratu-web",
+    "harfrust",
     "jni",
     sqlite::PACKAGE,
 ];
@@ -103,7 +106,7 @@ impl Toolchain {
         let folders = project.folders_of_packages.iter().chain(sources);
         command.args(["--config", &flags_that_leave_out(folders)]);
         let is_used = |package: &&str| project.dependencies.contains(*package);
-        for package in SELDOM_RUN.iter().filter(|package| is_used(package)) {
+        for package in BUILT_FOR_SIZE.iter().filter(|package| is_used(package)) {
             let for_size = format!("profile.{profile}.package.{package}.opt-level='s'");
             command.args(["--config", &for_size]);
         }
@@ -299,6 +302,6 @@ mod tests {
         let mut examples: Vec<&str> = told.filter_map(|rest| rest.split(']').next()).collect();
         examples.push(sqlite::PACKAGE);
         examples.sort_unstable();
-        assert_eq!(examples, SELDOM_RUN);
+        assert_eq!(examples, BUILT_FOR_SIZE);
     }
 }

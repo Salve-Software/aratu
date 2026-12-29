@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use aratu_ui::canvas::Stroke;
 use aratu_ui::{Element, Headless, Rgba, row, signal};
 
 use super::*;
@@ -34,6 +35,39 @@ fn a_pin_is_at_its_place_wherever_the_map_goes() {
             off < 0.6 && (width, height) == (20.0, 20.0),
             "{middle:?}, not {expected:?}"
         );
+    }
+}
+
+#[test]
+fn a_map_that_is_dragged_takes_all_along_by_as_many_pixels() {
+    let ways = signal(vec![harbor(), Place::new(-27.590, -48.556)]);
+    let (mut app, camera) = open_with(colored, move |map| {
+        let beside = |at: usize| Place::new(-27.5954 + at as f64 * 0.000_7, -48.5480);
+        let pins = (0..5).map(beside);
+        let map = map.line(ways, Stroke::new(3.0), Rgba::BLACK);
+        pins.fold(map, |map, place| map.pin(place, dot(Rgba::BLACK)))
+    });
+    for zoom in [13.0, 13.4] {
+        camera.set(harbor(), zoom);
+        app.settle();
+        let mut ways = vec![Vec::new(); app.scene().layers().len()];
+        for step in 0..60 {
+            let east = harbor().longitude + f64::from(step) * 0.000_031;
+            camera.set(Place::new(harbor().latitude, east), zoom);
+            app.advance(1.0 / 120.0);
+            for (way, layer) in ways.iter_mut().zip(app.scene().layers()) {
+                way.push(layer.placement().offset[0]);
+            }
+        }
+        let steps = |way: &Vec<f32>| -> Vec<f32> {
+            let steps = way.windows(2).map(|pair| pair[1] - pair[0]);
+            steps.map(|step| (step * 100.0).round()).collect()
+        };
+        let mut moved: Vec<Vec<f32>> = ways.iter().map(steps).collect();
+        moved.retain(|steps| steps.iter().any(|step| *step != 0.0));
+        assert!(moved.len() >= 7, "tiles, a line and pins: {}", moved.len());
+        moved.dedup();
+        assert_eq!(moved.len(), 1, "at {zoom}: {moved:?}");
     }
 }
 

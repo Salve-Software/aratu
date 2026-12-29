@@ -48,6 +48,7 @@ final class TextMenu extends ActionMode.Callback2 {
         addIfPossible(menu, android.R.id.paste, android.R.string.paste);
         addIfPossible(menu, android.R.id.shareText, titleOfShare());
         addIfPossible(menu, android.R.id.selectAll, android.R.string.selectAll);
+        addIfPossible(menu, android.R.id.autofill, android.R.string.autofill);
         return menu.size() > 0;
     }
 

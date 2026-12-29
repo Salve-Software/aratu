@@ -165,9 +165,7 @@ impl StyleRef<'_> {
     }
 
     fn says_any(&self, first: Side, last: Side) -> bool {
-        let sides = (2 << (last as u16 - first as u16)) - 1;
-        self.rare
-            .is_some_and(|rare| rare.given >> first as u16 & sides != 0)
+        self.rare.is_some_and(|rare| rare.says_any(first, last))
     }
 
     /// Whether it says a least or a greatest width or height.

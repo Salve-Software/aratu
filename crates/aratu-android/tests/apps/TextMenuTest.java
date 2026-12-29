@@ -32,10 +32,10 @@ public final class TextMenuTest extends AppTest {
         check("a word is written",
                 field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text));
         hold(boundsOf(field));
-        AccessibilityNodeInfo share = waitFor("the menu of the word", () -> findInAll("Share"));
+        waitFor("the menu of the word", () -> findInAll("Share"));
         check("it may be cut and copied too",
                 findInAll("Cut") != null && findInAll("Copy") != null);
-        check("the word is shared", click(share));
+        waitFor("a menu that takes a tap", () -> click(findInAll("Share")) ? field : null);
         waitFor("the apps that take it", () -> {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             return root == null || app.contentEquals(root.getPackageName()) ? null : root;

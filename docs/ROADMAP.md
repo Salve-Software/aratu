@@ -34,6 +34,8 @@ The goals beyond the phases:
 - [ ] Android: on a cheap device; a Compose arm
 - [x] Every suite again, after the refactoring of 2026-12-22
   (`docs/benchmarks/2026-12-23-phones-xplat.md`, `docs/benchmarks/2026-12-24-macos-suites.md`)
+- [x] The screens of a frame counted against those of 2026-12-24, after 1,100 commits, and the suite on both
+  phones once more (`docs/benchmarks/2026-12-29-five-days-later.md`)
 - [ ] No case behind AppKit on macOS: 180 tiles that all turn, and 1 to 2 MB in lists and feeds
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
@@ -248,6 +250,11 @@ The goals beyond the phases:
 - [x] A screen without the bars of the phone, on which nothing moves as they leave (ADR-0136); not
   tried on a phone yet
 - [x] A password that is shown for a moment, and stays one for the keyboard (ADR-0136)
+- [x] Passwords, codes and addresses that the phone fills in, and a password that it offers to save
+  (ADR-0147); not tried with the account of a site yet
+- [x] A return key over the keyboards of an iPhone that have none (ADR-0149)
+- [x] A button that pastes, of which an iPhone does not ask its user (ADR-0149); nobody has tapped it
+  yet
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)
@@ -274,6 +281,8 @@ The goals beyond the phases:
 - [x] One field with the keyboard at a time, of the app or of a native view (ADR-0066)
 - [x] The dialogs, new windows, files and links to other apps that a web page asks for
 - [x] A video of a web page inside of it, and over the whole screen
+- [x] A web page that is private, stops where the app says, tells what the server answered and speaks to the app,
+  and an app that signs in by one tested without a phone (ADR-0146)
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Screens that fade or change in ways of the app, by a spring or by times and curves (ADR-0105)
 - [x] Screens that follow the back gesture of Android as the app says (ADR-0109)
@@ -319,9 +328,22 @@ The goals beyond the phases:
 ## Phase 11 — Checks
 
 - [x] One script with every check (`scripts/check.sh`), and one with the rules of the source
-- [ ] CI that runs it on each change (`.github/workflows/check.yml`)
-- [ ] Unit tests where there are few beside `aratu-ui`: Android, reloading and the web view
+- [x] CI that runs it on each pull request (`.github/workflows/check.yml`)
+- [x] Unit tests of the web view
+- [ ] Unit tests where there are few beside `aratu-ui`: Android and reloading
 - [x] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
+- [x] A frame that became dearer fails the CI (ADR-0155). The tests count bytes and draw calls, and nothing
+  counted the work of the processor:
+  - [x] Instructions of a frame, and not its time, which changes with the machine. Callgrind counts them the
+    same twice, to 0.2%, in a Linux on ARM
+  - [x] The same on the machines of GitHub, which are x86
+  - [x] The screens that matter, without a window: a list that scrolls, a letter that is typed, one
+    element that changes among thousands, the first frame. Each at a small size and at one ten times larger
+  - [x] Every pull request against the commit it began from, in the same run, with a table of both. Past
+    a limit it fails, unless a commit says why the frame has to cost more
+  - [x] The size of a small app for each phone in the same table
+- [ ] Before each stable version, xplat-benchmarks again beside the native toolkits, as no CI tells how a
+  phone draws
 
 ## Phase 12 — Services of the system
 
@@ -329,7 +351,8 @@ The goals beyond the phases:
 - [x] Notifications that open a screen: now, later, and by the clock of the user on a day or on days
   of the week (`aratu-notifications`, ADR-0132)
 - [x] A local database whose queries follow the changes (`aratu-database`)
-- [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
+- [x] The camera: a photo, and a live preview (`aratu-camera`); on an iPhone, only the preview with the
+  back camera is tried yet
 - [x] Sound and film, with the lock screen, calls and headphones (`aratu-media`, ADR-0134); not tried
   on a phone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
@@ -364,10 +387,14 @@ The goals beyond the phases:
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
   the tool (ADR-0142); not tried on a phone yet
-- [ ] SDKs of others on Android: an `.aar`, and what it needs from a repository
+- [x] SDKs of others on Android: an `.aar` or a `.jar`, and what it needs from the repositories of Maven, without
+  Gradle (ADR-0151)
 - [ ] A widget of the home screen that has the data of the app, on both phones
 - [ ] Purchases inside the app
-- [ ] Notifications that a server sends
+- [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
+  that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet
+- [x] What an app does while nobody sees it, now and then or as its server says, on both phones
+  (`aratu-refresh`, ADR-0153); not tried on a phone yet
 
 ## Phase 13 — Production
 

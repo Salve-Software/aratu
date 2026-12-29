@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,6 +87,11 @@ impl Request {
             }
         };
         self
+    }
+
+    #[doc(hidden)]
+    pub fn has_files(&self) -> bool {
+        !self.contents.is_empty()
     }
 
     /// Takes what is to be sent, for the platform that sends it.
@@ -188,6 +194,18 @@ impl From<String> for Request {
     }
 }
 
+impl From<&String> for Request {
+    fn from(url: &String) -> Self {
+        Self::get(url)
+    }
+}
+
+impl From<Cow<'_, str>> for Request {
+    fn from(url: Cow<'_, str>) -> Self {
+        Self::get(url)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +222,9 @@ mod tests {
         assert_eq!(request.headers.len(), 1);
         let same = Request::get("https://tide.example");
         assert_eq!(Request::from("https://tide.example"), same);
+        let address = String::from("https://tide.example");
+        assert_eq!(Request::from(&address), same);
+        assert_eq!(Request::from(Cow::from(address)), same);
         assert_eq!(same.timeout, DEFAULT_TIMEOUT);
     }
 

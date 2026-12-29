@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.11
+**Version:** 1.14
 
 ---
 
@@ -86,19 +86,50 @@ in, such as with its screen. The keyboards for numbers have no return key on iOS
 keeps what was typed there needs to hear of it.
 
 **What belongs to a field comes over the keyboard with it.** When a field gets the focus, or the
-keyboard comes, the most that is around the field with no other field in it is brought into sight,
-if it fits: a label above, an error or a button below. It is found in the tree, so that a field with
-its label and its error is one whoever made it. An error that comes later makes room for itself.
-Typing only follows the caret, so that a page moved by hand stays.
+keyboard comes, the field is brought into sight with its label and its error. They are found in the
+tree, so that a field with both is one whoever made it. An error that comes later makes room for
+itself. Typing only follows the caret, so that a page moved by hand stays.
 
-### Steps back (version 1.11)
+### How far a page goes for a field (version 1.13)
+
+**What is in sight stays, and what is covered comes no further than it has to**: until there are 8 points
+between it and the keyboard. The first version brought the most that is around a field, if it fitted. So a
+field in a card went up with all of its card, also from where it was seen well.
+
+- What counts is the field, and what ends within 44 points of it around it, with no other field in that: a
+  label with the room before it, or an error of two lines. All that grows with the letters of the user. A
+  button after the field does not count, as the return key does the same.
+- What comes to a field that is written in may take 88 points, an error of three lines.
+- In a text of more than four lines the line that is written in counts, and not all of the text.
+
+Points that a page of 844 with a keyboard of 336 goes up, which leaves 508, and what the rule of UIKit and of
+Compose gives: nothing for what is in sight, and else until the edges meet. Their field is alone, without a
+label or an error, and in one of several lines the caret counts.
+
+| | Version 1.12 | Now | By that rule |
+| --- | ---: | ---: | ---: |
+| In sight, at 150 to 198 | 0 | 0 | 0 |
+| In sight, at 412 to 460, in a card with a text and a button that end under the keyboard | 112 | 0 | 0 |
+| In sight, at 426 to 474, with a button below | 0 | 0 | 0 |
+| Covered, at 652 to 700, among others | 200 | 200 | 192 |
+| Covered, at 652 to 700, the last of a form with a button below | 200 | 200 | 192 |
+| Covered, at 512 to 560, in that card | 212 | 60 | 52 |
+| Ten lines at 466 to 712, the first in sight and written in | 212 | 0 | 0 |
+| The same, the seventh written in | 212 | 133 | 125 |
+| Three lines at 586 to 678, the first written in | 178 | 178 | 113 |
+
+The last one differs: a field of a few lines is seen as a whole, with its border, like one of a single line.
+SwiftUI makes room by its safe area for the keyboard, and does not document how far a scroll view goes.
+
+### Steps back (version 1.12)
 
 Command and Z take back what was written, and with shift it comes again, as with command and Y. A step is the part of
 the text that was replaced, and not a copy of it: the letters of a word, what several presses of Backspace erase, a
 paste, or a word that the keyboard corrected. What was selected is selected again. A field keeps 200 of them, of a
 megabyte together. A text that the app sets has nothing before it, and a password has no steps. On iOS the hidden field
-of UIKit does this, also with a shake and with three fingers, so that ours has none there. A letter costs the same
-number of instructions as before.
+of UIKit does this, also with a shake and with three fingers, so that ours has none there. On Android the field takes
+these keys ahead of the input method: Gboard would take back what was typed by itself, without the styles, and once in
+a while all of it. A letter costs the same number of instructions as before.
 
 ### iOS (version 1.3)
 
@@ -122,7 +153,7 @@ Until version 1.3 the view adopted `UIKeyInput`, which has no autocorrection or 
 A field of several lines has a `UITextView` behind it, as `UITextField` holds no line break. The
 code that tells and hears both is the same, on what `UITextInput` gives them.
 
-### Android (version 1.2)
+### Android (version 1.14)
 
 The input method keeps the text itself there, in the `Editor` of `aratu-android` (ADR-0030). It
 sends the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the
@@ -130,6 +161,24 @@ range being composed, and `Cx::set_text_input` gives the shell a `TextInput` wit
 same state whenever the field, its selection or the focus changes. In a field of one line, line
 breaks become spaces, as in a paste. A press on a focused field asks for the keyboard again, in case
 the user put it away.
+
+**That field is in another thread, so the two may write at once.** An app that puts a number in groups writes after
+each digit, while somebody types the next one. What the app gives the other field has a number, and what is written
+there comes back with the number of the last that it had seen. What was typed on top of an earlier text goes into the
+newer one, and only that. Where both changed the same letters, those of the app stay.
+
+**The input method begins again only if it has to**: for another kind of field, or as the app writes over a word that
+is being composed. It did that at each change of the app, and lost what was typed meanwhile. For the rest it is told
+where the caret is, as if somebody had moved it.
+
+The alphabet was typed four times at each of four speeds, where the app makes capitals of what is written (Gboard 18.8
+on the emulator with Android 17). Rounds that lost letters, of 16:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| On the keyboard of the screen, a letter in 50 to 150 ms | 7 | 0 |
+| On a keyboard that is plugged in, a letter in 15 to 120 ms | 5 | 0 |
+| The same if the app takes 80 ms for each, once it did not begin again | 12 | 0 |
 
 A line runs under what is being composed on every platform, both under text the input method
 marked in the field and under a composition shown at the cursor.
@@ -176,6 +225,17 @@ keyboard's own Return, and the screen went up with the caret when they reached i
 
 - [UAX #29](https://www.unicode.org/reports/tr29/): where a letter ends as a reader sees it, and
   where a word does.
+- [`scrollRectToVisible`](https://developer.apple.com/documentation/uikit/uiscrollview/scrollrecttovisible(_:animated:))
+  of UIKit and
+  [`BringIntoViewSpec`](https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/BringIntoViewSpec.kt)
+  of Compose: what is in sight does not move, and the rest by the least. The margin is ours, and that a label and
+  an error count.
+
+- Flutter, [`TextInputPlugin`](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/android/io/flutter/plugin/editing/TextInputPlugin.java):
+  the input method begins again if the app changed what is being composed.
+- React Native,
+  [`ReactEditText`](https://github.com/facebook/react-native/blob/main/packages/react-native/ReactAndroid/src/main/java/com/facebook/react/views/textinput/ReactEditText.kt):
+  each change of a field has a number, and a text that is older than the last one is left out. Here it is joined.
 
 ## References
 

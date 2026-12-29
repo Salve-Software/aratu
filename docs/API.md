@@ -333,13 +333,31 @@ one on a tab do so by themselves.
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
-`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
-it, which a test finds as "Show password".
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The keyboard of an
+iPhone for numbers has no return key, so there is a bar over it with what `return_key` says: "Next" or
+"Done", if it is not set. In a test `press_key(Key::Enter, …)` is that button too.
+
+A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
+password". The phone fills it in, and offers to save what was typed, with the user name of the field
+before it, once both have left the screen: sign in, and go on to another screen. An app that gives up
+empties the fields first. For all of this there is nothing to write, and a computer does none of it.
+
+A new password says so, and then an iPhone offers a strong one: `.autofill(Autofill::NewPassword)`. Two of
+them are new without a word. Other fields say what they are for in the same way: `Autofill::OneTimeCode` is
+for the code in a message, and `Name`, `StreetAddress` or `City` for what the phone knows of its user. The
+passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
+`app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
+phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
+
+`paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
+the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
+`system::copy("314159")` comes first, and then a tap on "Paste".
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
+signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
+caret behind its digit: `aratu docs phone_number`.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -351,7 +369,8 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.focused(focused: Signal<bool>)`: Binds the focus of the field to a signal, both ways.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected in the field to a signal, both ways. A place that the text does not have becomes the nearest one.
 - `.selection_color(color: ~Rgba)`: Sets the color behind what is selected in a field, or in a text that is `selectable`. If not set, it is the `tint` at a quarter of its opacity.
-- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field.
+- `.autofill(autofill: Autofill)`: Says what the field is for, so that the phone offers what it knows, and saves a password. If not set, a `secure` field takes a password, two of them a new one, and the field before them the user name.
+- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field. If not set, it is the one for what the field is for.
 - `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals. If not set, they are those of sentences in a field of plain text, and none in the others.
 - `.return_key(key: ReturnKey)`: Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the next field or ends the last one, which it does unless there is an `on_submit`.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
@@ -359,6 +378,7 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
+- `enum Autofill { Off, Username, Password, NewPassword, OneTimeCode, Email, Phone, Name, GivenName, FamilyName, StreetAddress, City, Region, PostalCode, Country }`: What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the code of a message, their name or their address.
 - `enum Keyboard { Text, Number, Decimal, SignedNumber, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
 - `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.
@@ -819,6 +839,10 @@ A site has to agree to it, by two files. `aratu links` writes them and tells whe
 that `aratu run android` uses they open the app all the same. In a test,
 `Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
 
+The passwords that a phone keeps for a site are offered in the app too, and the other way round, with the
+same two files and `passwords = ["https://example.com"]` in `Cargo.toml`. An iPhone makes up a strong
+password only for an app that names a site.
+
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things
@@ -885,6 +909,8 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
+- `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
 - `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.
@@ -1287,6 +1313,7 @@ or a `button`, has its padding.
 - `button(label: ~text) -> Button`
 - `icon_button(image: ~Icon, label: impl IntoText, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button that plays and pauses.
 - `round_button(image: Icon, label: ~text) -> Button`: A button with an icon in a circle in place of words, over the end of a list to add to it or beside a field to send that. The label is for screen readers. An `icon_button` has no color behind it.
+- `paste_button(on_paste: impl FnMut(String)) -> PasteButton`: A button that hands over the text that was copied last, if there is one. An iPhone draws it by itself, in the colors of its `kind`, and asks nobody then whether the app may paste.
 - `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`
@@ -1295,6 +1322,10 @@ or a `button`, has its padding.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
 - `enum ButtonKind { Primary, Secondary, Plain, Danger, PlainDanger }`: What a button is for, which gives it its colors.
+- `struct PasteButton`
+- `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
+- `.small()`
+- `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`
@@ -1356,9 +1387,10 @@ or a `button`, has its padding.
 - `struct TextField`
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`
+- `.autofill(autofill: Autofill)`: Says what the field is for, such as `Autofill::OneTimeCode`, so that the phone offers what it knows, and saves a password. A `secure` field needs no word, nor the field for the user name before it.
 - `.keyboard(keyboard: Keyboard)`
-- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
-- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set, or what suits what the field is for.
+- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one or the phone fills in the field.
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
 - `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
@@ -1590,7 +1622,8 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
 is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them.
+and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+server sends is in `push`.
 
 - `struct Notification`: A notification that is being described. Nothing happens until one of the `show` methods.
 - `Notification::new(title: impl Into<String>)`
@@ -1604,10 +1637,81 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 - `permission() -> Permission`: Returns whether the user lets the app show notifications. Reactive: it follows the settings.
 - `async request_permission() -> Permission`: Asks the user to allow notifications, if that is undecided.
 - `cancel(id: &str)`: Removes a notification, shown or waiting for its time.
+- `dismiss_all()`: Removes all notifications of the app that are shown, also those from its server. Those that wait for their time still come.
+- `set_badge(count: u32)`: Sets the number on the icon of the app, on an iPhone and a Mac, where 0 is none. Android has a dot there while a notification is shown.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `badge() -> u32`: Returns the number on the icon of a headless app, for tests.
 - `notified() -> Vec<Notified>`: Returns the notifications of a headless app, shown or waiting for their time, for tests. As on a phone there are none without the permission: the app requests it, and `answer_requests_with` answers.
 - `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration, weekdays: Vec<u8> }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is. One that comes back does so on its `weekdays`.
+
+## push: Notifications that a server sends, in `aratu::push`, with the feature `push`
+
+The phone asks for nothing and tells nobody until `token()` is read, so read it once somebody signed in:
+
+`effect(move || if let Some(token) = push::token() { spawn(keep_token(token)); });`
+
+`keep_token` sends it to your server, as JSON. `None` stays on a computer, and on an Android phone without
+Google. The user has to allow notifications as well, by `request_permission` of `notifications`. A tap on one
+calls `on_link` with the `link` that the server put beside it, also as it starts the app, so an app needs
+nothing more to open the right screen.
+
+While the app is open, `on_message(move |message| …)` hears of each message, and the user sees it if it
+returns `true`, as they do without any. In the function of a chat, one that returns `false` for messages of
+that chat ends with its screen. One without a `title` is only for the app, as to load something again. While
+nobody sees the app, it goes to `on_refresh`: `aratu docs refresh`.
+
+`aratu push "Ana" --body "On my way" --link my-chat://chats/7` sends one to the app on a simulator or an
+emulator, with no server, and `aratu push --data chat=7` one that is only for the app. In a test
+`receive(message)` does, and `set_token` gives a token. `aratu docs push-server` tells what Apple and Firebase
+need, and what a server sends.
+
+- `struct Message { id: String, title: String, body: String, link: Option<String>, data: BTreeMap<String, String> }`: What a server sent while the app was open. One without a `title` is only for the app.
+- `on_message(handler: impl FnMut(&Message) -> bool)`: Calls `handler` with each message that comes while the app is open, until its scope ends. The user sees the notification if it returns `true`, and always if the app is out of sight.
+- `token() -> Option<Token>`: Returns where the server of the app sends to reach it on this phone, once the system has told it. The first call asks for it. It is a signal: give it to the server in an effect, as it changes at times.
+- `receive(message: Message)`: Sends a message to a headless app, as its server does, for tests. What the user sees of it is in `notified()`, of `notifications`, if they allowed that.
+- `set_token(token: Option<Token>)`: Sets what `token` returns in a headless app, for tests. It is `None` at first.
+- `enum Service { Apple, AppleSandbox, Firebase }`: Who brings what the server of an app sends to a phone.
+- `struct Token { service: Service, value: String }`: The address of the app on this phone, for its server to send to.
+
+## refresh: What the app does while nobody sees it, in `aratu::refresh`, with the feature `refresh`
+
+The system starts a closed app now and then, or as its server says so, for work of less than 25 seconds that
+nobody sees. It belongs in `run`, as nothing after `aratu::run` is done then:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_refresh(look_for_messages);
+    aratu::run(Config::default(), app)
+}
+
+async fn look_for_messages(wake: Wake) {
+    let chat = wake.data.get("chat");
+    // Ask the server, keep what is new, and tell the user of it.
+}
+```
+
+There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+screen does nothing. If the app is open behind another one, its own thread does it.
+
+`refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
+nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. With the
+feature `push`, a message without a title does it at once, and `wake.data` is what the server put beside it. While
+the user looks at the app, `on_message` hears of such a message instead. An iPhone starts no app that its user
+closed in the list of open apps, until they open it again.
+
+`aratu refresh` does it now, in a simulator or an emulator, and `aratu push --data chat=7` as the server would. In a
+test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was told,
+and `app.relaunch(run)` opens the app after it.
+
+A list that is pulled to load it again is another thing: `aratu docs refreshable`.
+
+- `struct Wake { data: BTreeMap<String, String> }`: Why the system woke the app. `data` is what a server put into a message without a title, and empty when the time had come.
+- `on_refresh<F: Future<Output = ()>>(work: impl Fn(Wake) -> F)`: Sets what the app does when the system wakes it, with no screen and in less than 25 seconds. It belongs in `run`, before `aratu::run`: nothing after that is done then.
+- `refresh_every(interval: Duration)`: Has the system wake the app about this often, a quarter of an hour at least, until `stop_refreshing`. It decides when, by the battery and by how often the app is used.
+- `stop_refreshing()`: Has the system no longer wake the app now and then. A server still can.
+- `refreshes_every() -> Option<Duration>`: Returns how often a headless app asked to be woken, for tests.
+- `wake<const N: usize>(app: &mut Headless, run: impl FnOnce() -> Result<(), Error>, data: [(&str, &str); N])`: Closes a headless app and wakes it by its `run`, for tests: `wake(&mut app, run, [("chat", "7")])`, or with `[]` as its time had come. It returns when the work is done, and `app.relaunch(run)` opens the app again.
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
@@ -2006,29 +2110,82 @@ for the first few frames.
 ## web: Web pages as elements, in `aratu::web`, with the feature `web`
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
-described: it ends with it.
+described: it ends with it. `has_loaded()` says that it is there, `http_error()` is the 404 of a page that is
+shown, and `load_error()` why none came, for a button that tries again. iOS, macOS and Android have a web view. On
+Linux and Windows no page loads, and `load_error()` says so.
 
-- `enum Error { NotShown, Script(String) }`: Why a script returned no result.
+A page that ends somewhere, as one for a payment does, stops there, and the app gets the address:
+
+```rust
+let page = Page::private();
+page.stop_at(["my-app://done", "https://shop.example/done"], move |address| finish(address));
+page.load("https://pay.example/begin?order=7");
+```
+
+Whether it is paid, only your server knows: that the page came to its end proves nothing.
+
+`page.stay_within(["https://help.example"], system::open_url)` keeps it in one site, and opens the rest in the
+browser. A place is a site, `https://*.help.example` for all below it, `https://help.example/faq` for a part, or a
+scheme, `my-app:`. Redirects and forms count, and frames in the page do not. What the app loads itself is free. If
+there are both rules, `stop_at` comes first: an address is for the first rule that catches it.
+
+`Page::private()` is for a sign-in or a payment. It has no cookies of other pages, and deletes its own when it ends.
+An iPhone has them in memory only. Android has them on the disk while the page is open and, if the system ends the
+app then, until the next private page. An old web view of Android has no private pages, and `load_error()` says so.
+An account of somebody else, such as Google, is for `sign_in` of `auth`: they refuse a page in an app, which could
+read the password.
+
+`page.load(Request::get(address).header("Authorization", key))` sends headers, and
+`page.load(Request::post(address, "").form([("order", "7")]))` a form. `load_html_at(html, "https://help.example/")`
+shows a text of the app, whose links and pictures begin there. `page.load("https://help.example/#low")` then leads to
+that place in it, and loads nothing.
+
+A script in the page says something by `app.postMessage("…")`, and the app hears it if it names the site:
+`page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.
+`page.evaluate("document.title").await` asks the page. `show(move || page.has_reached_end(), agree)` brings a button
+once the last line of the terms has been in sight. A page whose script brings the text after it has loaded is short
+until then, and counts as read: let such a page say by a message that it was. On a Mac nobody tells how far a PDF is
+scrolled, so it is never read to its end there.
+
+In a test a page loads from `net::respond_with`, and `web::follow_link("/allow")` taps a link in it. An answer with the
+status 302 and a `Location` sends it on, to an address that a rule catches as well. `web::post_message("app", "…")`,
+`web::scroll_to_end()` and `web::answer_scripts_with(…)` are its scripts and its reader. `aratu docs club` is a whole
+sign-in.
+
 - `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
 - `struct Page`: A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file that it cannot show, or to another app, opens there.
 - `Page::new()`: Creates an empty page.
 - `Page::from_url(url: impl Into<String>)`: Creates a page and loads a URL. iOS and Android only allow `https` by default.
+- `Page::private()`: Creates an empty page for a sign-in or a payment. It has no cookies, storage or cache of other pages, and its own are deleted when it ends. Make it while the screen is described.
 - `.element() -> Element`: Returns the element that shows the page. Set its size, and mount only one at a time.
-- `.load(url: impl Into<String>)`
+- `.load(request: impl Into<Request>)`: Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, which are for that site and not for one that it redirects to, or one by `post` with a `form`.
 - `.load_html(html: impl Into<String>)`
+- `.load_html_at(html: impl Into<String>, address: impl Into<String>)`: Loads a text as the page of an address, which is not asked: its links and pictures begin there, and it counts as one of that site.
 - `.go_back()`
 - `.go_forward()`
 - `.reload()`
 - `.stop()`
 - `.evaluate(script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>>`: Runs JavaScript in the page and returns the value of its last expression as JSON. It waits until the page is on the screen.
+- `.stay_within(places: impl IntoIterator<Item = impl AsRef<str>>, handler: impl FnMut(&str))`: Keeps the page within these places, such as `https://pay.example` or `https://*.tides.example/help`. Any other that it is about to go to is not loaded: `handler` gets its address. What the app loads is free.
+- `.stop_at(places: impl IntoIterator<Item = impl AsRef<str>>, handler: impl FnMut(&str))`: Stops the page before it goes to one of these places, such as `my-app://signed-in` or `https://shop.example/done`. That is not loaded: `handler` gets the whole address.
+- `.on_message(name: &str, sites: impl IntoIterator<Item = impl AsRef<str>>, handler: impl FnMut(&str))`: Hears each text that a page says by `app.postMessage("…")`, if `name` is `app` and it is of one of these sites, such as `https://tides.example`. It counts for the pages that load from then on.
 - `.url() -> String`
 - `.title() -> String`
 - `.progress() -> f32`: Returns the loaded part of the page, from 0 to 1.
 - `.is_loading() -> bool`
+- `.has_loaded() -> bool`: Returns whether the page is there with its pictures and scripts, also if it is one that tells of an `http_error`. It is `false` again from the next `load` on, but not for a place in the page, `…/help#low`.
 - `.can_go_back() -> bool`
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
+- `.content_size() -> [f32; 2]`: Returns how wide and how high all of the page is, as it is shown. It is followed as `scroll_offset` is.
+- `.has_reached_end() -> bool`: Returns whether the last line of the page has been in sight since it loaded, for a button that comes after the terms. It stays so if the page is scrolled back, or gets less room because of the button.
+- `.http_error() -> Option<u16>`: Returns the number with which the server refused the page that is shown, such as 404 or 500.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
+- `enum Error { NotShown, Script(String) }`: Why a script returned no result.
+- `answer_scripts_with(answer: impl Fn(&str) -> Result<String, Error>)`: Answers the scripts that a headless app runs in its pages, for tests: gets one, and returns its result as JSON. Without it a script has no answer.
+- `follow_link(address: &str)`: Taps a link to an address in the page that a headless app shows, for tests: `https://pay.example/done`, or `/done` of the same site. The rules of the page hold, and `net::respond_with` answers for the server.
+- `post_message(name: &str, text: &str)`: Has the page that a headless app shows say something, for tests, as its script does by `app.postMessage("…")`, where `app` is `name`. The app hears it if it named the site of the page.
+- `scroll_to_end()`: Scrolls the page that a headless app shows to its end, for tests. Each page of a test is four times as high as its element.
 
 ## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`
 
@@ -2069,3 +2226,23 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 - `.allow(rule: Rule, file: impl Into<String>)`: Leaves out what a rule says of a file, as in `.allow(Rule::SmallControl, "src/item.rs")`, for what is meant to be so.
 - `.explore()`: Uses the app, and ends the test if something is wrong.
 - `.report() -> Report`: Uses the app, and returns what is wrong.
+
+## android: On Android: Java of your own and of SDKs, called from Rust, in `aratu::android`
+
+For an SDK that is only for Java, and for what a phone has and Aratu does not. `aratu docs sdks-android` shows how
+the SDK and a class of your own get into the app, and how they are called.
+
+- `run_on_main_thread` is for most calls, as SDKs want that thread. There `env.find_class` finds the classes of the
+  app, and an exception ends it, as in an app of Java.
+- `callback` makes a `Consumer` of Java from a closure, for one answer. A `NativeClass` has methods that Java calls
+  again and again.
+- `with_context` works also while the app has no screen.
+
+- `callback<'local>(env: &mut Env<'local>, f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send) -> jni::errors::Result<JObject<'local>>`: Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that calls it. Only for the main thread, where the classes of the app can be found.
+- `run_on_main_thread(task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send)`: Runs `task` with the activity on the main thread, at once if this is that thread. An exception in it ends the app.
+- `with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the activity on this thread: that of its app, or else the last one in front. Returns `None` if there is no activity or `f` fails.
+- `with_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> Option<T>`: Calls `f` with the context of the app on this thread, also where there is no activity. Returns `None` if `f` fails.
+- `struct NativeClass`: A class of the app that calls functions of Rust. It is looked up once, by its name with dots.
+- `NativeClass::new(name: &'static JNIStr, natives: fn() -> &'static [NativeMethod<'static>])`
+- `.with<T>(f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the class and the activity. Returns `None` if there is no activity or `f` fails.
+- `.with_context<T>(f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>) -> Option<T>`: Calls `f` with the class and the context of the app, also where there is no activity. Returns `None` if `f` fails.

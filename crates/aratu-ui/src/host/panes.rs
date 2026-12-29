@@ -444,14 +444,19 @@ impl Host {
         self.masks.are_due |= self.masks.are_any();
     }
 
+    #[inline]
     pub(super) fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
         let Some(painted) = self.panes.painted.get_mut(layer.index()) else {
             return;
         };
         *painted = painted.saturating_sub(1);
-        if *painted > 0 {
-            return;
+        if *painted == 0 {
+            self.drop_empty_layer(scene, layer);
         }
+    }
+
+    #[inline(never)]
+    fn drop_empty_layer(&mut self, scene: &mut Scene, layer: LayerId) {
         let Some(pane) = self.panes.of_layer.get(layer) else {
             return;
         };

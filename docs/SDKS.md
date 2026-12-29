@@ -2,7 +2,7 @@
 
 An app of Aratu has no project of Xcode. What others made for iPhones, and what only Swift can be, is
 named in its `Cargo.toml`. `aratu run` and `aratu build` put it in the app and sign it, in the order
-that the system asks for:
+that the system asks for. Those for Android are another topic, `aratu docs sdks-android`.
 
 ```toml
 [package.metadata.aratu.ios]

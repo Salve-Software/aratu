@@ -61,6 +61,12 @@ pub(crate) fn opened_by(run: impl FnOnce() -> Result<(), Error>) -> Result<(Conf
     Ok(root.expect("an app whose `run` calls `aratu::run`"))
 }
 
+// What `run` would open is dropped.
+pub(crate) fn stop_before_opening(run: impl FnOnce()) {
+    let (result, _) = ask_for_root(run);
+    result.unwrap_or_else(|panic| resume_unwind(panic));
+}
+
 /// Returns whether the app has not shown anything yet, so that its user still sees the launch screen of
 /// the system.
 pub fn is_opening() -> bool {

@@ -24,10 +24,11 @@ physical phone, and the API still changes.
 | Native views, web pages | yes | yes | yes | no |
 | HTTP and WebSockets | yes | yes | yes | no |
 | Camera, notifications, sign-in | yes | yes | yes | no |
+| Notifications from a server | yes | yes | no | no |
 | Sound and film | yes | yes | yes | no |
 
-The versions are the oldest that are supported. Purchases and notifications that a server sends are
-missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
+The versions are the oldest that are supported. Purchases inside the app are missing.
+[`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
 
 ## Features
 
@@ -38,8 +39,8 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
 - **Text.** Shaping, bidirectional text, font fallback, emoji, rich text and custom fonts. The
   system font has the same metrics as in UIKit.
 - **Text input.** The keyboard of the platform, with autocorrection, composition, secure entry, and
-  its handles, magnifier and menu. The content moves in the same frames as the keyboard, also when
-  a finger drags it away.
+  its handles, magnifier and menu. The phone fills in passwords and codes, and offers to save what was
+  typed. The content moves in the same frames as the keyboard, also when a finger drags it away.
 - **Writing.** A field for notes, mails and comments: bold words, headings, lists, boxes to check, links and
   names, with a bar over the keyboard. It is kept as Markdown, and is copied with its styles to other apps and
   from them.
@@ -67,8 +68,8 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
   steps, days and money as the user writes them, and colors that everybody can tell apart. A finger reads
   them, and long data is dragged and zoomed.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
-- **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
-  view in `aratu-web`.
+- **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and web pages in
+  `aratu-web`: private ones for a sign-in or a payment, which stop where the app says.
 - **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
   the value that it is given and what it answers. Several of them can be open at once on iOS.
 - **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An
@@ -157,6 +158,7 @@ cargo run --release -p starter     # what `aratu new` makes
 cargo run --release -p components  # a gallery of the components, each beside its code
 cargo run --release -p notes       # notes in a database
 cargo run --release -p services    # notifications, camera, sound, sign in, sharing and secrets
+cargo run --release -p push        # what a server tells an app, on the phones
 ```
 
 On the iOS simulator or on Android, which needs the SDK and the NDK, with reloading when a file is
@@ -298,6 +300,8 @@ small scenes and in the list.
 | `aratu-database` | SQLite, with live queries |
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
+| `aratu-push` | notifications that a server sends, through Apple and Firebase |
+| `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |

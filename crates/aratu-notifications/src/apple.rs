@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::mpsc::channel;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use aratu_metal::host::open_link;
@@ -12,7 +12,7 @@ use aratu_ui::{ReplySender, Time};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol};
-use objc2::{AnyThread, class, define_class, msg_send};
+use objc2::{AnyThread, class, define_class, msg_send, sel};
 use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSError, NSString};
 
 use crate::{Notification, When};
@@ -20,13 +20,26 @@ use crate::{Notification, When};
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
 
-const ALERT_AND_SOUND: usize = 1 << 2 | 1 << 1;
-const BANNER_LIST_AND_SOUND: usize = 1 << 4 | 1 << 3 | 1 << 1;
+const ALERT_SOUND_AND_BADGE: usize = 1 << 2 | 1 << 1 | 1;
+const BANNER_LIST_SOUND_AND_BADGE: usize = 1 << 4 | 1 << 3 | 1 << 1 | 1;
+const NOTHING: usize = 0;
 const LINK: &str = "link";
 const SHORTEST_TRIGGER_SECONDS: f64 = 0.1;
 const LONGEST_WAIT_FOR_SETTINGS: Duration = Duration::from_millis(100);
 const NOT_DETERMINED: isize = 0;
 const DENIED: isize = 1;
+
+/// Is given a `UNNotification`, and what takes whether the user sees it.
+#[doc(hidden)]
+pub type OnPushed = fn(&AnyObject, Box<dyn FnOnce(bool)>);
+
+static ON_PUSHED: OnceLock<OnPushed> = OnceLock::new();
+
+/// Has `ask` decide on each notification that a server sends while the app is open.
+#[doc(hidden)]
+pub fn on_pushed(ask: OnPushed) {
+    let _ = ON_PUSHED.set(ask);
+}
 
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `CenterDelegate` has no `Drop`.
@@ -42,10 +55,18 @@ define_class!(
         fn will_present(
             &self,
             _center: &AnyObject,
-            _notification: &AnyObject,
+            notification: &AnyObject,
             present: &DynBlock<dyn Fn(usize)>,
         ) {
-            present.call((BANNER_LIST_AND_SOUND,));
+            let Some(ask) = ON_PUSHED.get().filter(|_| is_pushed(notification)) else {
+                return present.call((BANNER_LIST_SOUND_AND_BADGE,));
+            };
+            let present = present.copy();
+            let answer = move |is_shown| {
+                let how = if is_shown { BANNER_LIST_SOUND_AND_BADGE } else { NOTHING };
+                present.call((how,));
+            };
+            ask(notification, Box::new(answer));
         }
 
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
@@ -89,17 +110,29 @@ pub(crate) fn prepare() {
     }
 }
 
+fn is_pushed(notification: &AnyObject) -> bool {
+    // SAFETY: a notification has these properties, and one that is shown at once has no trigger.
+    unsafe {
+        let request: Retained<AnyObject> = msg_send![notification, request];
+        let trigger: Option<Retained<AnyObject>> = msg_send![&*request, trigger];
+        trigger.is_some_and(
+            |trigger| msg_send![&*trigger, isKindOfClass: class!(UNPushNotificationTrigger)],
+        )
+    }
+}
+
 fn link_of(response: &AnyObject) -> Option<String> {
     let key = NSString::from_str(LINK);
-    // SAFETY: a response has these properties, and only `add` puts a value under the key.
-    let link: Option<Retained<NSString>> = unsafe {
+    // SAFETY: a response has these properties.
+    let link: Option<Retained<AnyObject>> = unsafe {
         let notification: Retained<AnyObject> = msg_send![response, notification];
         let request: Retained<AnyObject> = msg_send![&*notification, request];
         let content: Retained<AnyObject> = msg_send![&*request, content];
         let information: Retained<AnyObject> = msg_send![&*content, userInfo];
         msg_send![&*information, objectForKey: &*key]
     };
-    link.map(|link| link.to_string())
+    let link = link?.downcast::<NSString>().ok()?;
+    Some(link.to_string())
 }
 
 pub(crate) fn permission() -> Permission {
@@ -136,7 +169,7 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
     unsafe {
         let _: () = msg_send![
             &*center,
-            requestAuthorizationWithOptions: ALERT_AND_SOUND,
+            requestAuthorizationWithOptions: ALERT_SOUND_AND_BADGE,
             completionHandler: &*on_answer
         ];
     }
@@ -276,6 +309,28 @@ fn content_of(notification: &Notification) -> Retained<AnyObject> {
 pub(crate) fn cancel(id: &str) {
     if let Some(center) = center() {
         forget(&center, request_ids(id));
+    }
+}
+
+pub(crate) fn dismiss_all() {
+    if let Some(center) = center() {
+        // SAFETY: the center has this method.
+        let _: () = unsafe { msg_send![&*center, removeAllDeliveredNotifications] };
+    }
+}
+
+pub(crate) fn set_badge(count: u32) {
+    let Some(center) = center() else {
+        return;
+    };
+    let on_set: Option<&DynBlock<dyn Fn(*mut NSError)>> = None;
+    let count = count as isize;
+    // SAFETY: the center is asked for the method, which macOS 12 lacks, and the block may be nil.
+    unsafe {
+        let set_badge = sel!(setBadgeCount:withCompletionHandler:);
+        if msg_send![&*center, respondsToSelector: set_badge] {
+            let _: () = msg_send![&*center, setBadgeCount: count, withCompletionHandler: on_set];
+        }
     }
 }
 

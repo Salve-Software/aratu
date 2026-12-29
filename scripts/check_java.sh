@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compiles all Java with every warning, against the classes that Android has and not those of the
 # JDK, which has methods that a phone and the build of another app do not. Then runs the tests that
-# need no phone.
+# need no phone. Java that calls an SDK is compiled with an app that has it, as the example `push`.
 #   sh scripts/check_java.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -10,7 +10,11 @@ platform="$(ls -d "$sdk"/platforms/android-* | grep -v beta | sort -V | tail -n 
 out="target/java-check"
 
 mkdir -p "$out"
-find crates/*/java crates/aratu-android/tests bench/android -name '*.java' >"$out/sources.txt"
+find crates/aratu-android/tests bench/android -name '*.java' >"$out/sources.txt"
+for manifest in $(grep -L '^sdks = ' crates/*/Cargo.toml); do
+    java="${manifest%/Cargo.toml}/java"
+    [ ! -d "$java" ] || find "$java" -name '*.java' >>"$out/sources.txt"
+done
 javac -Werror -Xlint:all,-deprecation,-options,-serial -XDsuppressNotes \
     -source 11 -target 11 -encoding UTF-8 \
     --patch-module "java.base=$platform/core-for-system-modules.jar" \

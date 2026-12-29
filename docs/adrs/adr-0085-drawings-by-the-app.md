@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -31,10 +31,10 @@ the list before it, and thrown away when the element is not near sight.
 
 **A drawing that changes is painted where it changed.** The second time that one is drawn while it
 shows, its picture is kept, until a second goes by without a change. What is painted is the box
-around the shapes that differ, or up to four boxes if they are far apart (version 1.1). For a line
-that only got longer it is the box around its new end, since what a line covers does not depend on
-what follows. A picture that has to be larger grows by half of itself, so that a line across the
-screen needs that a few times and not in every frame.
+around what differs, or several boxes if that is far apart (versions 1.1 and 1.2). For a line that
+only got longer it is the box around its new end, since what a line covers does not depend on what
+follows. A picture that has to be larger grows by half of itself, so that a line across the screen
+needs that a few times and not in every frame.
 
 **An image can change in part.** `Images::update` takes the rows of a region, and each backend
 writes those and nothing else. A texture that a frame in flight reads is changed by the GPU, from a
@@ -107,6 +107,41 @@ of a phone takes, and always the last. Until version 1.1 only the last one was k
 that followed one finger were painted whole in each frame: 97 million instructions, and now
 8.4.
 
+### Changes inside of a path and of a clip (version 1.2)
+
+The bars of a chart are one path, and a line that comes in is cut by a box that gets wider. As a
+shape was the same or was not, both were painted whole in each frame of their way, half a second
+long: 5.4 million instructions for 12 bars.
+
+**Two paths are compared step by step.** What they cover differs only between each step of one and
+its counterpart in the other: around any point outside of the box of their four ends, both paths
+turn as often. A line that only goes on differs between its ends. So a bar that grows is painted at
+its top. A stroke adds its reach to the box. Whole shapes are painted where the dashes of a line
+move along, where a gradient goes over the box of the shape, and from the first step on that is of
+another kind.
+
+**Two groups are compared by what is in them**, and by what only one of them shows: the strips
+between the two boxes that cut them.
+
+**The boxes are joined by halves.** The picture is halved seven times, down to 128 cells, each with
+the box of what changed in it. From the cells up, a part is painted as one box if that takes no
+longer than the boxes of its halves. A box counts as 1,024 pixels, and two for each step of the
+paths. No pixel is in two boxes, so a path is followed once and then cut to each of them. There are
+up to 16.
+
+One frame with the painter of Android, on average, in thousands of instructions:
+
+| | Version 1.1 | Version 1.2 |
+| --- | ---: | ---: |
+| A line of 100 values comes in | 1,483 | 518 |
+| A line of 1,000 values | 3,088 | 1,324 |
+| 12 bars come in | 5,413 | 2,671 |
+| 120 bars | 7,983 | 7,399 |
+| One of 1,000 values changes | 11,227 | 2,346 |
+
+The 120 bars are all of another height, so that most of the picture changes. Of what is left for 12
+bars, three quarters are to copy one box around them all to the screen.
+
 ## Alternatives Considered
 
 - **What the systems have**, Core Graphics and `android.graphics.Canvas`. Two looks for one drawing,
@@ -131,6 +166,11 @@ that followed one finger were painted whole in each frame: 97 million instructio
   second set of names for what an element calls otherwise.
 - **An image sampled as it is painted.** No copy of it, but its texels are read again whenever
   something moves over it, and one that shows smaller needs the mean of many for each pixel.
+- **Joining the two nearest boxes until that no longer pays** (version 1.2). Boxes that come to share
+  a pixel have to be joined too, and 90 small ones ended as three. To look at all pairs took 330,000
+  instructions.
+- **A path for each bar** (version 1.2). It saves 4 % where bars are apart. Where they touch, what is
+  behind them shows between two that share a pixel.
 
 ## Consequences
 
@@ -199,6 +239,7 @@ A line that gets one point longer, at a scale of 2.625, best of 200, in µs:
   [ADR-0113](adr-0113-letters-as-heavy-as-those-of-android.md)
 - `crates/aratu-ui/src/canvas.rs`, `crates/aratu-ui/src/canvas/texts.rs`,
   `crates/aratu-ui/src/host/sketches.rs`, `crates/aratu-text/src/drawn.rs`,
+  `crates/aratu-vector/src/changes.rs`, `crates/aratu-vector/src/paint/areas.rs`,
   `crates/aratu-vector/src/paint/painted.rs`, `crates/aratu-vector/src/bitmap.rs`,
   `crates/aratu-scene/src/images.rs`, `crates/aratu-metal/src/shared_image.rs`
 - `examples/drawing`

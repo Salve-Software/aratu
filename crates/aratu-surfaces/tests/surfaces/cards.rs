@@ -121,6 +121,30 @@ fn cards_that_all_move_by_as_much_go_together() {
     }
 }
 
+// The first ones leave past the edge of what they are seen in, as the pins of a map do.
+#[test]
+fn cards_that_leave_together_are_drawn_no_more() {
+    const STEPS: usize = 40;
+    let mut window = Window::new();
+    let cards = add_cards(&mut window, 40);
+    let clip = Rect::new(4.0, 0.0, 300.0, 512.0);
+    for card in &cards {
+        window.scene[card.layer].set_clip(Some(clip.into()));
+    }
+    window.frame();
+    let mut drawn = Vec::new();
+    for step in 1..=STEPS {
+        for (at, card) in cards.iter().enumerate() {
+            let [x, y] = slot(at);
+            window.scene[card.layer].set_offset([x - 4.0 * step as f32, y]);
+        }
+        let (work, _) = window.frame();
+        assert!(work.groups <= 2, "{} groups at step {step}", work.groups);
+        drawn.push(work.pixels);
+    }
+    assert_eq!(drawn[2..], [0; STEPS - 2], "they are moved");
+}
+
 #[test]
 fn a_card_that_moved_keeps_its_surface_until_the_app_rests() {
     let mut window = Window::new();

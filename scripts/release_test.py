@@ -1,6 +1,7 @@
 """Makes versions in a repository of its own, to see which ones they are:  python3 -B scripts/release_test.py"""
 
 import io
+import json
 import os
 import pathlib
 import subprocess
@@ -176,6 +177,38 @@ class Versions(unittest.TestCase):
         self.assertNotIn("two", page)
         self.assertNotIn("Refs", page)
         self.assertIn("compare/v0.1.0...v0.2.0", page)
+
+    def announced(self, *arguments):
+        asked = self.ask("announce", *arguments)
+        self.assertEqual(asked.returncode, 0, asked.stderr)
+        message = json.loads(asked.stdout)
+        return message, message["embeds"][0]
+
+    def test_a_message_tells_what_is_new_and_calls_nobody_by_itself(self):
+        self.commit("feat: draw a box")
+        self.release()
+        self.assertIn("The first version.", self.announced("0.1.0")[1]["description"])
+        self.commit("fix(text): greet @everyone", "docs: tell of it")
+        message, embed = self.announced(self.release())
+        self.assertEqual(embed["title"], "Aratu 0.1.1")
+        self.assertTrue(embed["url"].endswith("/releases/tag/v0.1.1"))
+        self.assertIn("## Corrected\n\n- **text**: greet @everyone", embed["description"])
+        self.assertNotIn("tell of it", embed["description"])
+        self.assertNotIn("cargo install", embed["description"])
+        self.assertNotIn("content", message)
+        self.assertEqual(message["allowed_mentions"], {"parse": []})
+        message, _ = self.announced("0.1.1", "--role", "42")
+        self.assertEqual((message["content"], message["allowed_mentions"]), ("<@&42>", {"roles": ["42"]}))
+
+    def test_a_long_message_ends_with_a_whole_line_and_the_page(self):
+        self.commit("feat: draw a box")
+        self.release()
+        self.commit(*(f"feat: draw the shape {at} of many that there are" for at in range(60)), "fix: end")
+        _, embed = self.announced(self.release())
+        *lines, room, last = embed["description"].splitlines()
+        self.assertLess(len(embed["description"]), 2000)
+        self.assertRegex(lines[-1], r"^- draw the shape \d+ of many that there are \(\w+\)$")
+        self.assertEqual((room, last), ("", f"[All that is new in it]({embed['url']})"))
 
     def test_the_number_goes_where_cargo_reads_it(self):
         self.commit("feat: draw a box")

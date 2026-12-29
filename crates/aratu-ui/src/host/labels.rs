@@ -9,7 +9,7 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 
 use super::Host;
 use super::bindings::{Binding, ColorOf};
-use super::culling::{CulledItem, Instance};
+use super::culling::{CulledItem, Instance, is_empty};
 use super::environment::{UserLetters, current_display_scale, current_letters, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
@@ -57,6 +57,7 @@ impl WrittenStyle {
 struct TextMeasurer<'a> {
     label_of: &'a Places,
     labels: &'a mut [Option<Label>],
+    spots: &'a mut [Spot],
     text: Option<&'a mut TextSystem>,
 }
 
@@ -66,14 +67,15 @@ impl TextMeasurer<'_> {
         node: usize,
         ask: impl FnOnce(&mut TextSystem, &mut Paragraph) -> f32,
     ) -> f32 {
-        let label = self
-            .label_of
-            .get(node)
-            .and_then(|label| self.labels[label].as_mut());
-        match (label, self.text.as_deref_mut()) {
-            (Some(label), Some(text)) => ask(text, &mut label.paragraph),
-            _ => 0.0,
-        }
+        let (Some(index), Some(text)) = (self.label_of.get(node), self.text.as_deref_mut()) else {
+            return 0.0;
+        };
+        let Some(label) = &mut self.labels[index] else {
+            return 0.0;
+        };
+        let answer = ask(text, &mut label.paragraph);
+        self.spots[index].is_settled &= label.paragraph.wraps_at() == Some(label.width);
+        answer
     }
 }
 
@@ -113,7 +115,6 @@ pub(super) struct Label {
     pub(super) rows: Range<usize>,
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
-    pub(super) origin: [f32; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -122,13 +123,21 @@ pub(super) struct LabelPlace {
     pub(super) pane: usize,
 }
 
-// What culling asks of every label, apart from the rest of it, which is large.
+// What is asked of every label that moves or may come near sight, apart from the rest of it, which is
+// large. `above` is how far its letters go over where it begins.
 #[derive(Clone, Copy, Default)]
+#[repr(align(64))]
 pub(super) struct Spot {
     pub(super) place: Option<LabelPlace>,
     pub(super) bounds: Rect,
+    pub(super) origin: [f32; 2],
+    within: [f32; 2],
+    above: f32,
+    is_settled: bool,
     pub(super) is_drawn: bool,
 }
+
+const _: () = assert!(size_of::<Spot>() == 64, "a line of the cache");
 
 struct DefaultColor(Rgba);
 
@@ -157,6 +166,11 @@ impl Labels {
     pub(super) fn default_color(&self) -> Rgba {
         self.default_color.0
     }
+
+    pub(super) fn origin_in(&self, node: usize) -> [f32; 2] {
+        let label = self.of_node.get(node);
+        label.map_or([0.0; 2], |label| self.spots[label].origin)
+    }
 }
 
 impl Label {
@@ -170,7 +184,6 @@ impl Label {
             rows: 0..0,
             shown_for: None,
             drawn_at: [0.0, 0.0],
-            origin: [0.0, 0.0],
         }
     }
 
@@ -221,7 +234,7 @@ impl Host {
                 drafts.bind(node, read.map(|read| Binding::Text(node, read)));
             }
             TextContent::Icon(shown) => {
-                let (shown, read) = shown.split(Icon::new(""));
+                let (shown, read) = shown.split(Icon::system(""));
                 icon = Some(shown);
                 drafts.bind(node, read.map(|read| Binding::Icon(node, read)));
             }
@@ -491,6 +504,7 @@ impl Host {
         let mut texts = TextMeasurer {
             label_of: &self.labels.of_node,
             labels: &mut self.labels.all,
+            spots: &mut self.labels.spots,
             text: self.labels.system.as_mut(),
         };
         for root in [Some(ROOT), self.overlays.root_node()]
@@ -501,18 +515,46 @@ impl Host {
         }
     }
 
-    pub(super) fn place_label(&mut self, index: usize, frame: Rect, scale: f32) {
+    pub(super) fn place_label(
+        &mut self,
+        index: usize,
+        (element, content): (Rect, Rect),
+        scale: f32,
+    ) {
         let label = self.labels.all[index].as_mut().expect("mounted label");
         if let Some(text) = &mut self.labels.system
-            && frame.w > 0.0
-            && frame.h > 0.0
+            && content.w > 0.0
+            && content.h > 0.0
         {
-            text.set_width(&mut label.paragraph, Some(frame.w));
-            label.width = frame.w;
+            text.set_width(&mut label.paragraph, Some(content.w));
+            label.width = content.w;
         }
-        let top = frame.y + label.paragraph.top_in(frame.h);
-        label.origin = [frame.x, top].map(|side| (side * scale).round() / scale);
-        self.labels.spots[index].bounds = label.bounds_in(frame);
+        let over = (label.paragraph.top_in(content.h) * scale).round() / scale;
+        let spot = &mut self.labels.spots[index];
+        spot.within = [content.x - element.x, content.y - element.y + over];
+        spot.above = label.paragraph.overhang()[0];
+        spot.bounds = label.bounds_in(content);
+        spot.is_settled = !is_empty(spot.bounds) && label.paragraph.wraps_at() == Some(label.width);
+        spot.move_to(element, scale);
+    }
+
+    // For an element that is as large as it was, with the same in it. Returns whether that is enough.
+    pub(super) fn take_label_along(&mut self, index: usize, element: Rect, scale: f32) -> bool {
+        let spot = &mut self.labels.spots[index];
+        if spot.is_settled {
+            spot.move_to(element, scale);
+        }
+        spot.is_settled
+    }
+}
+
+impl Spot {
+    fn move_to(&mut self, element: Rect, scale: f32) {
+        let origin = [element.x + self.within[0], element.y + self.within[1]];
+        self.origin = origin.map(|side| (side * scale).round() / scale);
+        if !is_empty(self.bounds) {
+            (self.bounds.x, self.bounds.y) = (self.origin[0], self.origin[1] - self.above);
+        }
     }
 }
 
@@ -549,6 +591,6 @@ fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
     text.set_family(font);
     text.set_scale(current_display_scale());
     text.with_picture_decoder(|png, [width, height]| {
-        aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
+        aratu_image::decode_png(png, aratu_image::Size::Covering(width, height)).ok()
     })
 }

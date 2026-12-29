@@ -20,6 +20,7 @@ pub(crate) struct Item {
     pub(super) margins: Margins,
     pub(super) definite: bool,
     pub(super) by_ratio: bool,
+    pub(super) is_moved: bool,
     frozen: bool,
     factor: f32,
     pads: f32,
@@ -215,6 +216,7 @@ impl Flow<'_> {
             margins: asks.margins,
             definite: stretched || !down.is_nan(),
             by_ratio: is_by_ratio,
+            is_moved: asks.has_insets(),
             frozen: false,
             factor: asks.grow,
             pads: pads[0],
@@ -296,6 +298,7 @@ impl Flow<'_> {
             margins: asks.margins,
             definite: is_definite || !whole[1].is_nan(),
             by_ratio: asks.ratio() > 0.0 && !stretched && !asks.is_sized(HORIZONTAL),
+            is_moved: asks.has_insets(),
             frozen: false,
             factor: asks.grow,
             pads: pads[1],
@@ -339,6 +342,12 @@ impl Flow<'_> {
         [left + right, top + bottom]
     }
 
+    pub(super) fn is_under_a_row(&self, node: usize) -> bool {
+        let style = self.styles.common(node);
+        let still_covers = style.in_flow() && style.margins.cover_any();
+        still_covers && self.nodes[node].marks.has(Marks::UNDER_A_ROW)
+    }
+
     fn note_row_above(
         &mut self,
         child: usize,
@@ -347,8 +356,9 @@ impl Flow<'_> {
     ) {
         let is_under = match before {
             Some(before) => before.stacking.ends_in_row(),
-            None => slot(self.nodes[child].parent)
-                .is_some_and(|parent| self.nodes[parent].marks.has(Marks::UNDER_A_ROW)),
+            None => {
+                slot(self.nodes[child].parent).is_some_and(|parent| self.is_under_a_row(parent))
+            }
         };
         let is_under = is_under && around.may_be_covered();
         if self.nodes[child].marks.has(Marks::UNDER_A_ROW) == is_under {

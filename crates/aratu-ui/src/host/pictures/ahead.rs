@@ -3,6 +3,7 @@
 use aratu_scene::Scene;
 
 use super::decoded::ImageKey;
+use super::loading::ImageReader;
 use crate::element::media::ImageSource;
 use crate::host::{Host, with};
 
@@ -15,7 +16,10 @@ pub(super) struct Preload {
 /// points. An element that shows it then has it at once.
 pub fn preload_image(source: impl Into<ImageSource>, size: [f32; 2]) {
     let source = source.into();
-    with(|host| host.pictures.preloads.push(Preload { source, size }));
+    with(|host| {
+        host.pictures.decoded.reader = Some(ImageReader::NEW);
+        host.pictures.preloads.push(Preload { source, size });
+    });
 }
 
 impl Host {

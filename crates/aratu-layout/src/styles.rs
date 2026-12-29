@@ -263,6 +263,11 @@ impl Rare {
         }
     }
 
+    pub(crate) fn says_any(&self, first: Side, last: Side) -> bool {
+        let sides = (2 << (last as u16 - first as u16)) - 1;
+        self.given >> first as u16 & sides != 0
+    }
+
     pub(crate) fn has_padding_fractions(&self) -> bool {
         self.fractions & Self::ANY_PADDING != 0
     }

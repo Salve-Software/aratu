@@ -37,6 +37,22 @@ On 2026-12-27 the app that `aratu new` makes, with `components` and `system`, fo
 Until then only the examples had that, by the `ship` profile of this repository. `aratu build` gives
 it to every app now.
 
+On 2026-12-29 the app of xplat-benchmarks, which shows boxes and texts and had not changed itself, had
+grown from 3,145,920 bytes on 24 December to 4,186,648. Since that day an app has only what it shows,
+and `harfrust` is built for size too (ADR-0154):
+
+| | Bytes | | `xz` |
+| --- | ---: | ---: | ---: |
+| Before | 4,186,648 | | 1,639,760 |
+| A few things sorted in place, and what a mount puts off kept once | 4,163,208 | -0.6% | 1,630,560 |
+| The decoder with `image`, and the reader of SVG with `Icon::new` | 4,022,880 | -3.4% | 1,574,888 |
+| The painter with `canvas` | 3,953,664 | -1.7% | 1,544,096 |
+| The shaper for size | 3,857,240 | -2.4% | 1,511,136 |
+
+What is left of the growth is in every app: 430 KB of it in `aratu-ui`, for gestures, screens, texts
+from right to left, and what the user set for all apps. Each pull request tells the size of a small app
+since then (ADR-0155).
+
 The library also runs from the APK since 2026-12-22 (`android:extractNativeLibs="false"`). The
 manifest did not say so, and the system copied it out when installing: `examples/mail` took 5.8 MB
 of the phone's storage and takes the 2.7 MB of its APK.
@@ -70,8 +86,9 @@ README and three lines in five sizes:
 | The three and `read-fonts` for size | 2.54, 2.64, 2.56 | 1.37, 1.47, 1.35 |
 | `harfrust` and `cosmic-text` for size | 2.37, 2.36, 2.42 | 1.43, 1.44, 1.43 |
 
-So `read-fonts`, which shaping reads every font through, stays built for speed, and so do the two
-that shape, for another 132 KB. The image decoders were left as they are without measuring them.
+So `read-fonts`, which shaping reads every font through, stays built for speed, and so did the two
+that shape, for another 132 KB, until words were kept after they were shaped. The image decoders
+were left as they are without measuring them.
 
 The time to start did not change: in turns, thirty starts each, the smaller library was the slower
 one under one package name and the faster one under the other, on an emulator that was busy.

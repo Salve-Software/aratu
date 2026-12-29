@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Headless, Image, Key, Modifiers, column, scroll, set_test_clipboard, signal,
+    Element, Headless, Image, Keeper, Key, Modifiers, column, scroll, set_test_clipboard, signal,
     test_clipboard, test_clipboard_html,
 };
 
@@ -89,6 +89,20 @@ fn a_note_is_written_with_a_list_a_heading_and_bold_words() {
 }
 
 #[test]
+fn enter_goes_on_in_bold_until_it_is_switched_off() {
+    let (mut app, editor) = open_markdown("**one**");
+    app.press_key(Key::Enter, NONE);
+    assert!(editor.has(&Mark::Bold));
+    app.press_key(Key::Enter, NONE);
+    app.type_text("two");
+    app.press_key(Key::Enter, NONE);
+    app.press_key(Key::Character('b'), COMMAND);
+    assert!(!editor.has(&Mark::Bold));
+    app.type_text("three");
+    assert_eq!(markdown(editor), "**one**\n\n**two**  \nthree");
+}
+
+#[test]
 fn the_caret_goes_from_row_to_row_over_the_room_between_lines() {
     let (mut app, editor) = open_markdown("# One\n## Two\n- three\n- four\n\nfive");
     let line_of = |editor: Editor| {
@@ -141,10 +155,10 @@ fn words_are_undone_one_by_one() {
     });
     assert_eq!(undone, ["one t", "one two", "one&#32;", ""]);
     assert!(!editor.can_undo() && editor.can_redo());
-    for _ in 0..4 {
+    for _ in 0..3 {
         editor.redo();
     }
-    app.settle();
+    app.press_key(Key::Character('y'), COMMAND);
     assert_eq!(markdown(editor), "one t**x**");
     assert_eq!((editor.selection(), value(&app).as_str()), (6..6, "one tx"));
     editor.undo();
@@ -298,6 +312,20 @@ fn an_input_method_writes_and_corrects_with_the_styles_around() {
     app.compose("");
     app.type_text("x");
     assert_eq!(markdown(editor), "- one\n- **boldx**");
+}
+
+#[test]
+fn what_is_composed_looks_as_what_it_becomes() {
+    let look_of = |markdown: &str, composed: &str| {
+        let (mut app, editor) = open_markdown(markdown);
+        Keeper::compose(&editor, 4, composed);
+        app.press_key(Key::Escape, NONE);
+        app.settle();
+        app.picture()
+    };
+    let composed = look_of("**bold** words", "er");
+    let written = look_of("**bolder** words", "");
+    assert_eq!(pixels_that_differ(&composed, &written), 0);
 }
 
 #[test]

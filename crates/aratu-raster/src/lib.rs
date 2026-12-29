@@ -9,6 +9,7 @@ mod changed;
 mod corners;
 #[cfg(test)]
 mod counted;
+mod glance;
 mod mapping;
 mod masked;
 mod part;

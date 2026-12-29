@@ -14,7 +14,7 @@ use crate::grid::PixelStyle;
 use crate::rules::Rules;
 use crate::style::{Axis, Style};
 use crate::styles::{Common, Styles};
-use crate::tree::{Found, Marks, MeasureCache, NONE, Node};
+use crate::tree::{Found, Marks, MeasureCache, NONE, Node, slot};
 use arranged::answers::Arranged;
 use lines::{Item, Line};
 
@@ -128,6 +128,12 @@ impl<'a> Flow<'a> {
         }
         let [x, y, width, height] = place;
         self.place_node(node, [x, y], [width, height], it.definite);
+    }
+
+    // One that changed itself is measured again in any case, and asks its children for what it needs.
+    pub(crate) fn is_about_to_ask(&self, parent: u32) -> bool {
+        let parent = slot(parent).map(|parent| &self.nodes[parent]);
+        parent.is_some_and(|it| it.marks.has(Marks::QUEUED) && !it.has_rules())
     }
 
     pub(crate) fn is_same_size(&mut self, node: usize) -> bool {

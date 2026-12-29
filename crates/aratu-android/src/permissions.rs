@@ -4,7 +4,10 @@ use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
 
 use crate::activity::{callback, run_on_main_thread, with_delegate};
+use crate::context::with_context;
 use crate::texts::text_array;
+
+const GRANTED: i32 = 0;
 
 /// Whether the app has a permission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,8 +34,26 @@ pub fn permission_state(names: &[&str]) -> PermissionState {
     match state {
         Some(1) => PermissionState::Granted,
         Some(2) => PermissionState::Denied,
+        None if are_granted(names) => PermissionState::Granted,
         _ => PermissionState::Undecided,
     }
+}
+
+// Without an activity, which is what tells whether the system would ask.
+fn are_granted(names: &[&str]) -> bool {
+    let granted = with_context(|env, context| {
+        for name in names {
+            let name = env.new_string(name)?;
+            let signature = jni_sig!("(Ljava/lang/String;)I");
+            let check = jni_str!("checkSelfPermission");
+            let answer = env.call_method(context, check, signature, &[JValue::Object(&name)])?;
+            if answer.i()? != GRANTED {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    });
+    granted.unwrap_or(false)
 }
 
 /// Asks for the permissions that are missing. `on_answer` runs on the main thread.

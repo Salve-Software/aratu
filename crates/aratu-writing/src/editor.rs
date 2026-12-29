@@ -300,8 +300,9 @@ impl Keeper for Editor {
             next,
             before_shorthand,
         } = before.text.typed(&edit, chosen);
+        let after = caret.unwrap_or(edit.range.start + edit.typed.len());
         self.composing.set(None);
-        self.chosen.set(caret.zip(next));
+        self.chosen.set(next.map(|next| (after, next)));
         if text == before.text {
             self.show_again();
             return caret;
@@ -324,8 +325,9 @@ impl Keeper for Editor {
     }
 
     fn compose(&self, at: usize, text: &str) {
-        self.composing
-            .set((!text.is_empty()).then(|| (at, text.into())));
+        let style = untrack(|| self.style_at(&(at..at)));
+        let words = (!text.is_empty()).then(|| RichText::styled(text, &style));
+        self.composing.set(words.map(|words| (at, words)));
     }
 
     fn press(&self, key: Key, modifiers: Modifiers) -> bool {
@@ -335,7 +337,7 @@ impl Keeper for Editor {
             (Key::Character('u'), true, false) => self.toggle(&Mark::Underline),
             (Key::Character('x'), true, true) => self.toggle(&Mark::Strike),
             (Key::Character('z'), true, false) => self.undo(),
-            (Key::Character('z'), true, true) => self.redo(),
+            (Key::Character('z'), true, true) | (Key::Character('y'), true, false) => self.redo(),
             (Key::Tab, false, is_back) => {
                 if !untrack(|| self.line()).is_item() {
                     return false;

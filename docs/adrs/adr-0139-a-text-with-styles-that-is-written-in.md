@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -48,7 +48,8 @@ text itself puts there. The linker leaves them out of an app that has no such te
 
 - It has the style of the letter before it, or the one that was chosen while nothing was selected. What is typed after
   a link or a name is not a part of it.
-- Enter goes on with a list, and ends it in an empty item. After a heading it begins a plain line.
+- Enter goes on with the style and with a list, which it ends in an empty item. After a heading it begins a plain
+  line.
 - Delete at the start of an item makes a plain line of it. Only the next press joins it to the line above.
 - `- `, `# `, `[] ` and other signs of Markdown at the start of a line, `**bold**` inside of it, and an address with a
   blank after it become what they mean. One step back brings the letters back.

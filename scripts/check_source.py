@@ -15,7 +15,7 @@ DECLARES = re.compile(
 )
 TYPE = re.compile(r"\s*(pub(\([^)]*\))? )?(struct|enum|union|trait) (\w+)")
 IMPL = re.compile(r"(unsafe )?impl(<.*?>)? (.* for )?&?(\w+::)*(?P<type>\w+)")
-HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|system|web)/src/")
+HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|push|refresh|system|web)/src/")
 HEARS_WITHOUT_A_NAME = re.compile(r"\b(listen|reply)\(")
 JAVA_DECLARES = re.compile(r"(@\w+|public|protected|private|static|final|abstract|class|interface|enum|[\w<>\[\], .?]+ \w+ ?(\(|=|;))")
 

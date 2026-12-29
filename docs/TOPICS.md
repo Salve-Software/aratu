@@ -82,13 +82,31 @@ one on a tab do so by themselves.
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
-`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
-it, which a test finds as "Show password".
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The keyboard of an
+iPhone for numbers has no return key, so there is a bar over it with what `return_key` says: "Next" or
+"Done", if it is not set. In a test `press_key(Key::Enter, …)` is that button too.
+
+A password is `text_field(password).secure()`, with an eye that shows it, which a test finds as "Show
+password". The phone fills it in, and offers to save what was typed, with the user name of the field
+before it, once both have left the screen: sign in, and go on to another screen. An app that gives up
+empties the fields first. For all of this there is nothing to write, and a computer does none of it.
+
+A new password says so, and then an iPhone offers a strong one: `.autofill(Autofill::NewPassword)`. Two of
+them are new without a word. Other fields say what they are for in the same way: `Autofill::OneTimeCode` is
+for the code in a message, and `Name`, `StreetAddress` or `City` for what the phone knows of its user. The
+passwords of a site are for the app too if `Cargo.toml` names it: see `aratu docs links`. In a test,
+`app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide")])` is a user who takes what the
+phone offers, and `app.offered_password()` has what it would save. `aratu docs sign_in` has all of it.
+
+`paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
+the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
+`system::copy("314159")` comes first, and then a tap on "Paste".
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
+signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
+caret behind its digit: `aratu docs phone_number`.
 
 ## values
 
@@ -285,6 +303,10 @@ A site has to agree to it, by two files. `aratu links` writes them and tells whe
 `aratu links --check` whether they are there: without them the phones open the browser. On the phone
 that `aratu run android` uses they open the app all the same. In a test,
 `Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
+The passwords that a phone keeps for a site are offered in the app too, and the other way round, with the
+same two files and `passwords = ["https://example.com"]` in `Cargo.toml`. An iPhone makes up a strong
+password only for an app that names a site.
 
 ## accessibility
 
@@ -496,7 +518,61 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
 is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them.
+and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+server sends is in `push`.
+
+## push
+
+The phone asks for nothing and tells nobody until `token()` is read, so read it once somebody signed in:
+
+`effect(move || if let Some(token) = push::token() { spawn(keep_token(token)); });`
+
+`keep_token` sends it to your server, as JSON. `None` stays on a computer, and on an Android phone without
+Google. The user has to allow notifications as well, by `request_permission` of `notifications`. A tap on one
+calls `on_link` with the `link` that the server put beside it, also as it starts the app, so an app needs
+nothing more to open the right screen.
+
+While the app is open, `on_message(move |message| …)` hears of each message, and the user sees it if it
+returns `true`, as they do without any. In the function of a chat, one that returns `false` for messages of
+that chat ends with its screen. One without a `title` is only for the app, as to load something again. While
+nobody sees the app, it goes to `on_refresh`: `aratu docs refresh`.
+
+`aratu push "Ana" --body "On my way" --link my-chat://chats/7` sends one to the app on a simulator or an
+emulator, with no server, and `aratu push --data chat=7` one that is only for the app. In a test
+`receive(message)` does, and `set_token` gives a token. `aratu docs push-server` tells what Apple and Firebase
+need, and what a server sends.
+
+## refresh
+
+The system starts a closed app now and then, or as its server says so, for work of less than 25 seconds that
+nobody sees. It belongs in `run`, as nothing after `aratu::run` is done then:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_refresh(look_for_messages);
+    aratu::run(Config::default(), app)
+}
+
+async fn look_for_messages(wake: Wake) {
+    let chat = wake.data.get("chat");
+    // Ask the server, keep what is new, and tell the user of it.
+}
+```
+
+There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+screen does nothing. If the app is open behind another one, its own thread does it.
+
+`refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
+nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. With the
+feature `push`, a message without a title does it at once, and `wake.data` is what the server put beside it. While
+the user looks at the app, `on_message` hears of such a message instead. An iPhone starts no app that its user
+closed in the list of open apps, until they open it again.
+
+`aratu refresh` does it now, in a simulator or an emulator, and `aratu push --data chat=7` as the server would. In a
+test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was told,
+and `app.relaunch(run)` opens the app after it.
+
+A list that is pulled to load it again is another thing: `aratu docs refreshable`.
 
 ## camera
 
@@ -631,7 +707,47 @@ for the first few frames.
 ## web
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
-described: it ends with it.
+described: it ends with it. `has_loaded()` says that it is there, `http_error()` is the 404 of a page that is
+shown, and `load_error()` why none came, for a button that tries again. iOS, macOS and Android have a web view. On
+Linux and Windows no page loads, and `load_error()` says so.
+
+A page that ends somewhere, as one for a payment does, stops there, and the app gets the address:
+
+```rust
+let page = Page::private();
+page.stop_at(["my-app://done", "https://shop.example/done"], move |address| finish(address));
+page.load("https://pay.example/begin?order=7");
+```
+
+Whether it is paid, only your server knows: that the page came to its end proves nothing.
+
+`page.stay_within(["https://help.example"], system::open_url)` keeps it in one site, and opens the rest in the
+browser. A place is a site, `https://*.help.example` for all below it, `https://help.example/faq` for a part, or a
+scheme, `my-app:`. Redirects and forms count, and frames in the page do not. What the app loads itself is free. If
+there are both rules, `stop_at` comes first: an address is for the first rule that catches it.
+
+`Page::private()` is for a sign-in or a payment. It has no cookies of other pages, and deletes its own when it ends.
+An iPhone has them in memory only. Android has them on the disk while the page is open and, if the system ends the
+app then, until the next private page. An old web view of Android has no private pages, and `load_error()` says so.
+An account of somebody else, such as Google, is for `sign_in` of `auth`: they refuse a page in an app, which could
+read the password.
+
+`page.load(Request::get(address).header("Authorization", key))` sends headers, and
+`page.load(Request::post(address, "").form([("order", "7")]))` a form. `load_html_at(html, "https://help.example/")`
+shows a text of the app, whose links and pictures begin there. `page.load("https://help.example/#low")` then leads to
+that place in it, and loads nothing.
+
+A script in the page says something by `app.postMessage("…")`, and the app hears it if it names the site:
+`page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.
+`page.evaluate("document.title").await` asks the page. `show(move || page.has_reached_end(), agree)` brings a button
+once the last line of the terms has been in sight. A page whose script brings the text after it has loaded is short
+until then, and counts as read: let such a page say by a message that it was. On a Mac nobody tells how far a PDF is
+scrolled, so it is never read to its end there.
+
+In a test a page loads from `net::respond_with`, and `web::follow_link("/allow")` taps a link in it. An answer with the
+status 302 and a `Location` sends it on, to an address that a rule catches as well. `web::post_message("app", "…")`,
+`web::scroll_to_end()` and `web::answer_scripts_with(…)` are its scripts and its reader. `aratu docs club` is a whole
+sign-in.
 
 ## explorer
 
@@ -652,3 +768,14 @@ rule and its file:
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 ```
+
+## android
+
+For an SDK that is only for Java, and for what a phone has and Aratu does not. `aratu docs sdks-android` shows how
+the SDK and a class of your own get into the app, and how they are called.
+
+- `run_on_main_thread` is for most calls, as SDKs want that thread. There `env.find_class` finds the classes of the
+  app, and an exception ends it, as in an app of Java.
+- `callback` makes a `Consumer` of Java from a closure, for one answer. A `NativeClass` has methods that Java calls
+  again and again.
+- `with_context` works also while the app has no screen.

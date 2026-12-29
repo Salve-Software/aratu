@@ -369,6 +369,7 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
                 return self.hear_letters(replay, at, |typed| typed.push_str(text));
             }
             Input::Edit(state) => return self.hear_edit(replay, at, state),
+            Input::Fill { text, .. } => format!("has the phone fill in {:?}", shortened(text)),
             Input::Scroll { dx, dy, .. } => return self.hear_scroll(replay, at, [*dx, *dy]),
             Input::Pinch { scale, .. } => return self.hear_pinch(replay, at, *scale),
             Input::Key { key, modifiers } => pressed(*key, *modifiers),

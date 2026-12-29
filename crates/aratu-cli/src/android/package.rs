@@ -6,11 +6,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use object::{NameOrOrdinal, Object};
 
-use super::sdk::{Sdk, java_tool};
-use super::{MIN_SDK, manifest, resources};
-use crate::cache::{files_in, remake};
+use super::code::{self, Code, Told};
+use super::sdk::Sdk;
+use super::sdks::Sdks;
+use super::{languages, manifest, resources};
+use crate::cache::write_if_changed;
 use crate::command::run;
 use crate::project::Project;
+use crate::symbols;
 
 const ENTRY: &[u8] = b"Java_dev_aratu_Native_run";
 
@@ -38,21 +41,48 @@ pub(super) enum Format {
 
 pub(super) struct Linked {
     pub(super) archive: PathBuf,
-    pub(super) classes: PathBuf,
+    pub(super) code: Code,
+    pub(super) libraries: Vec<PathBuf>,
 }
 
 pub(super) fn link(
     project: &Project,
     sdk: &Sdk,
-    is_debuggable: bool,
+    contents: &Contents,
     format: Format,
     directory: &Path,
 ) -> Result<Linked> {
     let parts = parts_of(project, directory)?;
-    let manifest = parts.join("AndroidManifest.xml");
-    fs::write(&manifest, manifest::render(project, is_debuggable))?;
-    let classes = convert(&compile_java(project, sdk, &parts)?, sdk, &parts)?;
+    let sdks = Sdks::of(project, &parts)?;
+    let manifest = manifest::render(project, contents.is_debuggable);
+    fs::write(
+        parts.join("AndroidManifest.xml"),
+        sdks.manifest_with(manifest, project)?,
+    )?;
+    let (archive, told) = link_resources(project, sdk, &sdks, format, &parts)?;
+    let mut code = code::pack(project, sdk, (&sdks, &told), &parts, contents.is_debuggable)?;
+    if let Some(names) = &mut code.names {
+        let kept = symbols::directory_for(project, directory).join("mapping.txt");
+        fs::create_dir_all(kept.parent().unwrap_or(directory))?;
+        fs::copy(&names, &kept)?;
+        *names = kept;
+    }
+    let mut libraries = contents.libraries.clone();
+    libraries.extend(sdks.libraries(contents.abi)?);
+    Ok(Linked {
+        archive,
+        code,
+        libraries,
+    })
+}
 
+fn link_resources(
+    project: &Project,
+    sdk: &Sdk,
+    sdks: &Sdks,
+    format: Format,
+    parts: &Path,
+) -> Result<(PathBuf, Told)> {
     let archive = parts.join("linked.zip");
     let mut link = sdk.build_tool("aapt2")?;
     link.arg("link").arg("-o").arg(&archive);
@@ -61,47 +91,55 @@ pub(super) fn link(
     if format == Format::ProtocolBuffers {
         link.arg("--proto-format");
     }
-    for resources in resources::compile(project, sdk, &parts)? {
+    if !sdks.is_empty()
+        && let Some(kept) =
+            languages::those_of_app(&project.languages.tags, &sdks.folders_of_texts()?)
+    {
+        link.arg("-c").arg(kept);
+    }
+    for of_sdk in sdks.last_first() {
+        if let Some(assets) = of_sdk.assets() {
+            link.arg("-A").arg(assets);
+        }
+    }
+    let of_sdks = resources::compile_those_of_sdks(sdks, sdk, parts)?;
+    for resources in of_sdks
+        .into_iter()
+        .chain(resources::compile(project, sdk, parts)?)
+    {
         link.arg("-R").arg(resources);
     }
-    run(link.arg("--manifest").arg(&manifest))?;
-    Ok(Linked { archive, classes })
+    let [numbers, rules] = ["linked.txt", "linked.pro"].map(|name| parts.join(name));
+    link.arg("--output-text-symbols").arg(&numbers);
+    link.arg("--proguard").arg(&rules);
+    run(link
+        .arg("--manifest")
+        .arg(parts.join("AndroidManifest.xml")))?;
+    let told = Told {
+        numbers: parts.join("R.txt"),
+        rules: parts.join("named.pro"),
+    };
+    write_if_changed(&told.numbers, &fs::read(numbers)?)?;
+    write_if_changed(&told.rules, &fs::read(rules)?)?;
+    Ok((archive, told))
+}
+
+impl Linked {
+    // Each file that goes in beside what was linked, with the place where an APK has it.
+    pub(super) fn dex(&self) -> impl Iterator<Item = (String, &PathBuf)> {
+        let name = |number: usize| match number {
+            0 => "classes.dex".into(),
+            number => format!("classes{}.dex", number + 1),
+        };
+        let numbered = self.code.dex.iter().enumerate();
+        numbered.map(move |(number, file)| (name(number), file))
+    }
 }
 
 pub(super) fn parts_of(project: &Project, directory: &Path) -> Result<PathBuf> {
     let parts = directory.join(format!("{}-apk", project.package));
     fs::create_dir_all(&parts)?;
     Ok(parts)
-}
-
-pub(super) fn compile_java(project: &Project, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
-    let mut sources = Vec::new();
-    for directory in &project.java {
-        sources.extend(files_in(directory)?);
-    }
-    let classes = parts.join("classes");
-    remake(&parts.join("classes.txt"), &sources, || {
-        if classes.exists() {
-            fs::remove_dir_all(&classes)?;
-        }
-        let mut compile = java_tool("javac");
-        compile.args(["-nowarn", "-Xlint:-options", "-encoding", "UTF-8"]);
-        compile.args(["-source", "11", "-target", "11", "-classpath"]);
-        compile.arg(sdk.android_jar()?).arg("-d").arg(&classes);
-        run(compile.args(&sources)).map(drop)
-    })?;
-    Ok(classes)
-}
-
-fn convert(classes: &Path, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
-    let classes = files_in(classes)?;
-    remake(&parts.join("dex.txt"), &classes, || {
-        let mut convert = sdk.build_tool("d8")?;
-        convert.args(["--release", "--min-api", &MIN_SDK.to_string(), "--lib"]);
-        convert.arg(sdk.android_jar()?).arg("--output").arg(parts);
-        run(convert.args(&classes)).map(drop)
-    })?;
-    Ok(parts.join("classes.dex"))
 }
 
 #[cfg(test)]

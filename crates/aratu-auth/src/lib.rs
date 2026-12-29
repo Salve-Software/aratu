@@ -15,7 +15,7 @@ mod desktop;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use aratu_ui::{Headless, Written, ask_outside_as};
+use aratu_ui::{Headless, Written, address_without_values, ask_outside_as};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -44,7 +44,10 @@ pub async fn sign_in(url: &str, scheme: &str) -> Option<String> {
         return responder(url);
     }
     let written = Written {
-        write: |link: &Option<String>| link.as_deref().map(without_values).unwrap_or_default(),
+        write: |link: &Option<String>| {
+            let link = link.as_deref().map(address_without_values);
+            link.unwrap_or_default().into_bytes()
+        },
         read: |told| {
             let link = String::from_utf8(told.to_vec()).ok()?;
             Some(Some(link).filter(|link| !link.is_empty()))
@@ -55,21 +58,6 @@ pub async fn sign_in(url: &str, scheme: &str) -> Option<String> {
         page.set(Some(platform::open(url, scheme, sender)));
     });
     link.await.flatten()
-}
-
-// They let somebody in, so the tape of an app has only their names.
-fn without_values(link: &str) -> Vec<u8> {
-    let (place, values) = link.split_at(link.find(['?', '#']).unwrap_or(link.len()));
-    let names = values
-        .split_inclusive('&')
-        .map(|pair| match pair.split_once('=') {
-            Some((name, value)) => format!(
-                "{name}=private{}",
-                &value[value.trim_end_matches('&').len()..]
-            ),
-            None => pair.to_owned(),
-        });
-    (place.to_owned() + &names.collect::<String>()).into_bytes()
 }
 
 #[cfg(test)]
@@ -90,17 +78,6 @@ mod tests {
         });
         app.settle();
         link.get()
-    }
-
-    #[test]
-    fn what_lets_somebody_in_is_not_on_a_tape() {
-        let told = |link: &str| String::from_utf8(without_values(link)).expect("a text");
-        assert_eq!(
-            told("app://done?code=4/0Ab&state=x#id=7"),
-            "app://done?code=private&state=private"
-        );
-        assert_eq!(told("app://done#token=abc"), "app://done#token=private");
-        assert_eq!(told("app://left?denied"), "app://left?denied");
     }
 
     #[test]

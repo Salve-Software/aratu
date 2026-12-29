@@ -16,6 +16,7 @@ use super::decoration::{CastBy, Shadow};
 use super::props::{Fixed, IntoProp, Prop, PropBox, copied};
 use super::{Element, flex};
 use crate::canvas::Sketch;
+use crate::host::pictures::loading::ImageReader;
 
 type SymbolSizes = FxHashMap<(Arc<str>, Weight, u32), Option<[f32; 2]>>;
 
@@ -174,6 +175,7 @@ pub(crate) struct ImageSpec {
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) state: Option<Signal<ImageState>>,
     pub(crate) is_kept_loaded: bool,
+    pub(crate) reader: ImageReader,
 }
 
 impl Media {
@@ -214,6 +216,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
         tint: None,
         state: None,
         is_kept_loaded: false,
+        reader: ImageReader::NEW,
     })));
     element
 }

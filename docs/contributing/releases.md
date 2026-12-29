@@ -61,10 +61,12 @@ would be one commit then, which says nothing of the others.
    same files
 3. builds the tool for five kinds of computers
 4. writes the number into `Cargo.toml` in a commit that is in no branch, tags it, and makes its page
+5. tells the channel of the secret `DISCORD_VERSIONS_WEBHOOK` on Discord what is new. With the number of a role in the
+   variable `DISCORD_VERSIONS_ROLE`, a version calls who has it, and a beta calls nobody
 
 The checks take less than ten minutes, on eight machines at once ([`check.yml`](../../.github/workflows/check.yml)).
 Five of them are Macs, for which GitHub can let a job wait.
 
-If a step fails, nothing was brought out. Run the failed jobs again, or merge a correction. GitHub has few machines
-with macOS, and a job that gets none within 15 minutes ends: it is started again by itself, up to nine times. A version
-that is out is never changed or taken away: the next one corrects it.
+If one of the first four fails, nothing was brought out. Run the failed jobs again, or merge a correction. GitHub has
+few machines with macOS, and a job that gets none within 15 minutes ends: it is started again by itself, up to nine
+times. A version that is out is never changed or taken away: the next one corrects it.

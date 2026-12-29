@@ -255,14 +255,14 @@ impl Host {
         let boxes = self.boxes_in(self.node_ref(node))?;
         let [x, y] = self.to_content(self.containing_pane(node), at)?;
         let label = self.label_of(node).filter(|_| boxes.take_taps())?;
-        let [left, top] = label.origin;
+        let [left, top] = self.labels.origin_in(node);
         label.paragraph.mark_at(x - left, y - top)
     }
 
     fn frame_of_box(&self, node: usize, line: usize) -> Option<Rect> {
         let label = self.label_of(node)?;
         let frame = label.paragraph.mark_frame(line)?;
-        let [left, top] = label.origin;
+        let [left, top] = self.labels.origin_in(node);
         Some(frame.at(left + frame.x, top + frame.y))
     }
 

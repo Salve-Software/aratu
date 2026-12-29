@@ -51,6 +51,7 @@ pub struct Rasterizer {
     start: Point,
     at: Point,
     edges: Vec<[Point; 2]>,
+    whole: Vec<[Point; 2]>,
     segments: Vec<Segment>,
     outlines: Vec<OutlineRange>,
     sums: Sums,
@@ -117,8 +118,24 @@ impl Rasterizer {
         }
     }
 
+    // Whether what is between the points shows in the area no more than a line does: there is none of
+    // it, or all of it is over or under the area.
+    fn is_as_a_line(&self, points: &[Point]) -> bool {
+        let Some([low, high]) = self.area else {
+            return false;
+        };
+        let are_past = |side: usize| {
+            let is_before = points.iter().all(|point| point[side] <= low[side]);
+            is_before || points.iter().all(|point| point[side] >= high[side])
+        };
+        are_past(0) || are_past(1)
+    }
+
     fn quad(&mut self, control: Point, to: Point) {
         let from = self.at;
+        if self.is_as_a_line(&[from, control, to]) {
+            return self.line(to);
+        }
         let bend = deviation(from, control, to);
         let along = [0, 1].map(|side| 2.0 * (control[side] - from[side]));
         let curve = Curve {
@@ -132,6 +149,9 @@ impl Rasterizer {
 
     fn cubic(&mut self, [one, other]: [Point; 2], to: Point) {
         let from = self.at;
+        if self.is_as_a_line(&[from, one, other, to]) {
+            return self.line(to);
+        }
         let bends = [deviation(from, one, other), deviation(one, other, to)];
         let along = [0, 1].map(|side| 3.0 * (one[side] - from[side]));
         let curve = Curve {
@@ -181,6 +201,33 @@ impl Rasterizer {
         }
         let outlines = self.outlines.iter().map(|outline| outline.bounds);
         outlines.reduce(union)
+    }
+
+    // Gives the coverage in each of some areas of the outline that has just ended, which is followed
+    // once for all of them.
+    pub(crate) fn masks_in(&mut self, areas: &[Bounds], mut each: impl FnMut(&Mask)) {
+        let Some(mut outline) = self.outlines.pop() else {
+            return;
+        };
+        let whole = mem::replace(&mut self.edges, mem::take(&mut self.whole));
+        for area in areas {
+            self.edges.clear();
+            for [from, to] in &whole {
+                if !is_beside(*from, *to, *area) {
+                    clip_line(*from, *to, *area, &mut self.edges);
+                }
+            }
+            let Some(bounds) = box_of(&self.edges) else {
+                continue;
+            };
+            (outline.end, outline.bounds) = (self.edges.len(), bounds);
+            self.outlines.clear();
+            self.outlines.push(outline);
+            if let Some(mask) = self.mask(u32::MAX) {
+                each(&mask);
+            }
+        }
+        self.whole = whole;
     }
 
     /// Returns the coverage; `None` when it is empty or a side is longer than `longest`.
@@ -273,10 +320,14 @@ impl Rasterizer {
     #[inline]
     fn line(&mut self, to: Point) {
         let from = mem::replace(&mut self.at, to);
-        match self.area {
-            None if from[0] == to[0] => {}
-            None => self.edges.push([from, to]),
-            Some(area) => clip_line(from, to, area, &mut self.edges),
+        if from[0] == to[0] {
+            return;
+        }
+        let Some(area) = self.area else {
+            return self.edges.push([from, to]);
+        };
+        if !is_beside(from, to, area) {
+            clip_line(from, to, area, &mut self.edges);
         }
     }
 }
@@ -292,6 +343,11 @@ fn box_of(edges: &[[Point; 2]]) -> Option<Bounds> {
     }
     let [ends, others] = [0, 1].map(|end| [lowest[end], highest[end]]);
     Some(union(ends, others))
+}
+
+// What is over an area covers what is below it, but what is beside it covers nothing there.
+fn is_beside([from, _]: Point, [to, _]: Point, [[first, _], [last, _]]: Bounds) -> bool {
+    from.max(to) <= first || from.min(to) >= last
 }
 
 #[inline(never)]

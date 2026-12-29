@@ -1,8 +1,18 @@
 //! What few elements have, in a list with no gaps, and found by the slot of the element.
 
+use rustc_hash::FxHashMap;
+
 use super::places::Places;
 
 const SLOTS_AT_ONCE: usize = 64;
+
+// Most of what few elements have is had by none, and it costs far less to ask that first.
+pub(crate) fn take_of<T>(few: &mut FxHashMap<usize, T>, node: usize) -> Option<T> {
+    if few.is_empty() {
+        return None;
+    }
+    few.remove(&node)
+}
 
 pub(crate) struct ByNode<T> {
     places: Places,

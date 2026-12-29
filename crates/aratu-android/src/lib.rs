@@ -40,9 +40,12 @@ pub use activity::{
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
-pub use context::{prepare_process, sdk_version, with_context};
+pub use context::{
+    class_of_app, entry, prepare_process, sdk_version, set_entry, with_class, with_context,
+};
 pub use events::{
-    AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
+    AccessAction, ActivityEvent, BackEvent, EditorState, Event, FillableField, KeyboardMotion,
+    WindowEvent,
 };
 pub use inbox::Configuration;
 pub use input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
@@ -89,6 +92,15 @@ macro_rules! on_run {
         ) {
             // SAFETY: Java calls this method of `Native`, with these pointers.
             unsafe { $crate::run_app(env, app, $function) };
+        }
+
+        #[allow(unsafe_code, reason = "Java finds the function by its exported name")]
+        #[unsafe(no_mangle)]
+        extern "system" fn Java_dev_aratu_AppManifest_libraryLoaded(
+            _: *mut core::ffi::c_void,
+            _: *mut core::ffi::c_void,
+        ) {
+            $crate::set_entry($function);
         }
     };
 }

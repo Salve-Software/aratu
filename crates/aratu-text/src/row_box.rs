@@ -80,7 +80,7 @@ impl RowBox {
 }
 
 impl Typesetter {
-    fn row_box_of(&self, reach: Reach, style: &TextStyle) -> RowBox {
+    pub(crate) fn row_box_of(&self, reach: Reach, style: &TextStyle) -> RowBox {
         if self.fonts.platform.has_whole_pixel_rows {
             RowBox::in_whole_pixels(reach, style, self.scale)
         } else {
@@ -97,17 +97,20 @@ impl Typesetter {
             };
             return self.row_box_of(Reach::EM_BOX, &style);
         }
+        let of_fallbacks = if self.fonts.platform.has_whole_pixel_rows {
+            lines.reach_of_fallbacks()
+        } else {
+            Reach::default()
+        };
+        if content.style_runs.is_empty()
+            && of_fallbacks == Reach::default()
+            && let Some(settled) = self.known.find(&content.style)
+        {
+            return settled.row_box;
+        }
         let reach_of = |style: u16| self.styles[usize::from(style)].reach;
         let runs = content.style_runs.iter().map(|run| reach_of(run.style));
-        let mut reach = runs.fold(reach_of(content.font_style), Reach::max);
-        if self.fonts.platform.has_whole_pixel_rows {
-            reach = reach.max(lines.reach_of_fallbacks());
-        }
-        self.row_box_of(reach, &content.style)
-    }
-
-    pub(crate) fn row_height(&mut self, style: TextStyle) -> f32 {
-        let own = usize::from(self.font_style(style));
-        self.row_box_of(self.styles[own].reach, &style).height
+        let reach = runs.fold(reach_of(content.font_style), Reach::max);
+        self.row_box_of(reach.max(of_fallbacks), &content.style)
     }
 }

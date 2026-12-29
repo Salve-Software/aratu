@@ -33,6 +33,7 @@ mod native;
 pub mod net;
 mod node;
 mod of_tests;
+mod paste;
 mod phrases;
 mod place;
 mod reorder;
@@ -56,6 +57,7 @@ mod tests;
 mod timer;
 mod today;
 mod transition;
+mod unseen;
 mod work;
 mod written;
 mod zoom;
@@ -79,9 +81,10 @@ pub use aratu_reactive::{
 pub use aratu_reactive::{Mistake, Warning, owner, reading, signal_per_app, take_warnings};
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
-    Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,
-    BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers,
-    NativeView, Preferences, Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
+    Access, AccessScroll, AccessState, AppState, Appearance, Autofill, BackEdge, BackPreview,
+    Backend, BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
+    Modifiers, NativeView, Preferences, Report, ReturnKey, Role, Tick, android_main, haptic,
+    set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -186,6 +189,8 @@ pub use net::fetch;
 pub use net::network::is_online;
 pub use node::Node;
 #[doc(hidden)]
+pub use paste::{PasteLook, copied_text, paste_control};
+#[doc(hidden)]
 pub use phrases::Phrase;
 #[doc(hidden)]
 pub use phrases::words_of_user;
@@ -203,18 +208,20 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
-pub use tape::{end_session, from_outside, record_session};
 #[doc(hidden)]
 pub use tape::{
-    fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
-    record_session_with, show_tool, without_secrets,
+    address_without_values, fact, fact_of_now, is_played, is_taped, note_files, note_folder,
+    note_panic, record_session_with, show_tool, text_without_secrets, without_secrets,
 };
+pub use tape::{end_session, from_outside, record_session};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 #[doc(hidden)]
 pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
+#[doc(hidden)]
+pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};

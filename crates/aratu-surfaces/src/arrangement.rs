@@ -97,7 +97,7 @@ impl Arrangement {
         };
         let area_changed = self.content(*index).area_changed;
         let extent = Extent::of_layer(bounds, area_changed, place, view);
-        if let Some(lead) = self.lead_of((*index, place), (bounds, &extent), view) {
+        if let Some(lead) = self.lead_of((*index, place), &extent, view) {
             self.start_group_unless_last(lead, view);
             self.join_last_group(*index, Fade::WithLeader, view);
         }
@@ -127,19 +127,17 @@ impl Arrangement {
     fn lead_of(
         &mut self,
         (index, place): (u32, &Placement),
-        (bounds, extent): (Rect, &Extent),
+        extent: &Extent,
         view: &View<'_>,
     ) -> Option<Lead> {
         let ahead = view.ahead(index);
-        let end = ahead.map_or(*place, |[.., end]| end);
-        let is_in_sight = [place, &end]
-            .iter()
-            .any(|place| view.has_in_sight(&view.shown(bounds, place)));
+        let ends_in_sight =
+            |[.., end]: &[Placement; 3]| view.has_in_sight(&view.shown(extent.bounds, end));
+        let is_in_sight = extent.is_in_sight || ahead.as_ref().is_some_and(ends_in_sight);
         let scroll = self.scroll_view_in_sight(index, view);
-        let is_near = !view.reached(bounds, place).within(&view.near).is_empty();
         let leader = scroll.or_else(|| self.last_leader());
         let own = self.motion(index);
-        let is_ahead = is_near && scroll.is_some();
+        let is_ahead = extent.is_near && scroll.is_some();
         if !(is_in_sight || is_ahead || own.rode_with(leader)) {
             return None;
         }

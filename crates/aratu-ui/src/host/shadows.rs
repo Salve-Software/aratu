@@ -4,6 +4,7 @@ use aratu_scene::{QuadId, QuadStyle, Radii, Rect};
 use smallvec::SmallVec;
 
 use super::Host;
+use super::few::sort_few;
 use crate::element::decoration::{CastBy, Shadow};
 use crate::element::props::Prop;
 
@@ -57,7 +58,7 @@ pub(super) fn style_of_cast(by: CastBy, shadow: Shadow, radii: Radii) -> QuadSty
 pub(super) fn sort_as_painted(shadows: &mut SmallVec<[(CastBy, Prop<Shadow>); 1]>) {
     if shadows.len() > 1 {
         shadows.reverse();
-        shadows.sort_by_key(|(by, _)| *by);
+        sort_few(shadows, |(one, _), (other, _)| one < other);
     }
 }
 

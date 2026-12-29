@@ -117,10 +117,11 @@ impl RichText {
     }
 
     fn written(&self, range: &Range<usize>, typed: &str, style: Option<Style>) -> Typed {
+        let mut style = style.unwrap_or_else(|| self.style_for_typing(range));
         let mut text = self.clone();
         if typed == "\n" {
             text.replace(range.clone(), "");
-            return text.with_line_broken(range.start);
+            return text.with_line_broken(range.start, &style);
         }
         let place = self.place_of(range.start);
         let line = &self.lines()[place.line];
@@ -129,7 +130,6 @@ impl RichText {
             text.shift(range, 1);
             return Typed::with_caret(text, range.end);
         }
-        let mut style = style.unwrap_or_else(|| self.style_for_typing(range));
         if is_address(typed) {
             let words = self.slice(range.clone()).plain();
             if !words.is_empty() && !words.contains('\n') && address_in(&words).is_none() {
@@ -213,14 +213,20 @@ impl RichText {
         }
     }
 
-    fn with_line_broken(mut self, at: usize) -> Typed {
+    fn with_line_broken(mut self, at: usize, style: &Style) -> Typed {
         let place = self.place_of(at);
         let line = &self.lines()[place.line];
         let (kind, level) = (line.kind, line.level);
         let (is_start, is_end) = (place.byte == 0, place.byte == line.text.len());
+        let is_heading = matches!(kind, LineKind::Heading(_));
+        let ends_a_heading = is_heading && is_end;
+        let next_style = (!ends_a_heading).then(|| style.of_what_follows());
         if is_start && is_end && kind != LineKind::Plain {
             self.step_out(at);
-            return Typed::with_caret(self, at);
+            return Typed {
+                next: next_style,
+                ..Typed::with_caret(self, at)
+            };
         }
         let mut next = Line::new(kind, level);
         next.become_a(if is_end {
@@ -229,10 +235,13 @@ impl RichText {
             kind.of_what_goes_on()
         });
         self.replace(at..at, RichText::of(vec![Line::default(), next]));
-        if is_start && matches!(kind, LineKind::Heading(_)) {
+        if is_start && is_heading {
             self.change_line(at, |line| line.become_a(LineKind::Plain));
         }
-        Typed::as_typed(self)
+        Typed {
+            next: next_style,
+            ..Typed::as_typed(self)
+        }
     }
 }
 
@@ -351,6 +360,27 @@ mod tests {
             "**bold**x",
             "or the one that was chosen"
         );
+    }
+
+    #[test]
+    fn a_line_that_is_broken_goes_on_in_its_style() {
+        let is_bold = |written: &str| {
+            let (text, range) = read(written);
+            let edit = FieldEdit {
+                from: range.end,
+                range,
+                typed: "\n".into(),
+            };
+            let next = text.typed(&edit, None).next;
+            next.is_some_and(|next| next.has(&Mark::Bold))
+        };
+        assert!(is_bold("**bold|**") && is_bold("- **bo|ld**"));
+        assert!(is_bold("# **Ti|tle**") && !is_bold("# **Title|**"));
+        assert!(!is_bold("**bold** and|"));
+        let (text, range) = read("[li|nk](to)");
+        let style = text.style_for_typing(&range);
+        let next = text.with_line_broken(range.start, &style).next;
+        assert_eq!(next, Some(Style::default()), "a link ends there");
     }
 
     #[test]

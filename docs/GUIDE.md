@@ -317,7 +317,8 @@ TalkBack.
 
 `net::respond_with` answers for the servers once time passes: `launch` ends with what the app shows
 while it waits, and `settle` with the answer. `net::respond_after` is a slow server, and
-`net::reach_servers` lets a test ask real ones. `Headless::open_link` opens the app with a link, and
+`net::reach_servers` lets a test ask real ones. A web page loads from the servers of the test too, and
+`web::follow_link` taps a link in it. `Headless::open_link` opens the app with a link, and
 `system::opened`, `system::shared` and `system::copied` tell what the app gave to others. Measure
 time with `now()`, not with `Instant::now()`: in a test it goes on with `app.advance(seconds)`.
 
@@ -437,8 +438,9 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
-SDKs of others for iPhones, such as those for push notifications, widgets, and what else is in Swift are
-named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
+SDKs of others, such as those for payments and maps, widgets for iPhones, and what else is in Swift or
+Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks` tells how on iOS, and
+`aratu docs sdks-android` on Android.
 
 ## Where to look next
 
@@ -490,6 +492,8 @@ named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
+| tell the user of something from your server         | feature `push`: `token`, `on_message`, `aratu push`  | `push`         |
+| look for news while the app is closed               | feature `refresh`: `on_refresh`, `refresh_every`     | `push`         |
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
 | bring a film or send photos while the app is away   | feature `transfers`: `download`, `upload`            | `samples`      |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
@@ -503,15 +507,20 @@ named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
+| sign in or pay on a web page, and know when it ends | `Page::private`, `stop_at`                           | `samples`      |
+| keep a web page in its site, or hear what it says   | `stay_within`, `on_message`                          | `browser`      |
 | fade a list out at its ends, or shape a picture     | `mask`                                               | `masks`        |
 | fill with colors that follow each other             | `gradient`, `Gradient::between`                      | `masks`        |
 | round one corner more than another                  | `corner_radius`                                      |                |
 | lift a card, or make a hollow in the screen         | `shadow`, `inner_shadow`                             | `drawing`      |
 | lift an image by its shape                          | `drop_shadow`                                        | `masks`        |
 | choose the keyboard of a field, and its capitals    | `keyboard`, `capitalize`                             |                |
+| fill in passwords, codes and addresses, or save one | `secure`, `autofill`, `passwords` in `Cargo.toml`    | `samples`      |
+| paste with a button, which asks nobody              | `paste_button`                                       | `components`   |
 | keep the system from correcting what is typed       | `autocorrect`                                        |                |
-| select text in a field, or keep the caret of a mask  | `selection`                                          |                |
-| color the caret and what is selected apart           | `tint`, `selection_color`                            |                |
+| select text in a field                              | `selection`                                          |                |
+| put a number in groups as it is typed               | an `effect`, `selection`                             | `samples`      |
+| color the caret and what is selected apart          | `tint`, `selection_color`                            |                |
 | color what an empty field says                      | `placeholder_color`                                  |                |
 | have the lines of a text reach both sides           | `justified`                                          |                |
 | cut a text at a number of lines                     | `max_lines`, `without_ellipsis`                      |                |

@@ -35,7 +35,10 @@ they come down from the trunk like the legs of a table, and up from the mud like
 <p>Among them live the young of half of what is fished out at sea. Nobody who has walked there at
 low tide forgets the sound, which is of ten thousand claws closing a door.</p>
 <div class="band"></div>
-<p><input placeholder="Sign the visitors' book" aria-label="Your name"></p>
+<form onsubmit="app.postMessage(this.elements[0].value); return false">
+<p><input placeholder="Sign the visitors' book" aria-label="Your name"> <button>Sign</button></p>
+</form>
+<p><a href="mangrove:the-sea">Out to the sea</a></p>
 <p><a href="#top" onclick="scrollTo(0, 0); return false">Back to the top</a></p>
 <script>let seen = 0;</script>
 </body>

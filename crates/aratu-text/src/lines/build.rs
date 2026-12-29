@@ -8,12 +8,12 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::wrap::LimitRange;
 use super::{LevelRun, Line, Lines, MAX_WORD_BYTES, Word};
 use crate::breaks::{self, HyphenJoiner, Segment};
+use crate::glance::Glance;
 use crate::row_box::Reach;
 use crate::words::Shaper;
 use crate::{LineBreaks, TextStyle};
 
 const SPACES_PER_TAB: f32 = 8.0;
-const FIRST_RTL_BYTE: u8 = 0xd6;
 
 impl Lines {
     pub(crate) fn build(
@@ -36,48 +36,51 @@ impl Lines {
         (self.max_lines, self.has_ellipsis) = (style.max_lines, style.has_ellipsis);
         let ends_with = style.max_lines.filter(|_| style.has_ellipsis);
         self.ellipsis_width = ends_with.map_or(0.0, |_| shaper.measure_ellipsis());
-        self.has_plain_endings = !shaper.text.contains('\r');
+        let seen = Glance::at(shaper.text);
+        self.has_plain_endings = seen.is_one_line() || !shaper.text.contains('\r');
         if self.has_plain_endings {
-            self.add_lines(0..shaper.text.len(), shaper);
+            self.add_lines(0..shaper.text.len(), seen, shaper);
         } else {
-            self.add_lines_with_returns(shaper);
+            self.add_lines_with_returns(seen, shaper);
         }
         self.update_widths();
     }
 
-    pub(super) fn add_lines(&mut self, bytes: Range<usize>, shaper: &mut Shaper) {
+    pub(super) fn add_lines(&mut self, bytes: Range<usize>, seen: Glance, shaper: &mut Shaper) {
         let text = &shaper.text[bytes.clone()];
-        let one_way = is_left_to_right(text);
-        self.make_room_for(text, shaper);
+        let one_way = is_left_to_right(text, seen);
+        self.make_room_for(seen, shaper);
+        if seen.is_one_line() {
+            return self.add_line(bytes, [one_way, seen.is_plain_ascii()], shaper);
+        }
         let mut from = bytes.start;
         for line in text.split('\n') {
             let to = from + line.len();
-            self.add_line(from..to, one_way, shaper);
+            self.add_line(from..to, [one_way, false], shaper);
             from = to + 1;
         }
     }
 
-    fn make_room_for(&mut self, text: &str, shaper: &mut Shaper) {
-        let spaces = text.bytes().filter(|byte| *byte == b' ').count();
-        self.words.reserve_exact(spaces + 1);
-        if spaces > 0 {
+    fn make_room_for(&mut self, seen: Glance, shaper: &mut Shaper) {
+        self.words.reserve_exact(seen.spaces + 1);
+        if seen.spaces > 0 {
             self.space_width = shaper.measure_space(0);
         }
     }
 
-    fn add_lines_with_returns(&mut self, shaper: &mut Shaper) {
+    fn add_lines_with_returns(&mut self, seen: Glance, shaper: &mut Shaper) {
         let text = shaper.text;
-        let one_way = is_left_to_right(text);
-        self.make_room_for(text, shaper);
+        let one_way = is_left_to_right(text, seen);
+        self.make_room_for(seen, shaper);
         let mut from = 0;
         for (at, ending) in text.match_indices(['\n', '\r']) {
             let is_second = ending == "\n" && text[..at].ends_with('\r');
             if !is_second {
-                self.add_line(from..at, one_way, shaper);
+                self.add_line(from..at, [one_way, false], shaper);
             }
             from = at + 1;
         }
-        self.add_line(from..text.len(), one_way, shaper);
+        self.add_line(from..text.len(), [one_way, false], shaper);
     }
 
     pub(super) fn update_widths(&mut self) {
@@ -88,10 +91,15 @@ impl Lines {
         self.widest_word = widest_word;
     }
 
-    fn add_line(&mut self, bytes: Range<usize>, one_way: bool, shaper: &mut Shaper) {
+    fn add_line(
+        &mut self,
+        bytes: Range<usize>,
+        [one_way, is_plain]: [bool; 2],
+        shaper: &mut Shaper,
+    ) {
         let line = &shaper.text[bytes.clone()];
         shaper.reach_of_fallbacks = Reach::default();
-        let one_way = one_way || is_left_to_right(line);
+        let one_way = one_way || is_left_to_right(line, Glance::at(line));
         let from_right = || self.is_mirrored && is_mostly_from_right(line);
         let bidi = (!one_way).then(|| BidiInfo::new(line, from_right().then(Level::rtl)));
         let levels = bidi.as_ref().map(|bidi| bidi.levels.as_slice());
@@ -99,7 +107,7 @@ impl Lines {
         let mut widest_word = 0.0_f32;
         let find_breaks = shaper.fonts.platform.line_breaks;
         let mut hyphens = HyphenJoiner::default();
-        breaks::segments(line, find_breaks, |mut segment| {
+        breaks::segments(line, is_plain, find_breaks, |mut segment| {
             if self.line_breaks == LineBreaks::Optimal {
                 let Some(joined) = hyphens.join(line, segment) else {
                     return;
@@ -270,15 +278,8 @@ fn part_length(word: &str) -> usize {
     last.unwrap_or(first)
 }
 
-// `fold` compiles to vector instructions, unlike `Iterator::max` and `any` over the bytes.
-fn may_have_rtl(text: &str) -> bool {
-    let highest = |chunk: &[u8]| chunk.iter().copied().fold(0, u8::max);
-    let mut chunks = text.as_bytes().chunks(64);
-    chunks.any(|chunk| highest(chunk) >= FIRST_RTL_BYTE)
-}
-
-fn is_left_to_right(text: &str) -> bool {
-    if !may_have_rtl(text) {
+fn is_left_to_right(text: &str, seen: Glance) -> bool {
+    if !seen.may_have_rtl() {
         return true;
     }
     let turns = |part: char| {

@@ -1,9 +1,8 @@
 //! The items of a chart in numbers: a row for each place, in order.
 
-use std::rc::Rc;
-
 use crate::calendar::{SHORTEST_MONTH, day_of, days_of, month_of, seconds_of};
 use crate::look::Kind;
+use crate::named::Named;
 use crate::order::from_the_least;
 use crate::value::Spot;
 
@@ -26,7 +25,7 @@ pub(crate) struct Values {
 pub(crate) struct Data {
     pub(crate) unit: Unit,
     pub(crate) at: Vec<f64>,
-    pub(crate) names: Vec<Rc<str>>,
+    pub(crate) names: Named,
     pub(crate) series: Vec<Values>,
     pub(crate) band: Option<f64>,
     pub(crate) lowest_and_highest: Option<[f64; 2]>,
@@ -85,7 +84,7 @@ impl Values {
 struct Places {
     unit: Unit,
     at: Vec<f64>,
-    names: Vec<Rc<str>>,
+    names: Named,
 }
 
 impl Places {
@@ -96,18 +95,12 @@ impl Places {
             Some(Spot::Number(_)) => Unit::Numbers,
             Some(Spot::Name(_)) | None => Unit::Names,
         };
-        let mut names: Vec<Rc<str>> = Vec::new();
+        let mut names = Named::default();
         let place = |spot| match spot {
             Spot::Day(day) => days_of(day),
             Spot::Moment(moment) => seconds_of(moment),
             Spot::Number(number) => number,
-            Spot::Name(name) => {
-                let known = names.iter().position(|known| *known == name);
-                known.unwrap_or_else(|| {
-                    names.push(name);
-                    names.len() - 1
-                }) as f64
-            }
+            Spot::Name(name) => names.number(name) as f64,
         };
         let at: Vec<f64> = spots.into_iter().map(place).collect();
         let places = Self { unit, at, names };
@@ -206,8 +199,7 @@ impl Data {
 
     pub(crate) fn row_at_the_place_of(&self, row: usize, of: &Self) -> Option<usize> {
         let at = if self.unit == Unit::Names {
-            let name = &of.names[of.at[row] as usize];
-            self.names.iter().position(|known| known == name)? as f64
+            self.names.number_of(of.names.name(of.at[row])?)? as f64
         } else {
             of.at[row]
         };
@@ -336,7 +328,7 @@ mod tests {
         assert_eq!(own(&line), [2.0, 1.0, 3.0, 4.0]);
         let names = ["Food", "Rent", "Food"].map(|name| Spot::Name(name.into()));
         let data = of(Kind::Bars, names.to_vec(), &[1.0, 2.0, 3.0]);
-        assert_eq!((own(&data), data.names.len()), (vec![4.0, 2.0], 2));
+        assert_eq!((own(&data), data.names.all().len()), (vec![4.0, 2.0], 2));
     }
 
     #[test]

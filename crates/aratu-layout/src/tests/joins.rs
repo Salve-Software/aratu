@@ -5,7 +5,7 @@ use super::plans::{FEATURES, Grower, Plan, shrink};
 use super::taffy::are_near;
 use super::{places, seeds};
 use crate::grid::Grid;
-use crate::{Axis, Joins, Length, Scrolls, Side, Style};
+use crate::{Axis, Joins, Length, Scrolls, Side, Style, Tree};
 
 fn points(style: &Style, side: Side) -> f32 {
     match style.length(side) {
@@ -98,4 +98,38 @@ fn remove_auto_margins(plan: &mut Plan) {
         }
     }
     plan.children.iter_mut().for_each(remove_auto_margins);
+}
+
+#[test]
+fn a_box_that_leaves_its_column_has_no_line_under_the_row_above() {
+    let [column, above, under, line] = [0, 1, 2, 3];
+    let sized = |sides: &[(Side, f32)]| {
+        let mut style = Style::new(Axis::Vertical);
+        for (side, points) in sides {
+            style.set(*side, Length::Points(*points));
+        }
+        style
+    };
+    let page = sized(&[(Side::Width, 300.0)]);
+    let mut row = sized(&[(Side::Width, 300.0), (Side::Height, 40.0)]);
+    let mut thin = sized(&[(Side::Left, 0.0), (Side::Right, 0.0), (Side::Height, 1.0)]);
+    thin.absolute = true;
+    let mut tree = Tree::new();
+    for (node, style) in [page, row, row, thin].into_iter().enumerate() {
+        tree.insert(node, style, false);
+    }
+    for row in [above, under] {
+        tree.append(column, row);
+        tree.join(row, Joins::Edges);
+    }
+    tree.append(under, line);
+    tree.join(line, Joins::Neighbors);
+    let width_of_line = |tree: &mut Tree| {
+        tree.compute(column, [300.0, 400.0], 1.0, &mut ());
+        tree.rect(line)[2]
+    };
+    assert_eq!(width_of_line(&mut tree), 300.0);
+    row.absolute = true;
+    tree.restyle(under, row);
+    assert_eq!(width_of_line(&mut tree), 0.0);
 }
