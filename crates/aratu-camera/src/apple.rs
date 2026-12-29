@@ -1,6 +1,6 @@
 //! `AVCaptureSession`, on iOS and macOS.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -93,6 +93,22 @@ define_class!(
     }
 );
 
+impl PhotoDelegate {
+    fn new(sender: PathSender) -> Retained<Self> {
+        // SAFETY: `init` of `NSObject` is the initializer of the class.
+        unsafe {
+            let delegate: Allocated<Self> = msg_send![Self::class(), alloc];
+            let delegate = delegate.set_ivars(Mutex::new(Some(sender)));
+            msg_send![super(delegate), init]
+        }
+    }
+
+    fn is_waiting(&self) -> bool {
+        let sender = self.ivars().lock();
+        sender.unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+}
+
 pub(crate) fn save(photo: &[u8]) -> Option<PathBuf> {
     let directory = cache_directory().join("photos");
     let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
@@ -113,6 +129,7 @@ pub(crate) struct Preview {
     session: Retained<AnyObject>,
     output: Retained<AnyObject>,
     device: Cell<Option<(Facing, Retained<AnyObject>)>>,
+    delegates: RefCell<Vec<Retained<PhotoDelegate>>>,
 }
 
 impl Preview {
@@ -129,6 +146,7 @@ impl Preview {
                 session,
                 output,
                 device: Cell::new(None),
+                delegates: RefCell::default(),
             }
         }
     }
@@ -180,7 +198,7 @@ impl Preview {
     }
 
     pub(crate) fn take_photo(&self, sender: PathSender) {
-        // SAFETY: a photo needs an active connection. The output keeps the delegate until the end.
+        // SAFETY: a photo needs an active connection. The output does not keep the delegate, so this does.
         unsafe {
             let connection: Option<Retained<AnyObject>> =
                 msg_send![&*self.output, connectionWithMediaType: AVMediaTypeVideo];
@@ -194,14 +212,15 @@ impl Preview {
             turn_upright(&connection);
             let settings: Retained<AnyObject> =
                 msg_send![class!(AVCapturePhotoSettings), photoSettings];
-            let delegate: Allocated<PhotoDelegate> = msg_send![PhotoDelegate::class(), alloc];
-            let delegate = delegate.set_ivars(Mutex::new(Some(sender)));
-            let delegate: Retained<PhotoDelegate> = msg_send![super(delegate), init];
+            let delegate = PhotoDelegate::new(sender);
             let _: () = msg_send![
                 &*self.output,
                 capturePhotoWithSettings: &*settings,
                 delegate: &*delegate
             ];
+            let mut delegates = self.delegates.borrow_mut();
+            delegates.retain(|earlier| earlier.is_waiting());
+            delegates.push(delegate);
         }
     }
 
