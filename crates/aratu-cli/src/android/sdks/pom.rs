@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use anyhow::{Result, bail};
 
 use super::metadata::{Artifact, Dependency, Excluded, Needs, Release};
-use super::version::Version;
+use super::version::{Range, Version};
 use crate::android::xml::Element;
 
 const HAS_MODULE: &str = "do_not_remove: published-with-gradle-metadata";
@@ -96,8 +96,10 @@ impl Pom {
                     let part = |name| it.text_in(name).map(|part| self.filled(part));
                     Excluded::new(part("groupId").as_deref(), part("artifactId").as_deref())
                 });
+                let version = dependency.text_in("version");
                 self.dependencies.push(Dependency {
                     version: self.version_of(dependency),
+                    range: version.and_then(|version| Range::read(&self.filled(version))),
                     excluded: excluded.collect(),
                     artifact,
                 });
@@ -145,7 +147,7 @@ impl Pom {
 
     pub(super) fn needs(&self, release: &Release) -> Needs {
         let with_version = self.dependencies.iter().cloned().map(|mut dependency| {
-            if dependency.version.is_none() {
+            if dependency.version.is_none() && dependency.range.is_none() {
                 dependency.version = self.managed.get(&dependency.artifact).cloned();
             }
             dependency

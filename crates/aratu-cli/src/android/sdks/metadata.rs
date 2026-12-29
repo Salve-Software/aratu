@@ -5,7 +5,7 @@ use std::fmt;
 
 use anyhow::{Context, Result, bail};
 
-use super::version::Version;
+use super::version::{Range, Version};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Artifact {
@@ -66,6 +66,7 @@ impl Excluded {
 pub(super) struct Dependency {
     pub(super) artifact: Artifact,
     pub(super) version: Option<Version>,
+    pub(super) range: Option<Range>,
     pub(super) excluded: BTreeSet<Excluded>,
 }
 
@@ -90,6 +91,7 @@ impl Dependency {
         Ok(Self {
             artifact,
             version,
+            range: None,
             excluded: BTreeSet::new(),
         })
     }

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::metadata::{Artifact, Dependency, Excluded, Needs, Release};
-use super::version::Version;
+use super::version::{Range, Version};
 
 #[derive(Deserialize)]
 struct Module {
@@ -109,6 +109,7 @@ impl Variant {
         if let Some(place) = self.available_at {
             let elsewhere = Dependency {
                 version: Version::read(&place.version),
+                range: None,
                 artifact: Artifact::new(place.group, place.module),
                 excluded: [].into(),
             };
@@ -149,6 +150,7 @@ impl From<Needed> for Dependency {
         let excluded = needed.excludes.iter();
         Self {
             artifact: Artifact::new(needed.group, needed.module),
+            range: Range::read(&wanted).filter(|_| version.is_none()),
             version,
             excluded: excluded
                 .map(|it| Excluded::new(it.group.as_deref(), it.module.as_deref()))
@@ -222,6 +224,7 @@ mod tests {
             "dependencies": [{"group": "a", "module": "b", "version": {"requires": "[1.0,2.0)"}}]}"#,
         );
         assert_eq!((needs.file, &needs.dependencies[0].version), (None, &None));
+        assert_eq!(needs.dependencies[0].range, Range::read("[1.0,2.0)"));
     }
 
     #[test]

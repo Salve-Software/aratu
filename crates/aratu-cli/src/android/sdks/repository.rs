@@ -1,6 +1,6 @@
 //! The repositories of Maven, and what was taken from them, which is kept for all apps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ use super::gradle;
 use super::metadata::{Artifact, Needs, Release};
 use super::pom::{Pom, has_module};
 use super::version::Version;
+use crate::android::xml::Element;
 
 const GOOGLE: &str = "https://dl.google.com/android/maven2";
 const CENTRAL: &str = "https://repo.maven.apache.org/maven2";
@@ -39,6 +40,22 @@ pub(super) fn place_of(release: &Release, name: &str) -> String {
         "{group}/{}/{}/{name}",
         release.artifact.name, release.version
     )
+}
+
+fn versions_of(artifact: &Artifact) -> String {
+    let group = artifact.group.replace('.', "/");
+    format!("{group}/{}/maven-metadata.xml", artifact.name)
+}
+
+fn versions_in(listed: &str) -> Result<Vec<Version>> {
+    let metadata = Element::read(listed)?;
+    let versions = metadata
+        .child("versioning")
+        .and_then(|it| it.child("versions"));
+    let versions = versions
+        .into_iter()
+        .flat_map(|it| it.children_named("version"));
+    Ok(versions.filter_map(|it| Version::read(&it.text)).collect())
 }
 
 fn described_by(release: &Release, ending: &str) -> String {
@@ -81,6 +98,13 @@ impl Repository {
             }
         }
         Ok(())
+    }
+
+    fn bring_newest(&self, places: BTreeSet<String>) -> Result<()> {
+        for place in &places {
+            let _ = fs::remove_file(self.file(place));
+        }
+        self.bring(&places.into_iter().collect::<Vec<_>>())
     }
 
     fn ask(&self, repository: &str, places: &[&String]) -> Result<()> {
@@ -128,7 +152,25 @@ impl Repository {
         let modules: Vec<_> = with_module.map(|it| described_by(it, "module")).collect();
         self.bring(&modules)?;
         let needs = releases.iter().map(|it| self.needs_of(it));
-        needs.collect()
+        let mut needs = needs.collect::<Result<Vec<_>>>()?;
+        self.settle_ranges(&mut needs)?;
+        Ok(needs)
+    }
+
+    fn settle_ranges(&self, needs: &mut [Needs]) -> Result<()> {
+        let dependencies = || needs.iter().flat_map(|needs| &needs.dependencies);
+        let with_range = dependencies().filter(|dependency| dependency.range.is_some());
+        let places: BTreeSet<_> = with_range.map(|it| versions_of(&it.artifact)).collect();
+        self.bring_newest(places)?;
+        for dependency in needs.iter_mut().flat_map(|needs| &mut needs.dependencies) {
+            if let Some(range) = &dependency.range {
+                let file = self.file(&versions_of(&dependency.artifact));
+                let listed = fs::read_to_string(&file)
+                    .with_context(|| format!("no repository lists {}", dependency.artifact))?;
+                dependency.version = range.latest_of(versions_in(&listed)?);
+            }
+        }
+        Ok(())
     }
 
     fn needs_of(&mut self, release: &Release) -> Result<Needs> {

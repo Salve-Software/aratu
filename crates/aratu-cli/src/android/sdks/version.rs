@@ -57,6 +57,51 @@ impl Version {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct End {
+    version: Version,
+    is_in: bool,
+}
+
+// `[1.0,2.0)`, or some of these with a comma between them. A side that is left out has no end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Range(Vec<[Option<End>; 2]>);
+
+impl Range {
+    pub(super) fn read(text: &str) -> Option<Self> {
+        let mut spans = Vec::new();
+        let mut rest = text.trim();
+        while !rest.is_empty() {
+            let end = rest.find([']', ')'])?;
+            let (span, after) = rest.split_at(end + 1);
+            let is_in = [span.starts_with('['), span.ends_with(']')];
+            let inside = span.strip_prefix(['[', '('])?.strip_suffix([']', ')'])?;
+            let (from, to) = inside.split_once(',')?;
+            let end = |text: &str, is_in| Version::read(text).map(|version| End { version, is_in });
+            spans.push([end(from, is_in[0]), end(to, is_in[1])]);
+            let after = after.trim_start();
+            rest = after.strip_prefix(',').unwrap_or(after).trim_start();
+        }
+        (!spans.is_empty()).then_some(Self(spans))
+    }
+
+    fn has(&self, version: &Version) -> bool {
+        let is_within = |end: &Option<End>, side: Ordering| {
+            end.as_ref().is_none_or(|end| {
+                let order = version.cmp(&end.version);
+                order == side || end.is_in && order.is_eq()
+            })
+        };
+        self.0
+            .iter()
+            .any(|[from, to]| is_within(from, Ordering::Greater) && is_within(to, Ordering::Less))
+    }
+
+    pub(super) fn latest_of(&self, versions: impl IntoIterator<Item = Version>) -> Option<Version> {
+        versions.into_iter().filter(|it| self.has(it)).max()
+    }
+}
+
 impl Ord for Version {
     fn cmp(&self, other: &Self) -> Ordering {
         let (one, two) = (self.parts(), other.parts());
@@ -123,12 +168,36 @@ mod tests {
     }
 
     #[test]
-    fn one_version_may_be_in_brackets() {
+    fn one_version_is_no_range() {
         for text in ["18.0.0", "[18.0.0]", " [ 18.0.0 ] "] {
             assert_eq!(version(text).to_string(), "18.0.0");
+            assert_eq!(Range::read(text), None);
         }
         for nothing in ["", "[]", "[1.0,2.0)", "(,1.0)", "${tides.version}"] {
             assert_eq!(Version::read(nothing), None);
+        }
+        for nothing in ["1.0,2.0", "[1.0,2.0", "[1.0;2.0]", "[,]x"] {
+            assert_eq!(Range::read(nothing), None, "{nothing}");
+        }
+    }
+
+    #[test]
+    fn a_range_has_the_versions_between_its_ends() {
+        let latest = |range: &str| {
+            let known = ["1.0", "1.1", "1.2-beta1", "1.2", "1.3", "2.0"].map(version);
+            let range = Range::read(range).expect(range);
+            range.latest_of(known).map(|version| version.to_string())
+        };
+        for (range, version) in [
+            ("[1.0, 1.2.99]", Some("1.2")),
+            ("[1.0,2.0)", Some("1.3")),
+            ("[1.0,2.0]", Some("2.0")),
+            ("(,1.1)", Some("1.0")),
+            ("(1.3,)", Some("2.0")),
+            ("(2.0,)", None),
+            ("(,1.1),(1.1,1.2),(1.2,1.3)", Some("1.2-beta1")),
+        ] {
+            assert_eq!(latest(range).as_deref(), version, "{range}");
         }
     }
 }
