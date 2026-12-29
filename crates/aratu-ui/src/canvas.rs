@@ -20,7 +20,7 @@ use aratu_vector::{
 
 use crate::display_scale;
 use crate::element::Element;
-use crate::element::media::{ImageSource, image};
+use crate::element::media::{ImageSource, made_image};
 use crate::element::words::Words;
 use kept::{Density, Kept, Target};
 
@@ -358,6 +358,6 @@ pub fn canvas(draw: impl Fn(&mut Canvas) + 'static) -> Element {
     let size = signal([0.0; 2]);
     let (target, kept) = (Target::Element { scope: owner() }, Cell::default());
     let source = move || ImageSource::Drawing(Sketch::new(size.get(), target, &kept, &draw));
-    let drawn = image(source).fit(Fit::Fill).measure(size);
+    let drawn = made_image(source).fit(Fit::Fill).measure(size);
     drawn.left_to_right()
 }

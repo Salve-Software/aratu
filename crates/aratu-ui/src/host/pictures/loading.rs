@@ -203,18 +203,26 @@ impl Host {
     pub(super) fn load(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) -> Loaded {
         let index = self.pictures.of_node.get(node).expect("a shown image");
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let reader = match (&shown.source, &key.form) {
+            (ImageSource::Drawing(sketch), _) => {
+                let sketch = sketch.clone();
+                return self.load_sketch(scene, key, node, &sketch);
+            }
+            (ImageSource::Pixels(image), Form::Colors(_)) if key.shading.is_none() => {
+                return Loaded::given(scene.images.insert(image.clone()));
+            }
+            _ => self.pictures.decoded.reader(),
+        };
         let source = shown.source.clone();
-        let reader = self.pictures.decoded.reader();
         let is_quick = (reader.is_quick)(&source);
         match (source, &key.form) {
             (source, Form::Coverage(frame)) if is_quick => {
                 let covered = (reader.cover)(&source, frame);
                 covered.map_or(LoadState::Failed, LoadState::from).into()
             }
-            (ImageSource::Pixels(image), Form::Colors(_)) if is_quick || key.shading.is_none() => {
+            (ImageSource::Pixels(image), Form::Colors(_)) if is_quick => {
                 Loaded::given(scene.images.insert(image))
             }
-            (ImageSource::Drawing(sketch), _) => self.load_sketch(scene, key, node, &sketch),
             (source, _) => {
                 let waker = self.waker.clone();
                 self.pictures.decoded.ask(key, source, waker.as_ref())

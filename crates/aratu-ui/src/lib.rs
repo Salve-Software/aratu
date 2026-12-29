@@ -114,6 +114,8 @@ pub use element::lists::{
     Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, one_of, overlay, scroll, show,
     variable_list,
 };
+#[doc(hidden)]
+pub use element::media::made_image;
 pub use element::media::{ImageSource, ImageState, image};
 #[doc(hidden)]
 pub use element::props::PropBox;

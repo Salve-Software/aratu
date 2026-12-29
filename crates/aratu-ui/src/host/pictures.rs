@@ -213,7 +213,8 @@ impl Host {
             pictures.shown.push(Some(shown));
             pictures.shown.len() - 1
         };
-        self.pictures.decoded.reader = Some(spec.reader);
+        let reader = spec.reader.or(self.pictures.decoded.reader);
+        self.pictures.decoded.reader = reader;
         self.pictures.of_node.set(node, index);
         self.track_item(pane, CulledItem::Image(node));
     }
