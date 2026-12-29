@@ -437,8 +437,9 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
-SDKs of others for iPhones, such as those for push notifications, widgets, and what else is in Swift are
-named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
+SDKs of others, such as those for push notifications, widgets for iPhones, and what else is in Swift or
+Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks` tells how on iOS, and
+`aratu docs sdks-android` on Android.
 
 ## Where to look next
 
