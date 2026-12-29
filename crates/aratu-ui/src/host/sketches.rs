@@ -95,7 +95,7 @@ impl Host {
         self.ask_for_letters_at(sketch, scale);
         let was_shown = self.pictures.was_shown(node);
         let rasterizer = &mut self.pictures.rasterizer;
-        let painted = Painted::new(&sketch.drawing, scale, rasterizer)?;
+        let painted = (sketch.painter.paint)(&sketch.drawing, scale, rasterizer)?;
         let image = self.image_of(&painted)?;
         let (image, part) = (scene.images.insert(image), place_of(&painted));
         if was_shown {
@@ -116,7 +116,7 @@ impl Host {
         self.ask_for_letters_at(sketch, last.painted.scale());
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;
-        let painted = last.painted.update(before, now, rasterizer)?;
+        let painted = (sketch.painter.repaint)(last.painted, before, now, rasterizer)?;
         let place = place_of(&painted);
         let image = if place == part && is_updated(scene, image, &painted) {
             image
