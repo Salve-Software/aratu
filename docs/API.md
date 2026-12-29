@@ -33,10 +33,10 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 - `.bold()`
 - `.weight(weight: Weight)`
 - `.italic()`
-- `.color(color: Rgba)`
+- `.color(color: ~Rgba)`
 - `.font(family: &'static FontFamily)`
 - `.underline()`
-- `.background(color: Rgba)`: Paints a color behind the letters, as of a word that is looked for.
+- `.background(color: ~Rgba)`: Paints a color behind the letters, as of a word that is looked for.
 - `.strike()`: Draws a line through the text.
 - `.on_tap(tap: impl FnMut())`: Makes the span a link.
 - `icon(icon: ~Icon) -> Element`: An icon in one `color`. Its side is the `font_size`, 24 by default.

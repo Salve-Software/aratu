@@ -20,7 +20,7 @@ use crate::element::media::{ImageSource, ImageState};
 use crate::element::motion::{LayoutShift, ScaleProp};
 use crate::element::props::Prop;
 use crate::heights::Heights;
-use crate::rich::{ShowText, Span};
+use crate::rich::{Inks, ShowText, Span};
 use crate::selection::Selection;
 use crate::transition;
 
@@ -35,6 +35,7 @@ pub(super) enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     Icon(usize, Box<dyn Fn() -> Icon>),
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
+    SpanInks(usize, Vec<(usize, Inks)>),
     Composed(usize, ShowText),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     ImageState(usize, Signal<ImageState>),
@@ -140,6 +141,7 @@ impl Binding {
             | Self::Text(node, _)
             | Self::Icon(node, _)
             | Self::Spans(node, _)
+            | Self::SpanInks(node, _)
             | Self::Composed(node, _)
             | Self::Image(node, _)
             | Self::ImageState(node, _)
@@ -299,9 +301,11 @@ fn bind_one(binding: Binding) -> Effect {
             with(|host| host.set_icon(node, icon));
         }),
         Binding::Spans(node, spans) => effect(move || {
-            let spans = spans();
+            let mut spans = spans();
+            spans.iter_mut().for_each(Span::read_inks);
             with(|host| host.set_spans(node, spans));
         }),
+        Binding::SpanInks(node, inks) => bind_inks(node, inks),
         Binding::Composed(node, mut show) => effect(move || show(node)),
         Binding::Image(node, source) => effect(move || {
             let source = source();
@@ -431,6 +435,14 @@ fn bind_position(pane: usize, axis: Axis, position: Signal<f64>) -> Effect {
         }
     });
     tie
+}
+
+fn bind_inks(node: usize, inks: Vec<(usize, Inks)>) -> Effect {
+    paint(move || {
+        let read = |(number, inks): &(usize, Inks)| (*number, inks.read());
+        let colors: Vec<_> = inks.iter().map(read).collect();
+        with(|host| host.recolor_spans(node, &colors));
+    })
 }
 
 pub(super) fn paint(f: impl FnMut() + 'static) -> Effect {

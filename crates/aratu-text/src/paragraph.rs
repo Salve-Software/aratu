@@ -259,6 +259,18 @@ impl Paragraph {
         self.content.style.color
     }
 
+    /// Changes the color of the letters of a span and the one behind them, where there is another. Returns
+    /// whether its glyphs have to be emitted again.
+    pub fn recolor_span(&mut self, number: usize, [letters, ground]: [Option<Rgba>; 2]) -> bool {
+        let Some((_, span)) = self.content.spans.get_mut(number) else {
+            return false;
+        };
+        let before = (span.color, span.ground);
+        span.color = letters.or(span.color);
+        span.ground = ground.or(span.ground);
+        before != (span.color, span.ground)
+    }
+
     /// Returns the width of the widest word, the least that breaks no word.
     pub fn min_width(&self) -> f32 {
         let styled = self.styled.as_ref();

@@ -205,6 +205,43 @@ fn a_span_keeps_its_color_where_it_comes_after_that_of_the_text() {
     assert_eq!(colors(&app), [RED, RED, Rgba::BLACK, Rgba::BLACK]);
 }
 
+#[test]
+fn a_span_follows_the_colors_that_it_is_told() {
+    let (ink, ground) = (signal(BLUE), signal(RED));
+    let parts = move || {
+        let word = span("cd").color(move || ink.get()).background(ground);
+        vec![span("ab").color(ink), word, span("ef").color(BLUE)]
+    };
+    for is_told_anew in [false, true] {
+        let mut app = app(400.0, move || {
+            if is_told_anew {
+                rich(parts)
+            } else {
+                rich(parts())
+            }
+        });
+        let inks = |app: &Headless| {
+            letters(app.scene())
+                .iter()
+                .map(|(_, ink)| *ink)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(inks(&app), [BLUE; 6]);
+        let behind = grounds(app.scene());
+        assert_eq!(behind.len(), 1);
+        ink.set(RED);
+        ground.set(BLUE);
+        app.advance(0.01);
+        assert_eq!(inks(&app), [RED, RED, RED, RED, BLUE, BLUE]);
+        assert_eq!(grounds(app.scene()), []);
+        ink.set(BLUE);
+        ground.set(RED);
+        app.advance(0.01);
+        assert_eq!(inks(&app), [BLUE; 6]);
+        assert_eq!(grounds(app.scene()), behind);
+    }
+}
+
 fn grounds(scene: &Scene) -> Vec<Rect> {
     let layers = scene.layers().iter();
     let quads = layers.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));

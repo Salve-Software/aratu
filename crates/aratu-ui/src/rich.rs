@@ -20,10 +20,30 @@ pub(crate) enum Parts {
     Composed(ShowText),
 }
 
+type ReadColor = Box<dyn Fn() -> Rgba>;
+
+// The colors of a span that something tells, as a theme does.
+#[derive(Default)]
+pub(crate) struct Inks {
+    letters: Option<ReadColor>,
+    ground: Option<ReadColor>,
+}
+
+impl Inks {
+    pub(crate) fn read(&self) -> [Option<Rgba>; 2] {
+        [&self.letters, &self.ground].map(|ink| ink.as_ref().map(|read| read()))
+    }
+
+    fn are_told(&self) -> bool {
+        self.letters.is_some() || self.ground.is_some()
+    }
+}
+
 /// A part of a `rich` text. Without properties of its own, it has the style of the text.
 pub struct Span {
     pub(crate) words: String,
     pub(crate) look: aratu_text::Span,
+    pub(crate) inks: Inks,
     pub(crate) tap: Option<TapHandler>,
     pub(crate) grounds: Option<&'static Grounds>,
 }
@@ -33,6 +53,7 @@ pub fn span(words: impl Into<String>) -> Span {
     Span {
         words: words.into(),
         look: aratu_text::Span::default(),
+        inks: Inks::default(),
         tap: None,
         grounds: None,
     }
@@ -73,8 +94,8 @@ impl Span {
         self
     }
 
-    pub fn color(mut self, color: Rgba) -> Self {
-        self.look.color = Some(color);
+    pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        (self.look.color, self.inks.letters) = parts_of(color.into_prop().0);
         self
     }
 
@@ -89,8 +110,8 @@ impl Span {
     }
 
     /// Paints a color behind the letters, as of a word that is looked for.
-    pub fn background(mut self, color: Rgba) -> Self {
-        self.look.ground = Some(color);
+    pub fn background<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        (self.look.ground, self.inks.ground) = parts_of(color.into_prop().0);
         self.grounds = Some(GROUNDS);
         self
     }
@@ -109,6 +130,26 @@ impl Span {
         self.tap = Some(Box::new(tap));
         self
     }
+
+    pub(crate) fn read_inks(&mut self) {
+        let [letters, ground] = self.inks.read();
+        self.look.color = letters.or(self.look.color);
+        self.look.ground = ground.or(self.look.ground);
+    }
+}
+
+fn parts_of(color: Prop<Rgba>) -> (Option<Rgba>, Option<ReadColor>) {
+    match color {
+        Prop::Fixed(color) => (Some(color), None),
+        Prop::Reactive(read) => (None, Some(read)),
+    }
+}
+
+pub(crate) fn take_inks(spans: &mut [Span]) -> Vec<(usize, Inks)> {
+    let all = spans.iter_mut().enumerate();
+    all.filter(|(_, span)| span.inks.are_told())
+        .map(|(number, span)| (number, std::mem::take(&mut span.inks)))
+        .collect()
 }
 
 #[diagnostic::do_not_recommend]

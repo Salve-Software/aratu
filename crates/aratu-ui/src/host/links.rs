@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use aratu_reactive::untrack;
 use aratu_scene::Rect;
 
 use super::bindings::Binding;
@@ -11,7 +12,7 @@ use super::labels::Label;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;
-use crate::rich::{Parts, Span};
+use crate::rich::{Parts, Span, take_inks};
 use crate::work;
 
 const LINK_SLOP: f32 = 4.0;
@@ -58,7 +59,14 @@ impl LinkRef {
 impl Host {
     pub(super) fn show_parts(&mut self, node: usize, parts: Parts, bindings: &mut Vec<Binding>) {
         match parts {
-            Parts::Spans(Prop::Fixed(spans)) => self.set_spans(node, spans),
+            Parts::Spans(Prop::Fixed(mut spans)) => {
+                untrack(|| spans.iter_mut().for_each(Span::read_inks));
+                let inks = take_inks(&mut spans);
+                self.set_spans(node, spans);
+                if !inks.is_empty() {
+                    bindings.push(Binding::SpanInks(node, inks));
+                }
+            }
             Parts::Spans(Prop::Reactive(spans)) => bindings.push(Binding::Spans(node, spans)),
             Parts::Composed(show) => bindings.push(Binding::Composed(node, show)),
         }

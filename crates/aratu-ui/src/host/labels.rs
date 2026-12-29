@@ -414,6 +414,21 @@ impl Host {
         }
     }
 
+    pub(super) fn recolor_spans(&mut self, node: usize, colors: &[(usize, [Option<Rgba>; 2])]) {
+        let Some(index) = self.labels.of_node.get(node) else {
+            return;
+        };
+        let mounted = self.labels.all[index].as_mut().expect("mounted label");
+        let mut has_other = false;
+        for (span, inks) in colors {
+            has_other |= mounted.paragraph.recolor_span(*span, *inks);
+        }
+        if has_other {
+            mounted.shown_for = None;
+            self.pending.unculled.push(CulledItem::Text(index));
+        }
+    }
+
     pub(super) fn set_text(&mut self, node: usize, content: String) {
         let Some(label) = self.labels.of_node.get(node) else {
             return;
