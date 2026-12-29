@@ -33,7 +33,9 @@ fn a_new_version_of_the_code_begins_another_session() {
     let first_app = || run(Config::default(), || counter("First"));
     let tape = used(first_app, done, 420);
     let mut replay = Replay::of(&tape, second_app).expect("a tape");
-    replay.go_to(Duration::from_millis(20));
+    while replay.read().is_empty() {
+        assert!(replay.step(), "it shows something");
+    }
     assert_eq!(
         replay.read(),
         ["Again 2", "New code"],
