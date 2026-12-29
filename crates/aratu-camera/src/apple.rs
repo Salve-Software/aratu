@@ -84,10 +84,10 @@ define_class!(
             // SAFETY: the photo has this method, which returns nil when it cannot encode it.
             let data: Option<Retained<NSData>> =
                 unsafe { msg_send![photo, fileDataRepresentation] };
-            let data = data.filter(|_| error.is_none());
+            let photo = data.filter(|_| error.is_none()).map(|data| data.to_vec());
             let mut sender = self.ivars().lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(sender) = sender.take() {
-                sender.send(data.and_then(|data| save(&data.to_vec())));
+                thread::spawn(move || sender.send(photo.and_then(|photo| save(&photo))));
             }
         }
     }
@@ -114,7 +114,7 @@ pub(crate) fn save(photo: &[u8]) -> Option<PathBuf> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     let is_jpeg = photo.starts_with(&[0xff, 0xd8]);
     let extension = if is_jpeg { "jpg" } else { "heic" };
-    let path = directory.join(format!("{}.{extension}", time.as_millis()));
+    let path = directory.join(format!("{}.{extension}", time.as_nanos()));
     fs::create_dir_all(directory).ok()?;
     fs::write(&path, photo).ok()?;
     Some(path)
