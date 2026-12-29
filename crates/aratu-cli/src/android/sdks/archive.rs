@@ -22,12 +22,13 @@ const FOR_WHO_BUILDS: [&str; 5] = [
 
 #[derive(Debug, Default)]
 pub(crate) struct Parts {
+    pub(crate) name: String,
     pub(crate) jars: Vec<PathBuf>,
     folder: PathBuf,
 }
 
 impl Parts {
-    pub(super) fn of(file: &Path, folder: PathBuf) -> Result<Self> {
+    pub(super) fn of(name: String, file: &Path, folder: PathBuf) -> Result<Self> {
         let mut jars = vec![file.to_owned()];
         if file.extension().is_none_or(|extension| extension != "jar") {
             remake_folder(&folder, "", slice::from_ref(&jars[0]), || {
@@ -35,7 +36,7 @@ impl Parts {
             })?;
             jars = jars_in(&folder)?;
         }
-        Ok(Self { jars, folder })
+        Ok(Self { name, jars, folder })
     }
 
     fn part(&self, name: &str) -> Option<PathBuf> {

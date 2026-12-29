@@ -1,6 +1,6 @@
 //! The package of the app, and what its dependencies add to it.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -49,6 +49,7 @@ struct AndroidSettings {
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
     sdks: Vec<String>,
+    placeholders: BTreeMap<String, String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -148,12 +149,14 @@ impl Embedded {
 #[derive(Default)]
 pub(crate) struct AndroidSdks {
     pub(crate) files: Vec<PathBuf>,
+    pub(crate) placeholders: BTreeMap<String, String>,
 }
 
 impl AndroidSdks {
     fn add_first(&mut self, package: &Path, settings: &mut AndroidSettings) {
         let files = settings.sdks.drain(..).map(|file| package.join(file));
         self.files.splice(0..0, files);
+        self.placeholders.append(&mut settings.placeholders);
     }
 }
 

@@ -1,7 +1,9 @@
-//! XML as a tree, for the manifest of an SDK.
+//! XML as a tree: the manifest of an app and of its SDKs.
+
+use std::fmt;
 
 use anyhow::{Context, Result, bail};
-use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::escape::{escape, resolve_predefined_entity};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
@@ -68,6 +70,33 @@ impl Element {
         let (_, value) = all.find(|(attribute, _)| attribute == name)?;
         Some(value)
     }
+
+    pub(super) fn child(&self, name: &str) -> Option<&Self> {
+        self.children.iter().find(|child| child.name == name)
+    }
+
+    fn write(&self, out: &mut fmt::Formatter<'_>, depth: usize) -> fmt::Result {
+        let (space, name) = (" ".repeat(depth * 4), &self.name);
+        write!(out, "{space}<{name}")?;
+        for (attribute, value) in &self.attributes {
+            write!(out, "\n{space}    {attribute}=\"{}\"", escape(value))?;
+        }
+        if self.children.is_empty() {
+            return writeln!(out, " />");
+        }
+        writeln!(out, ">")?;
+        for child in &self.children {
+            child.write(out, depth + 1)?;
+        }
+        writeln!(out, "{space}</{name}>")
+    }
+}
+
+impl fmt::Display for Element {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(out, "<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
+        self.write(out, 0)
+    }
 }
 
 #[cfg(test)]
@@ -79,15 +108,17 @@ mod tests {
         </application>\n</manifest>";
 
     #[test]
-    fn an_element_has_its_attributes_and_children() {
+    fn what_is_read_is_written_again() {
         let manifest = Element::read(MANIFEST).expect("a manifest");
-        let application = &manifest.children[0];
+        let application = manifest.child("application").expect("an element");
         assert_eq!(manifest.attribute("package"), Some("a.b"));
         assert_eq!(
             application.attribute("android:label"),
             Some("Fish & \"Co\"")
         );
         assert_eq!(application.children.len(), 1);
+        let again = Element::read(&manifest.to_string()).expect("the same");
+        assert_eq!(again.child("application"), Some(application));
     }
 
     #[test]

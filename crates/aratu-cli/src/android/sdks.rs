@@ -1,6 +1,7 @@
 //! SDKs of others for Android.
 
 pub(super) mod archive;
+mod merge;
 mod symbols;
 
 use std::collections::BTreeMap;
@@ -9,10 +10,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use super::xml::Element;
 use crate::cache::files_in;
 use crate::project::Project;
 
 use archive::Parts;
+use merge::OfSdk;
 use symbols::Numbers;
 
 #[derive(Default)]
@@ -23,7 +26,7 @@ impl Sdks {
         let unpack = |file: &PathBuf| {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             let folder = parts.join("sdks").join(&*name);
-            Parts::of(file, folder)
+            Parts::of(name.into_owned(), file, folder)
         };
         let files = project.android_sdks.files.iter();
         files.map(unpack).collect::<Result<_>>().map(Self)
@@ -49,6 +52,25 @@ impl Sdks {
             libraries.extend(files_in(&folder)?);
         }
         Ok(libraries)
+    }
+
+    pub(super) fn manifest_with(&self, app: String, project: &Project) -> Result<String> {
+        if self.is_empty() {
+            return Ok(app);
+        }
+        let mut manifests = Vec::new();
+        for parts in &self.0 {
+            if let Some(manifest) = parts.manifest()? {
+                let name = parts.name.clone();
+                manifests.push(OfSdk { name, manifest });
+            }
+        }
+        let mut known = project.android_sdks.placeholders.clone();
+        for name in ["applicationId", "packageName"] {
+            known.insert(name.into(), project.identifiers.android.clone());
+        }
+        let app = Element::read(&app)?;
+        Ok(merge::merge(app, manifests, &known)?.to_string())
     }
 
     // By these classes the SDKs find their resources.

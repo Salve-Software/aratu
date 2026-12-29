@@ -54,7 +54,10 @@ pub(super) fn link(
     let parts = parts_of(project, directory)?;
     let sdks = Sdks::of(project, &parts)?;
     let manifest = manifest::render(project, contents.is_debuggable);
-    fs::write(parts.join("AndroidManifest.xml"), manifest)?;
+    fs::write(
+        parts.join("AndroidManifest.xml"),
+        sdks.manifest_with(manifest, project)?,
+    )?;
     let (archive, numbers) = link_resources(project, sdk, &sdks, format, &parts)?;
     let code = code::pack(project, sdk, &sdks, &numbers, &parts)?;
     let mut libraries = contents.libraries.clone();
