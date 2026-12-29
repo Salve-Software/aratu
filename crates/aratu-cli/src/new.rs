@@ -179,6 +179,7 @@ mod tests {
             let mut tree = Command::new("cargo");
             tree.args(["tree", "--package", "starter", "--edges", "normal,build"]);
             tree.args(["--target", target, "--prefix", "none", "--format", "{p}"]);
+            tree.args(["--color", "never"]);
             let tree = command::run(&mut tree).expect("the crates of the starter");
             let lines = tree.lines().filter(|line| !line.is_empty());
             let crates: BTreeSet<_> = lines.map(|line| line.trim_end_matches(" (*)")).collect();

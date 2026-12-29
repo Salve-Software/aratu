@@ -370,6 +370,7 @@ fn used_by(package: &str) -> Result<HashSet<(String, String)>> {
     let mut tree = Command::new("cargo");
     tree.args(["tree", "--package", package, "--edges", "normal"]);
     tree.args(["--target", "all", "--prefix", "none", "--format", "{p}"]);
+    tree.args(["--color", "never"]);
     Ok(packages_in(&run(&mut tree)?))
 }
 
