@@ -98,6 +98,11 @@
     if ([@[ @"/there", @"/frame", @"/check" ] containsObject:path]) {
         return [self page:@"200 OK" headers:@"" body:@"<title>There</title>"];
     }
+    if ([path isEqualToString:@"/pier"]) {
+        return [self page:@"200 OK" headers:@"" body:
+            @"<title>Pier</title><meta name=viewport content='width=device-width'>"
+             "<p style='height: 1200px'>"];
+    }
     return [self page:@"404 Not Found" headers:@"" body:@"<title>Fog</title>"];
 }
 

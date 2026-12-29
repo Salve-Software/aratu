@@ -99,6 +99,9 @@ final class PageServer implements AutoCloseable {
                 return page("302 Found", "Location: " + elsewhere() + "/there\r\n", "");
             case "/moved":
                 return page("307 Moved", "Location: " + elsewhere() + "/there\r\n", "");
+            case "/pier":
+                return page("200 OK", "", "<title>Pier</title><meta name=viewport content='width=device-width'>"
+                        + "<p>The pier is long</p><p style='height: 1200px'>");
             case "/there":
             case "/frame":
             case "/check":

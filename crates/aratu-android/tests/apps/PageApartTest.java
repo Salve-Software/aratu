@@ -23,6 +23,7 @@ public final class PageApartTest extends BrowserTest {
             server = opened;
             openApp();
             testWords();
+            testNextPage();
             testRequests();
             testPrivatePage();
             testRules();
@@ -48,6 +49,14 @@ public final class PageApartTest extends BrowserTest {
         waitForText("Heron signed the visitors' book");
         tapInPage(() -> findNamed("Out to the sea"));
         waitForText(STOPPED + "mangrove:the-sea");
+    }
+
+    private void testNextPage() {
+        waitForText("Scroll to the top");
+        visit(server.harbor() + "/pier");
+        waitForText("The pier is long");
+        waitForText("Scroll to the end");
+        check("a page is not read as far as the one before it", true);
     }
 
     private void testRequests() {

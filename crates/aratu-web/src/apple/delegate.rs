@@ -12,6 +12,7 @@ use objc2::{
 use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
+use super::{Observer, scrolling};
 use crate::LoadError;
 use crate::address::{is_same_page, is_same_site};
 use crate::event::PageEvent;
@@ -36,6 +37,7 @@ const FIRST_HTTP_ERROR: u16 = 400;
 pub(super) struct Told {
     events: Sender<PageEvent>,
     rules: Rules,
+    observer: Retained<Observer>,
     status: Cell<Option<u16>>,
     refused: RefCell<Vec<(String, u16)>>,
     asked_with_headers: RefCell<Option<String>>,
@@ -192,6 +194,7 @@ define_class!(
         fn arrived(&self, page: &AnyObject, _load: Option<&AnyObject>) {
             self.ivars().asked_with_headers.take();
             let http_error = self.http_error_of(page);
+            scrolling::expect_page(&self.ivars().observer);
             self.ivars().events.send(PageEvent::Arrived { http_error });
         }
 
@@ -222,10 +225,12 @@ impl Delegate {
         main: MainThreadMarker,
         events: Sender<PageEvent>,
         rules: Rules,
+        observer: Retained<Observer>,
     ) -> Retained<Self> {
         let delegate = Self::alloc(main).set_ivars(Told {
             events,
             rules,
+            observer,
             status: Cell::default(),
             refused: RefCell::default(),
             asked_with_headers: RefCell::default(),

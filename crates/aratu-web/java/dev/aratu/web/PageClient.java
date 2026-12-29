@@ -77,6 +77,7 @@ final class PageClient extends WebViewClient {
             return;
         }
         isArriving = true;
+        page.holdSize();
         Native.pageArrived(id, url.equals(refusedUrl) ? httpError : 0);
         refusedUrl = null;
         page.reportState();
@@ -103,7 +104,7 @@ final class PageClient extends WebViewClient {
 
     @Override
     public void onPageCommitVisible(WebView view, String url) {
-        page.forgetSizeOfLastPage();
+        page.tellSize();
     }
 
     @Override

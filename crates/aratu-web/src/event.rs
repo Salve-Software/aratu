@@ -32,22 +32,28 @@ pub(crate) struct Scrolled {
 }
 
 // How far down a page has been in sight since it arrived. A page that is laid out anew, as when the phone is
-// turned, has to be read again.
+// turned, has to be read again. One that was read stays so if it has other room by then, as when a button came.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Seen {
     down_to: f32,
     content: [f32; 2],
+    room: [f32; 2],
 }
 
 impl Seen {
     pub(crate) fn with(self, now: Scrolled) -> Self {
         let [width, height] = now.content;
+        let has_other_room = self.is_all() && self.room != now.shown;
         let is_laid_out_anew = self.content[0] != width || self.content[1] > height;
-        let before = if is_laid_out_anew { 0.0 } else { self.down_to };
+        let is_unread = is_laid_out_anew && !has_other_room;
+        let before = if is_unread { 0.0 } else { self.down_to };
         let last_line = now.offset[1] + now.shown[1];
+        let down_to = before.max(last_line).min(height);
+        let is_read_still = has_other_room && down_to >= height - ROUNDING;
         Self {
-            down_to: before.max(last_line.min(height)),
+            down_to,
             content: now.content,
+            room: if is_read_still { self.room } else { now.shown },
         }
     }
 
@@ -193,5 +199,25 @@ mod tests {
             let changed = Scrolled { content, ..TERMS };
             assert!(!seen.with(changed).is_all(), "{content:?}");
         }
+    }
+
+    #[test]
+    fn a_button_that_comes_at_the_end_does_not_go_again() {
+        let whole = Scrolled {
+            content: [320.0, 480.0],
+            ..TERMS
+        };
+        let seen = Seen::default().with(whole);
+        let with_button = |content| Scrolled {
+            content,
+            shown: [320.0, 420.0],
+            ..TERMS
+        };
+        let first = seen.with(with_button([320.0, 480.0]));
+        for content in [[320.0, 470.0], [305.0, 470.0]] {
+            assert!(first.with(with_button(content)).is_all(), "{content:?}");
+            assert!(seen.with(with_button(content)).is_all(), "at once");
+        }
+        assert!(!first.with(with_button([320.0, 900.0])).is_all());
     }
 }

@@ -77,6 +77,8 @@ impl Store {
 struct Heard {
     events: Sender<PageEvent>,
     listeners: RefCell<Vec<Listener>>,
+    #[cfg(target_os = "ios")]
+    told: scrolling::Told,
 }
 
 define_class!(
@@ -99,14 +101,24 @@ define_class!(
             let (Some(key), Some(web_view)) = (key, web_view) else {
                 return;
             };
-            let event = scrolling::event_of(key, web_view);
-            let event = event.unwrap_or_else(|| PageEvent::Changed(state_of(web_view)));
-            self.ivars().events.send(event);
+            if scrolling::is_followed(key) {
+                return scrolling::tell(self, key, web_view);
+            }
+            let state = state_of(web_view);
+            self.ivars().events.send(PageEvent::Changed(state));
+        }
+
+        #[cfg(target_os = "ios")]
+        #[unsafe(method(tellSize:))]
+        fn tell_size(&self, web_view: &AnyObject) {
+            scrolling::tell_size(self, web_view);
         }
 
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn told_by_the_page(&self, _controller: &AnyObject, message: &AnyObject) {
-            let Heard { events, listeners } = self.ivars();
+            let Heard {
+                events, listeners, ..
+            } = self.ivars();
             let said = messages::event_in(message, &listeners.borrow());
             if let Some(event) = said.or_else(|| scrolling::event_in(message)) {
                 events.send(event);
@@ -148,10 +160,11 @@ impl WebView {
         rules: Rules,
         store: Option<&AnyObject>,
     ) -> Self {
-        let delegate = Delegate::new(main, events.clone(), rules.clone());
         let observer = Observer::alloc(main).set_ivars(Heard {
-            events,
+            events: events.clone(),
             listeners: RefCell::default(),
+            #[cfg(target_os = "ios")]
+            told: scrolling::Told::default(),
         });
         // SAFETY: these are the initializers of the two classes, on the main thread.
         let (view, observer) = unsafe {
@@ -174,6 +187,7 @@ impl WebView {
             }
             (view, observer)
         };
+        let delegate = Delegate::new(main, events, rules.clone(), observer.clone());
         // SAFETY: a `WKWebView` does not retain its delegates, and clears them when they go.
         unsafe {
             let () = msg_send![&*view, setUIDelegate: &*delegate];

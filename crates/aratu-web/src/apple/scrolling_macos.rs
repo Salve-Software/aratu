@@ -64,9 +64,13 @@ pub(super) fn leave(web_view: &AnyObject, _observer: &Observer) {
     }
 }
 
-pub(super) fn event_of(_key: &NSString, _web_view: &AnyObject) -> Option<PageEvent> {
-    None
+pub(super) fn is_followed(_key: &NSString) -> bool {
+    false
 }
+
+pub(super) fn expect_page(_observer: &Observer) {}
+
+pub(super) fn tell(_observer: &Observer, _key: &NSString, _web_view: &AnyObject) {}
 
 pub(super) fn event_in(message: &AnyObject) -> Option<PageEvent> {
     scrolled_in(&text_of(message, NAME)?).map(PageEvent::Scrolled)

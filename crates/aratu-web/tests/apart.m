@@ -54,6 +54,14 @@ static void testWords(void) {
     waitForResult(@"document.title", @"The mangrove");
 }
 
+static void testNextPage(void) {
+    resultOf(@"scrollTo(0, document.body.scrollHeight); 0");
+    waitForLabel(@"Scroll to the top");
+    resultOf([NSString stringWithFormat:@"location.href = '%@/pier'; 0", server.harbor]);
+    waitForResult(@"document.title", @"Pier");
+    waitForLabel(@"Scroll to the end");
+}
+
 static void testRequests(void) {
     visit([server.harbor stringByAppendingString:@"/check card=7"]);
     waitForResult(@"document.title", @"There");
@@ -137,6 +145,7 @@ static void runTests(void) {
         return [webView().title isEqualToString:@"The mangrove"] && !webView().isLoading;
     });
     testWords();
+    testNextPage();
     testRequests();
     testWayBackToRefusedPage();
     testPrivatePage();

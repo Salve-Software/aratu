@@ -7,10 +7,14 @@ import android.webkit.WebView;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
-/** A web view that tells how far its page is scrolled, how large that is and how much is shown, in points. */
+/**
+ * A web view that tells how far its page is scrolled, how large that is and how much is shown, in points. Between a
+ * page and the next one it tells nothing.
+ */
 final class MeasuredWebView extends WebView {
     private Consumer<float[]> onMeasured;
     private float[] sides;
+    private boolean isHeld;
 
     MeasuredWebView(Context context) {
         super(context);
@@ -18,10 +22,15 @@ final class MeasuredWebView extends WebView {
 
     void follow(Consumer<float[]> onMeasured) {
         this.onMeasured = onMeasured;
-        forgetLastPage();
+        invalidate();
     }
 
-    void forgetLastPage() {
+    void hold() {
+        isHeld = true;
+    }
+
+    void measure() {
+        isHeld = false;
         sides = null;
         invalidate();
     }
@@ -29,7 +38,7 @@ final class MeasuredWebView extends WebView {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (onMeasured != null) {
+        if (onMeasured != null && !isHeld) {
             tellIfNew(measured());
         }
     }

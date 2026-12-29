@@ -218,8 +218,12 @@ final class PageView extends FrameLayout {
         webView.follow(sides -> Native.pageScrolled(id, sides));
     }
 
-    void forgetSizeOfLastPage() {
-        webView.forgetLastPage();
+    void holdSize() {
+        webView.hold();
+    }
+
+    void tellSize() {
+        webView.measure();
     }
 
     void evaluate(String script, long scriptId) {
