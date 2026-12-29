@@ -15,10 +15,12 @@ use serde_json::{Map, Value};
 use crate::command::run;
 use crate::languages::{Languages, Said};
 use crate::launch::{self, Launch};
+use crate::output::warn;
 use crate::web_links::{self, WebLink};
 use crate::{Platform, background_audio, rough_location};
 
 const FRAMEWORK: &str = "aratu";
+const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const NAME: &str = "name";
 
 #[derive(Default, Deserialize)]
@@ -173,6 +175,9 @@ pub(crate) struct Project {
 impl Project {
     pub(crate) fn load(package: Option<&str>) -> Result<Self> {
         let metadata = MetadataCommand::new().exec()?;
+        if let Some(advice) = version_in(&metadata).and_then(|of_app| fit(&of_app, OF_TOOL)) {
+            warn("Versions", advice);
+        }
         let app = match package {
             Some(name) => find_member(&metadata, name)?,
             None => current_app(&metadata)?,
@@ -278,6 +283,22 @@ impl Project {
     pub(crate) fn development_directory(&self) -> PathBuf {
         self.target_directory.join("aratu")
     }
+}
+
+fn version_in(metadata: &Metadata) -> Option<String> {
+    let mut packages = metadata.packages.iter();
+    let framework = packages.find(|package| package.name == FRAMEWORK)?;
+    Some(framework.version.to_string())
+}
+
+// The tool and the framework speak to each other, and are only tried in the same version.
+fn fit(of_app: &str, of_tool: &str) -> Option<String> {
+    (of_app != of_tool).then(|| {
+        format!(
+            "the app has Aratu {of_app}, and this tool is {of_tool}: name the tag `v{of_tool}` in \
+             `Cargo.toml`, or install the tool of {of_app}"
+        )
+    })
 }
 
 fn directory_of(package: &Package) -> &Path {
@@ -579,6 +600,14 @@ pub(crate) mod tests {
         let used = packages_in(tree);
         assert_eq!(used.len(), 3);
         assert!(used.contains(&("serde".into(), "v1.0.230".into())));
+    }
+
+    #[test]
+    fn a_tool_of_another_version_is_told() {
+        assert_eq!(fit("0.1.0", "0.1.0"), None);
+        let advice = fit("0.1.0", "0.2.0-beta.1").expect("they are not the same");
+        assert!(advice.contains("the tag `v0.2.0-beta.1`"), "{advice}");
+        assert!(advice.contains("the tool of 0.1.0"), "{advice}");
     }
 
     #[test]
