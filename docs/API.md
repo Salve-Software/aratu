@@ -2034,6 +2034,9 @@ described: it ends with it.
 - `.http_error() -> Option<u16>`: Returns the number with which the server refused the page that is shown, such as 404 or 500.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.
+- `answer_scripts_with(answer: impl Fn(&str) -> Result<String, Error>)`: Answers the scripts that a headless app runs in its pages, for tests: gets one, and returns its result as JSON. Without it a script has no answer.
+- `follow_link(address: &str)`: Taps a link to an address in the page that a headless app shows, for tests: `https://pay.example/done`, or `/done` of the same site. `net::respond_with` answers for the server.
+- `scroll_to_end()`: Scrolls the page that a headless app shows to its end, for tests. Each page of a test is four times as high as its element.
 
 ## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`
 

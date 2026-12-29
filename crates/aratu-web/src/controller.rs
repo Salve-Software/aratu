@@ -5,17 +5,14 @@ use std::time::{Duration, Instant};
 use aratu_ui::ReplySender;
 use aratu_ui::net::Request;
 
+use crate::Error;
 use crate::source::Source;
-use crate::{Error, platform};
+use crate::view::View;
 
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
 const MOST_REMEMBERED: usize = 4;
 
 #[derive(Debug)]
-#[cfg_attr(
-    not(any(target_vendor = "apple", target_os = "android", test)),
-    expect(dead_code, reason = "no page is shown there")
-)]
 pub(crate) enum Command {
     Load(Source),
     Back,
@@ -37,7 +34,7 @@ pub(crate) trait Execute {
 
 // A page has a web view only while it is on the screen. Commands wait for one, and a new one loads
 // what the last one showed.
-pub(crate) struct Controller<V = platform::WebView> {
+pub(crate) struct Controller<V = View> {
     web_view: Option<V>,
     queue: Vec<Command>,
     source: Option<Source>,
@@ -86,10 +83,6 @@ impl<V: Execute> Controller<V> {
         }
     }
 
-    #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
-        expect(dead_code, reason = "this platform has no web view")
-    )]
     pub(crate) fn attach(&mut self, web_view: V) {
         if self.follows_scroll {
             web_view.execute(Command::FollowScroll);
@@ -107,10 +100,6 @@ impl<V: Execute> Controller<V> {
         self.web_view = Some(web_view);
     }
 
-    #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
-        expect(dead_code, reason = "this platform has no web view")
-    )]
     pub(crate) fn detach(&mut self) {
         self.web_view = None;
     }

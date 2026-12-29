@@ -24,6 +24,10 @@ pub(crate) const WRITTEN: Written<Result<String, Error>> = Written {
 // the code points of the message, which need no escaping.
 const ERROR_PREFIX: &str = "{\"aratu: the script failed\":[";
 
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android")),
+    expect(dead_code, reason = "this platform has no web view")
+)]
 pub(crate) fn wrap_script(script: &str) -> String {
     let code_points = "Array.from(String(error), letter => letter.codePointAt(0))";
     format!("try {{\n{script}\n}} catch (error) {{ ({ERROR_PREFIX}...{code_points}]}}) }}")

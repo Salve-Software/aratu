@@ -15,8 +15,9 @@ use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
 use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState, Scrolled};
-use crate::script::parse_result;
+use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
+use crate::view::View;
 use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
@@ -72,10 +73,10 @@ pub(crate) fn native_view(
         events,
         scripts: Vec::new(),
     });
-    controller.borrow_mut().attach(WebView {
+    controller.borrow_mut().attach(View::OfSystem(WebView {
         view: view.handle(),
         id,
-    });
+    }));
     on_cleanup(move || controller.borrow_mut().detach());
     view
 }
@@ -148,7 +149,8 @@ impl WebView {
         });
     }
 
-    fn evaluate(&self, script: String, reply: ScriptReply) {
+    fn evaluate(&self, script: &str, reply: ScriptReply) {
+        let script = wrap_script(script);
         let script_id = next_id();
         if let Some(client) = clients().iter_mut().find(|client| client.id == self.id) {
             client.scripts.push((script_id, reply));
@@ -173,7 +175,7 @@ impl Execute for WebView {
             Command::Reload => self.call(jni_str!("reload")),
             Command::Stop => self.call(jni_str!("stop")),
             Command::FollowScroll => self.call(jni_str!("followScroll")),
-            Command::Evaluate(script, reply) => self.evaluate(script, reply),
+            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
         }
     }
 }

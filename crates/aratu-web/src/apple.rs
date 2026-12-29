@@ -23,8 +23,9 @@ use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
 use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState};
-use crate::script::parse_result;
+use crate::script::{parse_result, wrap_script};
 use crate::source::Source;
+use crate::view::View;
 use crate::{Error, LoadError};
 use delegate::Delegate;
 
@@ -48,7 +49,7 @@ pub(crate) fn native_view(
     NativeView::new(move |main| {
         let web_view = WebView::new(main, events);
         let view = web_view.view.clone();
-        controller.borrow_mut().attach(web_view);
+        controller.borrow_mut().attach(View::OfSystem(web_view));
         on_cleanup(move || controller.borrow_mut().detach());
         view
     })
@@ -254,7 +255,7 @@ impl Execute for WebView {
             Command::Load(Source::Html { html, address }) => {
                 self.load_html(&html, address.as_deref());
             }
-            Command::Evaluate(script, reply) => self.evaluate(&script, reply),
+            Command::Evaluate(script, reply) => self.evaluate(&wrap_script(&script), reply),
             Command::Back => self.navigate(Navigation::Back),
             Command::Forward => self.navigate(Navigation::Forward),
             Command::Reload => self.navigate(Navigation::Reload),

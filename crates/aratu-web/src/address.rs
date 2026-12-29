@@ -74,9 +74,77 @@ pub(crate) fn is_same_page(one: &str, other: &str) -> bool {
         || Address::read(one).is_some_and(|one| Some(one) == Address::read(other))
 }
 
+pub(crate) fn is_of_the_web(address: &str) -> bool {
+    Address::read(address).is_some_and(|address| default_port(&address.scheme).is_some())
+}
+
+pub(crate) fn address_of_link(page: &str, link: &str) -> String {
+    let page = page.split('#').next().unwrap_or_default();
+    let place = page.split('?').next().unwrap_or_default();
+    let host = place.find("://").map(|colon| colon + 3);
+    let Some(host) = host.filter(|_| Address::read(link).is_none()) else {
+        return link.to_owned();
+    };
+    let site = place[host..]
+        .find('/')
+        .map_or(place, |slash| &place[..host + slash]);
+    if link.starts_with("//") {
+        return format!("{}{link}", &place[..host - 2]);
+    }
+    let folder = place[site.len()..]
+        .rfind('/')
+        .map_or("/", |slash| &place[site.len()..=site.len() + slash]);
+    let (path, rest) = link.split_at(link.find(['?', '#']).unwrap_or(link.len()));
+    match path.chars().next() {
+        None if rest.starts_with('?') => format!("{place}{rest}"),
+        None => format!("{page}{rest}"),
+        Some('/') => format!("{site}{path}{rest}"),
+        Some(_) => format!(
+            "{site}/{}{rest}",
+            segments(&format!("{folder}{path}")).join("/")
+        ),
+    }
+}
+
+fn segments(path: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    for segment in path.strip_prefix('/').unwrap_or(path).split('/') {
+        match segment {
+            "." => {}
+            ".." => drop(segments.pop()),
+            segment => segments.push(segment.to_owned()),
+        }
+    }
+    segments
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_leads_from_its_page() {
+        let page = "https://tides.example/help/low?day=7#top";
+        for (link, address) in [
+            ("https://boats.example/", "https://boats.example/"),
+            ("my-app://signed-in?code=7", "my-app://signed-in?code=7"),
+            ("mailto:ana@tides.example", "mailto:ana@tides.example"),
+            ("//boats.example/a", "https://boats.example/a"),
+            ("/done?a=/b", "https://tides.example/done?a=/b"),
+            ("high", "https://tides.example/help/high"),
+            ("../done", "https://tides.example/done"),
+            ("?day=8", "https://tides.example/help/low?day=8"),
+            ("#low", "https://tides.example/help/low?day=7#low"),
+            ("", "https://tides.example/help/low?day=7"),
+        ] {
+            assert_eq!(address_of_link(page, link), address, "{link}");
+        }
+        assert_eq!(
+            address_of_link("https://tides.example", "done"),
+            "https://tides.example/done"
+        );
+        assert!(is_of_the_web(page) && !is_of_the_web("mailto:ana@tides.example"));
+    }
 
     #[test]
     fn a_page_is_the_same_however_its_address_is_written() {

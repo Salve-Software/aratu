@@ -9,13 +9,13 @@ use aratu_ui::{
 
 use crate::controller::{Command, Controller};
 use crate::event::{LoadError, PageEvent, PageState, Scrolled, Seen};
-use crate::platform;
-use crate::script::{self, Error, wrap_script};
+use crate::script::{self, Error};
 use crate::source::Source;
+use crate::view;
 
 /// A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file
 /// that it cannot show, or to another app, opens there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     url: Signal<String>,
     title: Signal<String>,
@@ -66,7 +66,7 @@ impl Page {
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
         let events = self.hear();
-        let view = events.map(|events| platform::native_view(self.controller(), events));
+        let view = events.map(|events| view::show(self.controller(), events));
         native(view.unwrap_or_default())
     }
 
@@ -110,7 +110,7 @@ impl Page {
     /// Runs JavaScript in the page and returns the value of its last expression as JSON. It waits
     /// until the page is on the screen.
     pub fn evaluate(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
-        let script = wrap_script(script.as_ref());
+        let script = script.as_ref().to_owned();
         let result = ask_outside_as("script of a web page", script::WRITTEN, |sender| {
             self.execute(Command::Evaluate(script, sender));
         });
