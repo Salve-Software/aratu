@@ -1,5 +1,6 @@
 //! What it costs to read a file, to paint its sprites and to show a frame, for files as apps have them.
 
+use std::collections::HashMap;
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
@@ -58,13 +59,17 @@ fn time_reading_and_painting() {
             panic!("the sprites");
         };
         let images = all.iter().filter_map(|picture| picture.image.as_ref());
-        let bytes: usize = images.map(Image::byte_len).sum();
+        let images = images.map(|image| (image.address(), image.byte_len()));
+        let images: HashMap<_, _> = images.collect();
+        let bytes: usize = images.values().sum();
         let changing = parts.sprites.iter().filter(|own| !own.is_still).count();
         println!(
             "{name}: {} bytes; read {reads:.0} µs, taken apart {parts_take:.0} µs; {} sprites, of \
-             which {changing} change; painted {paints:.0} µs into {} KB, one moment {still:.0} µs",
+             which {changing} change; painted {paints:.0} µs into {} pictures of {} KB, one moment \
+             {still:.0} µs",
             file.len(),
             all.len(),
+            images.len(),
             bytes >> 10,
         );
     }

@@ -135,6 +135,23 @@ fn it_is_as_large_as_its_file_says_and_plays_once() {
 }
 
 #[test]
+fn layers_that_look_the_same_share_a_picture() {
+    let boat = |name: &str, from: u32, to: u32| {
+        let ends = [from, to].map(|x| format!("[{x},{from}]"));
+        let way = keys("p", &[(0, &ends[0]), (60, &ends[1])]);
+        layer(name, &way, &square("Hull", "[1,0,0]", 10))
+    };
+    let boats = file_of_a_second(&[boat("One", 0, 10), boat("Other", 30, 20)]);
+    let mut app = alone(lottie(source(boats)).looping());
+    app.advance(0.5);
+    assert_eq!(app.scene().images.len(), 1);
+    let picture = app.picture();
+    let boats = [[10.0, 5.0], [30.0, 35.0]].map(|place| color_at(&picture, place));
+    assert_eq!(boats, [RED; 2]);
+    assert_eq!(color_at(&picture, [20.0, 20.0]), WHITE);
+}
+
+#[test]
 fn what_only_moves_needs_no_frame_of_the_app_and_what_is_over_nothing() {
     let mut app = alone(lottie(source(red_sways_over_blue())).looping());
     app.advance(0.1);

@@ -154,6 +154,7 @@ impl Look {
     pub(crate) fn paint_sprites(self, parts: &Parts, place: fn(Image) -> Image) -> Pictures {
         let stage = &parts.stage;
         let moment = stage.at(stage.passes[0]);
+        let mut painted: Vec<(Drawing, Option<Image>)> = Vec::new();
         let pictures = parts.sprites.iter().map(|sprite| {
             let grid = self.grid_of(sprite);
             if !sprite.is_still {
@@ -162,7 +163,15 @@ impl Look {
             let mut painter = Painter::new(stage, &moment, &self.colors);
             let items = painter.sprite(sprite, grid.map());
             let drawing = painter.finish(items, grid.size.map(|side| side as f32));
-            grid.picture(image_of(&drawing, place), self.density)
+            let known = painted.iter().find(|(known, _)| *known == drawing);
+            let image = if let Some((_, image)) = known {
+                image.clone()
+            } else {
+                let image = image_of(&drawing, place);
+                painted.push((drawing, image.clone()));
+                image
+            };
+            grid.picture(image, self.density)
         });
         let shown = Shown::Sprites(pictures.collect());
         Pictures { look: self, shown }
