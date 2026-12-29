@@ -30,7 +30,8 @@ returns. While the scene is on Metal the layout follows frame by frame, as befor
 
 A keyboard that is there and gets a row over its keys has no animation for that step either, and so has the
 screen (version 2.3). A copy of the last one, on its way still, held the screen up to 27 points off. What UIKit
-brings a moment after the keys counts from the start: a row with passwords (ADR-0147).
+brings a moment after the keys counts from the start: a row with passwords (ADR-0147) and a bar with a return
+key (ADR-0149).
 
 UIKit says all this from inside the call that gives or takes the focus, so those calls are made once
 the app's own is over.

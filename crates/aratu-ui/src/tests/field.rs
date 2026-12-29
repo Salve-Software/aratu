@@ -7,6 +7,7 @@ mod hint;
 mod input_method;
 mod next;
 mod over_keyboard;
+mod pads;
 mod secure;
 mod selection;
 mod selection_color;

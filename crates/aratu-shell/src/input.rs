@@ -140,6 +140,14 @@ pub enum Keyboard {
     Url,
 }
 
+impl Keyboard {
+    /// Whether an iPhone shows only digits for it, with no return key.
+    #[doc(hidden)]
+    pub fn is_pad(self) -> bool {
+        matches!(self, Self::Number | Self::Decimal | Self::Phone)
+    }
+}
+
 /// What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the
 /// code of a message, their name or their address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

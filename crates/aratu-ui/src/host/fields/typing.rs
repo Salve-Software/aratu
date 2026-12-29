@@ -12,6 +12,7 @@ use crate::element::fields::{Submit, Target};
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 use crate::rich::OBJECT;
+use crate::system::{System, system};
 
 #[derive(Default)]
 pub(crate) struct EditOutcome {
@@ -335,6 +336,10 @@ impl Host {
         let text = self.to_window_rect(outer, self.nodes.frames[around]);
         let autofill = self.fields.purpose;
         let typing = field.typing_for(autofill);
+        let return_key = self.return_key(field);
+        let has_button =
+            system() == System::Iphone && typing.keyboard.is_pad() && field.is_editable();
+        let hooks = self.fields.hooks.filter(|_| has_button);
         Some(TextInput {
             number: field.number.filter(|_| autofill != Autofill::Off),
             autofill,
@@ -343,9 +348,9 @@ impl Host {
             size: label.paragraph.font_size(),
             state: field.edit_state(),
             keyboard: typing.keyboard,
-            button: None,
+            button: hooks.map(|hooks| (hooks.word_for)(return_key)),
             capitalize: typing.capitalize,
-            return_key: self.return_key(field),
+            return_key,
             autocorrect: typing.autocorrect,
             secure: field.secure,
             multiline: field.multiline,
