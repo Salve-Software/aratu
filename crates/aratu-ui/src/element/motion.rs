@@ -19,6 +19,7 @@ pub(crate) struct MotionSpec {
     pub(crate) scale: Option<ScaleProp>,
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
+    pub(crate) map: Option<Prop<[f32; 6]>>,
     pub(crate) clip_radius: Option<Box<dyn Fn() -> f32>>,
     pub(crate) closed: Option<Box<dyn Fn() -> f32>>,
     pub(crate) layout_animation: Option<Spring>,
@@ -85,6 +86,7 @@ impl MotionSpec {
             scale: self.scale.as_ref().map(ScaleProp::copied).transpose()?,
             rotation: copied(self.rotation.as_ref())?,
             slide: copied(self.slide.as_ref())?,
+            map: copied(self.map.as_ref())?,
             layout_animation: self.layout_animation,
             ..Self::default()
         })
@@ -92,7 +94,7 @@ impl MotionSpec {
 
     pub(crate) fn moves(&self) -> bool {
         let is_shifted = self.offset.is_some() || self.slide.is_some();
-        let is_turned = self.scale.is_some() || self.rotation.is_some();
+        let is_turned = self.scale.is_some() || self.rotation.is_some() || self.map.is_some();
         is_shifted || is_turned || self.layout_animation.is_some() || self.transition.is_some()
     }
 
@@ -152,6 +154,14 @@ impl Element {
     /// Moves the element by multiples of its own size, without affecting layout.
     pub fn slide<Kind>(mut self, by: impl IntoProp<[f32; 2], Kind>) -> Self {
         self.motion.get_or_insert_default().slide = Some(by.into_prop().0);
+        self
+    }
+
+    /// Puts the element and its children where `[a, b, c, d, x, y]` takes them from its top left corner, as
+    /// `matrix` of CSS does, and not on whole pixels. Only what has a map may leap, or come and go at once.
+    #[doc(hidden)]
+    pub fn mapped<Kind>(mut self, map: impl IntoProp<[f32; 6], Kind>) -> Self {
+        self.motion.get_or_insert_default().map = Some(map.into_prop().0);
         self
     }
 

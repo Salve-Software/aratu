@@ -1,5 +1,6 @@
 //! Bakes running animations into tracks that the backend plays without the app.
 
+mod cuts;
 mod plan;
 
 use std::rc::Rc;
@@ -20,6 +21,7 @@ use super::{Host, compact, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
+use cuts::cuts_in;
 use plan::{Plan, SPAN_OF_LOOPS, steps_to_play};
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
@@ -89,6 +91,7 @@ impl Host {
             Pose::Scale(by) => self.set_scale(pane, by),
             Pose::Rotation(radians) => self.set_rotation(pane, radians),
             Pose::Slide(by) => self.set_slide(pane, by),
+            Pose::Map(map) => self.set_map(pane, map),
             Pose::ClipRadius(radius) => self.set_clip_radius(pane, radius),
             Pose::Layout(by) => self.set_layout_shift(pane, by),
             Pose::Closed(part) => self.set_closed(pane, part),
@@ -237,9 +240,11 @@ impl Host {
         paths: Vec<PanePath>,
         track: impl Fn(&[Placement]) -> Track,
     ) {
-        let mut send = |layer: LayerId, places: &[Placement], is_seen: bool| {
+        let mut play = |layer: LayerId, places: &[Placement], is_seen: bool, may_leap: bool| {
             if !is_seen || places.windows(2).all(|pair| pair[0] == pair[1]) {
                 scene[layer].place(places[places.len() - 1]);
+            } else if may_leap {
+                scene.play_track(layer, track(places).cut_after(cuts_in(places)));
             } else {
                 scene.play_track(layer, track(places));
             }
@@ -247,17 +252,17 @@ impl Host {
         for path in paths {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
-                send(layer, &path.placements, path.is_seen);
+                play(layer, &path.placements, path.is_seen, pane.map.is_some());
             }
             for (layer, places) in pane.stretched_layers().into_iter().zip(&path.stretched) {
                 if let Some(layer) = layer {
-                    send(layer, places, path.is_seen);
+                    play(layer, places, path.is_seen, false);
                 }
             }
             for way in pane.ways() {
                 if let Some(thumb) = &way.indicator {
                     let places = &path.thumbs[way.axis as usize];
-                    send(thumb.layer, places, path.is_seen);
+                    play(thumb.layer, places, path.is_seen, false);
                 }
             }
             self.panes[path.pane].is_put_away = false;

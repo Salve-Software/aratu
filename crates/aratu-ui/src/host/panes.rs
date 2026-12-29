@@ -64,6 +64,7 @@ pub(super) struct Pane {
     pub(super) mask: Option<usize>,
     pub(super) shape: Option<usize>,
     pub(super) transform_values: Option<BoxTransform>,
+    pub(super) map: Option<Box<[f32; 6]>>,
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
     pub(super) clip_radius: f32,
@@ -211,6 +212,7 @@ impl Pane {
             mask: None,
             shape: None,
             transform_values: None,
+            map: None,
             stretch: None,
             closed: 0.0,
             clip_radius: 0.0,
@@ -631,6 +633,15 @@ impl Host {
             turn.slide = by;
             self.place_again(pane);
         }
+    }
+
+    pub(super) fn set_map(&mut self, pane: usize, map: [f32; 6]) {
+        match &mut self.panes[pane].map {
+            Some(own) if **own == map => return,
+            Some(own) => **own = map,
+            none => *none = Some(Box::new(map)),
+        }
+        self.place_again(pane);
     }
 
     pub(super) fn set_clip_radius(&mut self, pane: usize, radius: f32) {
