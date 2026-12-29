@@ -222,5 +222,8 @@ opt-level = "s"
 [profile.ship.package.aratu-web]
 opt-level = "s"
 
+[profile.ship.package.harfrust]
+opt-level = "s"
+
 [profile.ship.package.jni]
 opt-level = "s"
