@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{Clip, Rect, Transform};
+use crate::{Clip, Rect, ShapeTracks, Transform, shapes};
 
 /// Where and how a layer is drawn. The clip does not move with the offset, and `stretch` enlarges
 /// every quad and picture in the layer.
@@ -76,6 +76,7 @@ pub struct Track {
     places: Arc<[Placement]>,
     repeats: bool,
     cuts: Option<Arc<[u32]>>,
+    shapes: Option<Arc<ShapeTracks>>,
 }
 
 impl Track {
@@ -95,6 +96,7 @@ impl Track {
             places,
             repeats: false,
             cuts: None,
+            shapes: None,
         }
     }
 
@@ -104,6 +106,19 @@ impl Track {
     pub fn cut_after(mut self, places: impl Into<Arc<[u32]>>) -> Self {
         self.cuts = Some(places.into()).filter(|cuts| !cuts.is_empty());
         self
+    }
+
+    /// Shows shapes in the place of the pictures of the layer while it plays, each with a step for every
+    /// placement. Only for a backend that draws them, as `aratu_shell::draws_shapes` says.
+    #[must_use]
+    pub fn with_shapes(mut self, shapes: ShapeTracks) -> Self {
+        shapes::note_some();
+        self.shapes = Some(Arc::new(shapes));
+        self
+    }
+
+    pub fn shapes(&self) -> Option<&ShapeTracks> {
+        self.shapes.as_deref().filter(|_| shapes::are_any())
     }
 
     pub fn cuts(&self) -> &[u32] {
