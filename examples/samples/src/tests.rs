@@ -19,6 +19,7 @@ mod rows;
 mod search;
 mod server;
 mod shared;
+mod sign_in;
 mod sleep;
 mod spending;
 mod stars;
@@ -121,6 +122,7 @@ fn nothing_is_wrong_with_any_sample_on_any_phone() {
                 "Chat" => drop(chat::answer()),
                 "Films" => films::answer_slowly(),
                 "Club" => club::open_its_site(),
+                "Sign in" => sign_in::answer_with(200),
                 _ => {}
             }
             run_one(sample.name)
