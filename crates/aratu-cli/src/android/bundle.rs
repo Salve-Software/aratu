@@ -45,18 +45,27 @@ pub(super) fn pack(
     archive.start_file("base/native.pb", options)?;
     archive.write_all(&native_libraries(contents.abi))?;
 
+    for (place, content) in &linked.code.data {
+        archive.start_file(format!("base/root/{place}"), options)?;
+        archive.write_all(content)?;
+    }
     let mut add = |file: &Path, place: String| -> Result<()> {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        archive.start_file(format!("{place}/{name}"), options)?;
+        archive.start_file(place, options)?;
         io::copy(&mut File::open(file)?, &mut archive)?;
         Ok(())
     };
-    add(&linked.classes, "base/dex".into())?;
+    for (name, file) in linked.dex() {
+        add(file, format!("base/dex/{name}"))?;
+    }
+    let named = |file: &Path, place: &str| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        format!("{place}/{}/{name}", contents.abi)
+    };
     for library in &contents.libraries {
-        add(library, format!("base/lib/{}", contents.abi))?;
+        add(library, named(library, "base/lib"))?;
     }
     for file in symbols {
-        add(file, format!("{SYMBOLS}/{}", contents.abi))?;
+        add(file, named(file, SYMBOLS))?;
     }
     archive.finish()?;
 

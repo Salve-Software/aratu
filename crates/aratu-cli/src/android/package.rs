@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use object::{NameOrOrdinal, Object};
 
+use super::code::{self, Code};
 use super::sdk::Sdk;
-use super::{code, manifest, resources};
+use super::{manifest, resources};
 use crate::command::run;
 use crate::project::Project;
 
@@ -37,7 +38,7 @@ pub(super) enum Format {
 
 pub(super) struct Linked {
     pub(super) archive: PathBuf,
-    pub(super) classes: PathBuf,
+    pub(super) code: Code,
 }
 
 pub(super) fn link(
@@ -50,7 +51,7 @@ pub(super) fn link(
     let parts = parts_of(project, directory)?;
     let manifest = parts.join("AndroidManifest.xml");
     fs::write(&manifest, manifest::render(project, is_debuggable))?;
-    let classes = code::pack(project, sdk, &parts)?;
+    let code = code::pack(project, sdk, &parts)?;
 
     let archive = parts.join("linked.zip");
     let mut link = sdk.build_tool("aapt2")?;
@@ -64,7 +65,19 @@ pub(super) fn link(
         link.arg("-R").arg(resources);
     }
     run(link.arg("--manifest").arg(&manifest))?;
-    Ok(Linked { archive, classes })
+    Ok(Linked { archive, code })
+}
+
+impl Linked {
+    // Each file that goes in beside what was linked, with the place where an APK has it.
+    pub(super) fn dex(&self) -> impl Iterator<Item = (String, &PathBuf)> {
+        let name = |number: usize| match number {
+            0 => "classes.dex".into(),
+            number => format!("classes{}.dex", number + 1),
+        };
+        let numbered = self.code.dex.iter().enumerate();
+        numbered.map(move |(number, file)| (name(number), file))
+    }
 }
 
 pub(super) fn parts_of(project: &Project, directory: &Path) -> Result<PathBuf> {

@@ -1,7 +1,7 @@
 //! Packs an APK with the tools of the SDK, without Gradle.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -48,17 +48,19 @@ fn add_files(linked: &Linked, contents: &Contents) -> Result<()> {
         .open(&linked.archive)?;
     let mut archive = ZipWriter::new_append(file)?;
     let options = SimpleFileOptions::default();
-    archive.start_file(
-        "classes.dex",
-        options.compression_method(CompressionMethod::Deflated),
-    )?;
-    io::copy(&mut File::open(&linked.classes)?, &mut archive)?;
+    let small = options.compression_method(CompressionMethod::Deflated);
+    for (place, file) in linked.dex() {
+        archive.start_file(place, small)?;
+        io::copy(&mut File::open(file)?, &mut archive)?;
+    }
+    for (place, content) in &linked.code.data {
+        archive.start_file(place, small)?;
+        archive.write_all(content)?;
+    }
     for library in &contents.libraries {
         let name = library.file_name().unwrap_or_default().to_string_lossy();
-        archive.start_file(
-            format!("lib/{}/{name}", contents.abi),
-            options.compression_method(CompressionMethod::Stored),
-        )?;
+        let whole = options.compression_method(CompressionMethod::Stored);
+        archive.start_file(format!("lib/{}/{name}", contents.abi), whole)?;
         io::copy(&mut File::open(library)?, &mut archive)?;
     }
     archive.finish()?;

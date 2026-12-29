@@ -48,6 +48,7 @@ struct AndroidSettings {
     resources: Option<PathBuf>,
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
+    sdks: Vec<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -144,6 +145,18 @@ impl Embedded {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct AndroidSdks {
+    pub(crate) files: Vec<PathBuf>,
+}
+
+impl AndroidSdks {
+    fn add_first(&mut self, package: &Path, settings: &mut AndroidSettings) {
+        let files = settings.sdks.drain(..).map(|file| package.join(file));
+        self.files.splice(0..0, files);
+    }
+}
+
 pub(crate) struct Project {
     pub(crate) id: PackageId,
     pub(crate) package: String,
@@ -165,6 +178,7 @@ pub(crate) struct Project {
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
+    pub(crate) android_sdks: AndroidSdks,
     pub(crate) framework: String,
     pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
@@ -207,6 +221,7 @@ impl Project {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            android_sdks: AndroidSdks::default(),
             framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
             objc: Vec::new(),
             ios_info: Map::new(),
@@ -232,8 +247,10 @@ impl Project {
 
     fn add(&mut self, package: &Package) -> Result<()> {
         let directory = directory_of(package);
-        let settings = settings_of(package)?;
+        let mut settings = settings_of(package)?;
         self.embedded.add(directory, &settings.ios);
+        self.android_sdks
+            .add_first(directory, &mut settings.android);
         self.dependencies.insert(package.name.to_string());
         self.folders_of_packages
             .extend(directory.parent().map(Into::into));
@@ -525,6 +542,7 @@ pub(crate) mod tests {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            android_sdks: AndroidSdks::default(),
             framework: module_of(package),
             objc: Vec::new(),
             ios_info: Map::new(),

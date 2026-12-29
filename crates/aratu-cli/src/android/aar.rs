@@ -1,7 +1,6 @@
 //! Packs the app as an `.aar`, with which an app in Java or Kotlin shows it.
 //! <https://developer.android.com/studio/projects/android-library#aar-contents>
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -10,9 +9,10 @@ use anyhow::Result;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
+use super::code::{self, Files};
 use super::package::{self, Contents};
 use super::sdk::Sdk;
-use super::{MIN_SDK, code, manifest, resources};
+use super::{MIN_SDK, manifest, resources};
 use crate::cache::files_in;
 use crate::command::run;
 use crate::output::status;
@@ -20,8 +20,6 @@ use crate::project::Project;
 
 const MANIFEST: &str = "AndroidManifest.xml";
 const NAMES: &str = "R.txt";
-
-type FilesByPlace = BTreeMap<String, Vec<u8>>;
 
 pub(super) fn pack(
     project: &Project,
@@ -56,10 +54,16 @@ pub(super) fn pack(
     fs::write(&made, zipped(&files)?)?;
     let needs = format!("of the app that shows it has `minSdk {MIN_SDK}` or a later one");
     status("build.gradle", needs);
+    for file in &project.android_sdks.files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let needs =
+            format!("of that app has `implementation(files(\"libs/{name}\"))` too, and the file");
+        status("build.gradle", needs);
+    }
     Ok(made)
 }
 
-fn zipped(files: &FilesByPlace) -> Result<Vec<u8>> {
+fn zipped(files: &Files) -> Result<Vec<u8>> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     for (place, content) in files {
         archive.start_file(place, SimpleFileOptions::default())?;
@@ -68,7 +72,7 @@ fn zipped(files: &FilesByPlace) -> Result<Vec<u8>> {
     Ok(archive.finish()?.into_inner())
 }
 
-fn read_all(directory: &Path) -> Result<FilesByPlace> {
+fn read_all(directory: &Path) -> Result<Files> {
     let read = |file: PathBuf| {
         let inside = file.strip_prefix(directory)?.iter();
         let place: Vec<_> = inside.map(|part| part.to_string_lossy()).collect();
@@ -77,8 +81,8 @@ fn read_all(directory: &Path) -> Result<FilesByPlace> {
     files_in(directory)?.into_iter().map(read).collect()
 }
 
-fn resources_in(directories: &[PathBuf]) -> Result<FilesByPlace> {
-    let mut resources = FilesByPlace::new();
+fn resources_in(directories: &[PathBuf]) -> Result<Files> {
+    let mut resources = Files::new();
     for (number, directory) in directories.iter().enumerate() {
         for (mut place, content) in read_all(directory)? {
             if place.starts_with("values") {
