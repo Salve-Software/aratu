@@ -143,7 +143,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "aratu"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-auth",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-android"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-fonts",
  "aratu-net",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-auth"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-system",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-biometrics"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-system",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-camera"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-system",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-charts"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-components",
  "aratu-ui",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-cli"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "addr2line",
  "anyhow",
@@ -260,18 +260,18 @@ dependencies = [
 
 [[package]]
 name = "aratu-components"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-ui",
 ]
 
 [[package]]
 name = "aratu-damage"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 
 [[package]]
 name = "aratu-database"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-system",
  "aratu-ui",
@@ -283,14 +283,14 @@ dependencies = [
 
 [[package]]
 name = "aratu-dev"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
 ]
 
 [[package]]
 name = "aratu-dylib"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-auth",
  "aratu-biometrics",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-explorer"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-components",
  "aratu-database",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-fonts"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-scene",
  "aratu-vector",
@@ -334,14 +334,14 @@ dependencies = [
 
 [[package]]
 name = "aratu-geo"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "aratu-image"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
  "aratu-scene",
@@ -355,14 +355,14 @@ dependencies = [
 
 [[package]]
 name = "aratu-layout"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "taffy",
 ]
 
 [[package]]
 name = "aratu-location"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-geo",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-macros"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-maps"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-geo",
  "aratu-system",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-media"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-shell",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-metal"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-fonts",
  "aratu-net",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-net"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
  "serde",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-notifications"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-metal",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-push"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-metal",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-raster"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-render",
  "aratu-scene",
@@ -492,18 +492,18 @@ dependencies = [
 
 [[package]]
 name = "aratu-reactive"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 
 [[package]]
 name = "aratu-reactive-c"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-reactive",
 ]
 
 [[package]]
 name = "aratu-refresh"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-metal",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-render"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-scene",
  "bytemuck",
@@ -526,14 +526,14 @@ dependencies = [
 
 [[package]]
 name = "aratu-scene"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "bytemuck",
 ]
 
 [[package]]
 name = "aratu-shell"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-fonts",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-surfaces"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-raster",
  "aratu-render",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-svg"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
  "aratu-vector",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-system"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-metal",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-text"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
  "aratu-fonts",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-transfers"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-metal",
@@ -625,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-ui"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-damage",
  "aratu-image",
@@ -648,14 +648,14 @@ dependencies = [
 
 [[package]]
 name = "aratu-vector"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "smallvec",
 ]
 
 [[package]]
 name = "aratu-vulkan"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-render",
  "aratu-scene",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-web"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-android",
  "aratu-system",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-wgpu"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-render",
  "aratu-scene",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "aratu-writing"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-components",
  "aratu-text",
@@ -720,7 +720,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "article"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "cards"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -940,7 +940,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chat"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1005,7 +1005,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "components"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "serde",
@@ -1129,7 +1129,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "desktop-bench"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
 ]
@@ -1195,7 +1195,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drawing"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "feed"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1307,7 +1307,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1315,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "frame-cost"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu-charts",
  "aratu-maps",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "gallery"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1729,7 +1729,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "list"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1774,7 +1774,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
 name = "mail"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "serde",
@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "masks"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -1918,7 +1918,7 @@ dependencies = [
 
 [[package]]
 name = "notes"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "serde",
@@ -2406,7 +2406,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "photo"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -2549,7 +2549,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "push"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -2557,7 +2557,7 @@ dependencies = [
 
 [[package]]
 name = "questions"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "rects"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "aratu-image",
@@ -2682,7 +2682,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rows"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "aratu-reactive",
@@ -2782,7 +2782,7 @@ dependencies = [
 
 [[package]]
 name = "samples"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "serde",
@@ -2815,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "search"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -2876,7 +2876,7 @@ dependencies = [
 
 [[package]]
 name = "services"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -2901,7 +2901,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shopping"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "serde",
@@ -3000,7 +3000,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "starter"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
 ]
@@ -3025,7 +3025,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "support"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
 ]
@@ -3085,7 +3085,7 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -3142,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "tiles"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "support",
@@ -3338,7 +3338,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "views"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
  "block2 0.6.2",
@@ -4101,7 +4101,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xplat-bench"
-version = "0.0.0-dev"
+version = "0.1.1-beta.2"
 dependencies = [
  "aratu",
 ]
