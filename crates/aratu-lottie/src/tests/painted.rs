@@ -62,6 +62,17 @@ fn a_fill_paints_what_comes_before_it_and_the_first_is_in_front() {
 }
 
 #[test]
+fn an_old_file_says_beside_its_outline_that_it_is_closed() {
+    let corners = [[1.0, 1.0], [5.0, 1.0], [5.0, 5.0], [1.0, 5.0]];
+    let corners = path(&corners, false).replace(r#","c":false"#, "");
+    let row = |more: &str| {
+        let outline = format!(r#"{{"ty":"sh"{more},"ks":{{"a":0,"k":{corners}}}}}"#);
+        painted([6, 6], &[layer("", &[&outline, &stroke("")])], 0.0).remove(3)
+    };
+    assert_eq!([row(""), row(r#","closed":true"#)], ["....RR", "RR..RR"]);
+}
+
+#[test]
 fn a_group_moves_and_fades_as_one() {
     let square = rect([0.0, 0.0, 2.0, 1.0]);
     let group = |transform: &str| {
@@ -372,8 +383,10 @@ fn what_is_not_drawn_is_told_by_name() {
         &[],
     );
     let sound = r#"{"ty":6,"ip":0,"op":9}"#;
+    let bay = r#"{"ty":0,"nm":"Bay","refId":"bay","ip":0,"op":9}"#;
+    let sign = r#"{"ty":5,"nm":"Sign","ip":0,"op":9,"t":{"d":{"k":[{"t":0,"s":{"t":"Harbor"}}]}}}"#;
     let photo = r#"{"id":"photo","w":4,"h":2,"e":0,"u":"images/","p":"photo.png"}"#;
-    let layers = [fog, arm, sound.into()].join(",");
+    let layers = [fog, arm, sound.into(), bay.into(), sign.into()].join(",");
     let movie = movie(
         [5, 2],
         &format!(r#""assets":[{photo}],"layers":[{layers}]"#),
@@ -385,6 +398,8 @@ fn what_is_not_drawn_is_told_by_name() {
         "layer “Fog”: a twist",
         "layer “Arm”: an expression",
         "a layer of sound",
+        "layer “Bay”: the composition “bay”, which is not in the file",
+        "layer “Sign”: a text without a size",
     ];
     assert_eq!(movie.not_drawn, told);
 }

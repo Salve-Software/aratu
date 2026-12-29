@@ -70,6 +70,26 @@ fn a_text_says_something_else_later() {
 }
 
 #[test]
+fn an_old_file_has_its_only_text_without_a_time() {
+    let text = document("Buoy", "oo", "");
+    let layer = format!(
+        r#"{{"ty":5,"ip":0,"op":100,"ks":{{"p":{{"a":0,"k":[1,2]}}}},"t":{{"d":{text}}}}}"#
+    );
+    let file = format!(r#"{SQUARE_O_AND_NARROW_SPACE},"layers":[{layer}]"#);
+    let shown = picture_at(movie([8, 6], &file), 0.0);
+    assert_eq!(shown.rows()[1], ".RRRR...");
+}
+
+#[test]
+fn a_letter_without_an_outline_is_told() {
+    let empty = SQUARE_O_AND_NARROW_SPACE.replace(r#""ch":" ""#, r#""ch":"~""#);
+    let text = layer(&[(0, document("Buoy", "o~o", ""))], [0.0, 2.0]);
+    let movie = movie([8, 6], &format!(r#"{empty},"layers":[{text}]"#));
+    let told = "layer “Sign”: the letter “~”, which has no outline";
+    assert_eq!(movie.not_drawn, [told]);
+}
+
+#[test]
 fn a_font_that_is_not_in_the_file_is_that_of_the_app_and_is_told() {
     let large = document("Roboto-Bold", "I", r#","s":20"#).replace(r#""s":2,"#, "");
     let file = format!(r#""layers":[{}]"#, layer(&[(0, large)], [4.0, 18.0]));

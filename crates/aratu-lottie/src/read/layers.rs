@@ -126,36 +126,32 @@ impl<'j> Reading<'j> {
 
     fn content(&mut self, of: Value<'j>) -> Content {
         let id = of.get("refId").and_then(Value::text).unwrap_or_default();
-        match whole(of, "ty") {
-            Some(0) => self
-                .nested(of, &id)
-                .map_or(Content::Nothing, Content::Layers),
-            Some(1) => {
-                let solid = self.solid(of);
-                solid.map_or(Content::Nothing, Content::Shapes)
+        let kind = whole(of, "ty");
+        let content = match kind {
+            Some(0) => self.nested(of, &id).map(Content::Layers),
+            Some(1) => self.solid(of).map(Content::Shapes),
+            Some(2) => self.pictures.get(&*id).copied().map(Content::Picture),
+            Some(3) => Some(Content::Nothing),
+            Some(4) => {
+                let shapes = of.get("shapes").map(|shapes| self.shapes(shapes, 0));
+                Some(shapes.map_or(Content::Nothing, Content::Shapes))
             }
-            Some(2) => {
-                let picture = self.pictures.get(&*id).copied();
-                picture.map_or(Content::Nothing, Content::Picture)
-            }
-            Some(4) => match of.get("shapes") {
-                Some(shapes) => Content::Shapes(self.shapes(shapes, 0)),
-                None => Content::Nothing,
-            },
-            Some(5) => {
-                let letters = self.text(of);
-                letters.map_or(Content::Nothing, Content::Shapes)
-            }
-            Some(3) => Content::Nothing,
-            other => {
-                self.note(match other {
-                    Some(6) => "a layer of sound",
-                    Some(13) => "a camera",
-                    _ => "a layer of an unknown type",
-                });
-                Content::Nothing
-            }
-        }
+            Some(5) => self.text(of).map(Content::Shapes),
+            _ => None,
+        };
+        content.unwrap_or_else(|| {
+            let missing = |what: &str| format!("the {what} “{id}”, which is not in the file");
+            self.note(&match kind {
+                Some(0) => missing("composition"),
+                Some(1) => "a solid without a size or a color".into(),
+                Some(2) => missing("image"),
+                Some(5) => "a text without a size".into(),
+                Some(6) => "a layer of sound".into(),
+                Some(13) => "a camera".into(),
+                _ => "a layer of an unknown type".into(),
+            });
+            Content::Nothing
+        })
     }
 
     fn nested(&mut self, of: Value<'j>, id: &str) -> Option<Nested> {

@@ -186,7 +186,7 @@ impl<'j> Reading<'j> {
         self.texts_read += 1;
         if self.texts_read > MOST_TEXTS {
             self.note(&format!("a text beyond the limit of {MOST_TEXTS}"));
-            return None;
+            return Some(self.add_shapes(Vec::new()));
         }
         let mut animators = text.get("a").into_iter().flat_map(Value::items);
         if animators.any(|animator| animator.get("a").is_some()) {
@@ -199,11 +199,14 @@ impl<'j> Reading<'j> {
         if documents.get("x").is_some() {
             self.note("an expression");
         }
-        let keys = documents.get("k")?.items().filter_map(|key| {
-            let time = key.get("t").and_then(number).unwrap_or(0.0);
-            Some((time, key.get("s")?))
+        let keys = documents.get("k").map(|keys| {
+            let keys = keys.items().filter_map(|key| {
+                let time = key.get("t").and_then(number).unwrap_or(0.0);
+                Some((time, key.get("s")?))
+            });
+            keys.collect::<Vec<_>>()
         });
-        let keys: Vec<_> = keys.collect();
+        let keys = keys.unwrap_or_else(|| vec![(0.0, documents)]);
         let mut shapes = Vec::new();
         for (at, (time, document)) in keys.iter().enumerate() {
             let until = keys.get(at + 1).map(|(time, _)| *time);
@@ -276,7 +279,11 @@ impl<'j> Reading<'j> {
             let [mut x, y] = document.place(at, width);
             for letter in shown.chars() {
                 let own = self.letters.own.get(&document.font.key(letter));
-                if let Some(list) = own.and_then(|(_, shapes)| *shapes) {
+                let list = own.and_then(|(_, shapes)| *shapes);
+                if list.is_none() && !letter.is_whitespace() {
+                    self.note(&format!("the letter “{letter}”, which has no outline"));
+                }
+                if let Some(list) = list {
                     let group = Group {
                         name: 0,
                         motion: self.add_motion(moved([x, y], document.size / PERCENT)),

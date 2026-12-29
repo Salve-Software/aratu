@@ -72,12 +72,15 @@ impl<'j> Reading<'j> {
         Some(match &*kind {
             "gr" => Shape::Group(self.group(of, depth)?),
             "sh" => {
-                let path = self.bezier(of, "ks")?;
-                Shape::Path(if is_reversed(of) {
-                    path.map(crate::bezier::Bezier::reversed)
-                } else {
-                    path
-                })
+                let is_closed_in_an_old_file = of.get("closed").is_some_and(Value::is_on);
+                Shape::Path(self.bezier(of, "ks")?.map(|mut outline| {
+                    outline.is_closed |= is_closed_in_an_old_file;
+                    if is_reversed(of) {
+                        outline.reversed()
+                    } else {
+                        outline
+                    }
+                }))
             }
             "el" => Shape::Ellipse(Box::new(Ellipse {
                 center: self.place(of, "p"),
