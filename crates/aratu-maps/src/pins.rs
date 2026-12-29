@@ -14,78 +14,41 @@ use crate::clusters::{Cluster, Clusters, step_of};
 use crate::cover::Sight;
 use crate::ground::around_the_middle;
 use crate::look::Look;
-use crate::mercator::{Point, width_at};
+use crate::mercator::Point;
 
 const MADE_AHEAD: f64 = 64.0;
-const FARTHEST_FROM_ORIGIN: f64 = 8_192.0;
 const ROOM_AROUND: f32 = 64.0;
 const NEAREST: f64 = 22.0;
 
 pub(crate) type ClusterView = Rc<dyn Fn(usize) -> Element>;
 pub(crate) type MakePins = Box<dyn FnOnce(Option<ClusterView>) -> Element>;
 
-// How the map is turned, and a point near its middle that pins have their places from. A map that is
-// dragged moves that point, and none of them.
-#[derive(Clone, Copy, PartialEq)]
-struct Board {
-    origin: Point,
-    zoom: f64,
-    bearing: f64,
-}
-
-impl Board {
-    fn look(self) -> Look {
-        Look {
-            middle: self.origin,
-            zoom: self.zoom,
-            bearing: self.bearing,
-        }
-    }
-
-    fn place_of(self, point: Point) -> [f32; 2] {
-        let place = self.look().on_screen(point.nearest_to(self.origin));
-        place.map(|side| side as f32)
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct Pins {
     camera: MapCamera,
-    board: Memo<Board>,
 }
 
 impl Pins {
     pub(crate) fn new(camera: MapCamera) -> Self {
-        let mut origin = untrack(|| camera.look.get()).middle;
-        let board = memo(move || {
-            let look = camera.look.get();
-            let [across, down] = look.middle.away_from(origin);
-            if across.hypot(down) * width_at(look.zoom) > FARTHEST_FROM_ORIGIN {
-                origin = look.middle;
-            }
-            Board {
-                origin,
-                zoom: look.zoom,
-                bearing: look.bearing,
-            }
-        });
-        Self { camera, board }
+        Self { camera }
     }
 
     pub(crate) fn zoom(self) -> f64 {
-        self.board.get().zoom
+        self.camera.board.get().zoom
     }
 
     pub(crate) fn layer(self) -> Element {
-        let (look, board) = (self.camera.look, self.board);
-        around_the_middle().offset(move || {
-            let origin = look.get().on_screen(board.get().origin);
-            origin.map(|side| side as f32)
-        })
+        let camera = self.camera;
+        around_the_middle().offset(move || camera.place_along(camera.board.get().origin))
     }
 
     pub(crate) fn at(self, point: impl Fn() -> Point + 'static, pin: Element) -> Element {
-        let board = self.board;
+        let board = self.camera.board;
+        let place = move || {
+            let board = board.get();
+            let place = board.place_of(point().nearest_to(board.origin));
+            place.map(|side| side as f32)
+        };
         let pin = if untrack(is_right_to_left) {
             column().right_to_left().child(pin)
         } else {
@@ -97,7 +60,7 @@ impl Pins {
             .left(0.0)
             .top(0.0)
             .center()
-            .offset(move || board.get().place_of(point()))
+            .offset(place)
             .child(pin.shrink(0.0))
     }
 

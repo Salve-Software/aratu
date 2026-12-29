@@ -1,6 +1,7 @@
 //! A map of tiles that a finger moves, with pins, lines and areas on it. Aratu draws it itself, so it is
 //! the same on every system, and needs the tiles of somebody who makes them.
 
+mod board;
 mod camera;
 mod clusters;
 mod cover;
