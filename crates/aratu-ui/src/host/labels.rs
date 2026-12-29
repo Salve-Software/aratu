@@ -510,7 +510,8 @@ impl Host {
             text.set_width(&mut label.paragraph, Some(frame.w));
             label.width = frame.w;
         }
-        let top = frame.y + label.paragraph.top_in(frame.h);
+        let above = (label.paragraph.top_in(frame.h) * scale).round() / scale;
+        let top = frame.y + above;
         label.origin = [frame.x, top].map(|side| (side * scale).round() / scale);
         self.labels.spots[index].bounds = label.bounds_in(frame);
     }

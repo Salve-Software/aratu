@@ -1,12 +1,12 @@
 //! Texts as tall as their font, and what has room for a number of their rows.
 
-use aratu_scene::Scene;
+use aratu_scene::{Rect, Scene};
 
 use super::marks::shown;
 use crate::host::flush;
 use crate::{
-    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, rich, row, scroll,
-    signal, span, text, text_area,
+    Align, Element, Headless, Signal, TextAlign, column, horizontal_scroll, mount, rich, row,
+    scroll, signal, span, text, text_area,
 };
 
 fn heights(app: &Headless) -> Vec<f32> {
@@ -65,14 +65,15 @@ fn an_area_has_room_for_whole_rows_of_its_font() {
     }
 }
 
-fn tops_of_letters(root: impl FnOnce() -> Element) -> Vec<f32> {
-    let app = Headless::new(200.0, 200.0, 2.0, root);
+fn rects_of_letters(app: &Headless) -> Vec<Rect> {
     let layers = app.scene().layers().iter();
     let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
-    letters
-        .filter(|rect| rect.w > 0.0)
-        .map(|rect| rect.y)
-        .collect()
+    letters.filter(|rect| rect.w > 0.0).copied().collect()
+}
+
+fn tops_of_letters(root: impl FnOnce() -> Element) -> Vec<f32> {
+    let app = Headless::new(200.0, 200.0, 2.0, root);
+    rects_of_letters(&app).iter().map(|rect| rect.y).collect()
 }
 
 fn letter(align: TextAlign) -> Element {
@@ -274,5 +275,38 @@ fn lines_under_a_text_of_many_rows_go_with_them() {
         let mut anew = open();
         anew.settle();
         assert!(seen == shown(anew.scene()), "at {at}");
+    }
+}
+
+fn under(height: Signal<f32>) -> Element {
+    let aligns = [TextAlign::Start, TextAlign::Center, TextAlign::End];
+    let boxed = aligns.into_iter().flat_map(|align| {
+        let boxed = move |height| letter(align).height(height).padding(3.3);
+        [26.0, 30.4, 41.0].map(boxed)
+    });
+    let low = text("Two\nrows").font_size(16.0).line_height(9.0);
+    column()
+        .fill()
+        .child(row().height(move || height.get()))
+        .children(boxed)
+        .child(low.shrink(0.0))
+}
+
+#[test]
+fn a_text_in_the_middle_is_as_far_from_the_edge_wherever_its_element_is() {
+    for scale in [2.0, 2.625, 3.0] {
+        let above = signal(0.0);
+        let mut app = Headless::new(200.0, 900.0, scale, move || under(above));
+        let mut pixels_in = |height: usize| {
+            above.set(height as f32 / scale);
+            app.settle();
+            let letters = rects_of_letters(&app).into_iter();
+            let boxes = app.elements().into_iter().map(|element| element.frame[1]);
+            let pixels_in = letters.zip(boxes).take(9);
+            let pixels_in = pixels_in.map(|(letter, top)| ((letter.y - top) * scale).round());
+            pixels_in.collect::<Vec<f32>>()
+        };
+        let first = pixels_in(0);
+        assert!((1..900).all(|height| pixels_in(height) == first));
     }
 }
