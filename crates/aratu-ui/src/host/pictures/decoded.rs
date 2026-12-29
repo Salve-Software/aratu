@@ -15,7 +15,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::ShownImage;
 use super::downloads::Asked;
-use super::loading::Loaded;
+use super::loading::{ImageReader, Loaded};
 use super::moving::Moving;
 use super::shapes::Shape;
 use super::shelves::{MOST_KEPT, Place, Shelves};
@@ -77,6 +77,7 @@ pub(super) struct DecodedImages {
     shelves: Shelves,
     whole: FxHashMap<u64, ImageKey>,
     given_back: Vec<ImageKey>,
+    pub(super) reader: Option<ImageReader>,
     pub(super) decoder: Option<Decoder>,
     pub(super) taped: Taped,
 }
