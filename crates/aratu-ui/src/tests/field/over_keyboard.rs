@@ -1,6 +1,8 @@
 use aratu_shell::{Insets, Key, Modifiers};
 
-use crate::{Element, Headless, column, row, safe_area, scroll, show, signal, text, text_input};
+use crate::{
+    Element, Headless, column, row, safe_area, scroll, show, signal, text, text_area, text_input,
+};
 
 const KEYBOARD: f32 = 300.0;
 
@@ -34,8 +36,7 @@ fn a_field_comes_over_the_keyboard_with_its_label_and_its_error() {
     let mut app = Headless::new(300.0, 600.0, 1.0, move || {
         let title = labeled("Title", || false);
         let pages = labeled("Pages", move || has_error.get());
-        let room = || row().height(260.0).shrink(0.0);
-        let form = [room(), title, room(), pages, room()];
+        let form = [room(260.0), title, room(260.0), pages, room(260.0)];
         let form = scroll().flex(1.0).content_insets(safe_area).children(form);
         column().fill().child(form)
     });
@@ -57,7 +58,6 @@ fn a_field_comes_over_the_keyboard_with_its_label_and_its_error() {
 #[test]
 fn a_field_that_is_shown_later_comes_with_its_label_too() {
     let mut app = Headless::new(300.0, 600.0, 1.0, || {
-        let room = |height| row().height(height).shrink(0.0);
         let title = show(true, || labeled("Title", || false));
         let form = [room(400.0), title, room(900.0)];
         column().fill().child(scroll().flex(1.0).children(form))
@@ -72,7 +72,6 @@ fn a_field_that_is_shown_later_comes_with_its_label_too() {
 #[test]
 fn what_is_scrolled_away_by_hand_stays_there_while_the_caret_is_seen() {
     let mut app = Headless::new(300.0, 600.0, 1.0, || {
-        let room = |height| row().height(height).shrink(0.0);
         let form = [room(300.0), labeled("Title", || false), room(900.0)];
         column().fill().child(scroll().flex(1.0).children(form))
     });
@@ -106,5 +105,81 @@ fn a_form_that_does_not_fit_over_the_keyboard_shows_the_line_of_the_caret() {
     assert!(
         top > 200.0 && bottom <= 600.0 - KEYBOARD,
         "{top} to {bottom}"
+    );
+}
+
+fn room(height: f32) -> Element {
+    row().height(height).shrink(0.0)
+}
+
+fn card(name: &str) -> Element {
+    let words = text("What it is about").height(100.0);
+    let button = text("Save").height(48.0).on_tap(|| {});
+    column()
+        .shrink(0.0)
+        .child(labeled(name, || false))
+        .child(words)
+        .child(button)
+}
+
+// How far up the page goes as the keyboard comes for a touch at this place.
+fn moved(at: [f32; 2], label: &str, page: impl IntoIterator<Item = Element> + 'static) -> f32 {
+    let mut app = Headless::new(300.0, 600.0, 1.0, move || {
+        column().fill().child(scroll().flex(1.0).children(page))
+    });
+    let before = ends(&app, label)[0];
+    app.tap_at(at[0], at[1]);
+    keyboard(&mut app, KEYBOARD);
+    app.settle();
+    before - ends(&app, label)[0]
+}
+
+#[test]
+fn a_field_in_sight_stays_where_it_is() {
+    let touch = [100.0, 240.0];
+    let ends_over_the_keyboard = [room(200.0), labeled("Title", || false), room(900.0)];
+    assert_eq!(moved(touch, "Title", ends_over_the_keyboard), 0.0);
+    let goes_on_under_it = [room(200.0), card("Title"), room(900.0)];
+    assert_eq!(moved(touch, "Title", goes_on_under_it), 0.0);
+    let is_cut_by_it = [room(245.0), labeled("Title", || false), room(900.0)];
+    assert_eq!(moved([100.0, 270.0], "Title", is_cut_by_it), 13.0);
+}
+
+#[test]
+fn a_covered_field_comes_up_no_further_than_it_has_to() {
+    let touch = [100.0, 450.0];
+    let least = 400.0 + 60.0 + 8.0 - (600.0 - KEYBOARD);
+    assert_eq!(
+        moved(touch, "Title", [room(400.0), card("Title"), room(900.0)]),
+        least
+    );
+    let last_of_a_form = [
+        labeled("Author", || false),
+        room(340.0),
+        labeled("Title", || false),
+        text("Save").height(48.0).on_tap(|| {}),
+        room(900.0),
+    ];
+    assert_eq!(moved(touch, "Title", last_of_a_form), least);
+}
+
+#[test]
+fn a_long_text_shows_the_line_that_is_written_in() {
+    let story = |lines: usize| {
+        let words = signal(vec!["One"; lines].join("\n"));
+        text_area(words)
+            .line_height(20.0)
+            .accessibility_label("Story")
+    };
+    let page = move |lines| [room(200.0), story(lines), room(900.0)];
+    assert_eq!(moved([10.0, 270.0], "Story", page(12)), 0.0, "in sight");
+    let covered = 200.0 + 180.0 + 8.0 - (600.0 - KEYBOARD);
+    assert_eq!(moved([10.0, 370.0], "Story", page(12)), covered);
+    let with_the_last_one = covered + 20.0;
+    assert_eq!(moved([10.0, 370.0], "Story", page(10)), with_the_last_one);
+    let a_short_one = [room(280.0), story(4), room(900.0)];
+    assert_eq!(
+        moved([10.0, 290.0], "Story", a_short_one),
+        280.0 + 80.0 + 8.0 - 300.0
     );
 }

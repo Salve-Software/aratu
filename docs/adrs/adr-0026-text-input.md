@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.12
+**Version:** 1.13
 
 ---
 
@@ -86,10 +86,40 @@ in, such as with its screen. The keyboards for numbers have no return key on iOS
 keeps what was typed there needs to hear of it.
 
 **What belongs to a field comes over the keyboard with it.** When a field gets the focus, or the
-keyboard comes, the most that is around the field with no other field in it is brought into sight,
-if it fits: a label above, an error or a button below. It is found in the tree, so that a field with
-its label and its error is one whoever made it. An error that comes later makes room for itself.
-Typing only follows the caret, so that a page moved by hand stays.
+keyboard comes, the field is brought into sight with its label and its error. They are found in the
+tree, so that a field with both is one whoever made it. An error that comes later makes room for
+itself. Typing only follows the caret, so that a page moved by hand stays.
+
+### How far a page goes for a field (version 1.13)
+
+**What is in sight stays, and what is covered comes no further than it has to**: until there are 8 points
+between it and the keyboard. The first version brought the most that is around a field, if it fitted. So a
+field in a card went up with all of its card, also from where it was seen well.
+
+- What counts is the field, and what ends within 44 points of it around it, with no other field in that: a
+  label with the room before it, or an error of two lines. All that grows with the letters of the user. A
+  button after the field does not count, as the return key does the same.
+- What comes to a field that is written in may take 88 points, an error of three lines.
+- In a text of more than four lines the line that is written in counts, and not all of the text.
+
+Points that a page of 844 with a keyboard of 336 goes up, which leaves 508, and what the rule of UIKit and of
+Compose gives: nothing for what is in sight, and else until the edges meet. Their field is alone, without a
+label or an error, and in one of several lines the caret counts.
+
+| | Version 1.12 | Now | By that rule |
+| --- | ---: | ---: | ---: |
+| In sight, at 150 to 198 | 0 | 0 | 0 |
+| In sight, at 412 to 460, in a card with a text and a button that end under the keyboard | 112 | 0 | 0 |
+| In sight, at 426 to 474, with a button below | 0 | 0 | 0 |
+| Covered, at 652 to 700, among others | 200 | 200 | 192 |
+| Covered, at 652 to 700, the last of a form with a button below | 200 | 200 | 192 |
+| Covered, at 512 to 560, in that card | 212 | 60 | 52 |
+| Ten lines at 466 to 712, the first in sight and written in | 212 | 0 | 0 |
+| The same, the seventh written in | 212 | 133 | 125 |
+| Three lines at 586 to 678, the first written in | 178 | 178 | 113 |
+
+The last one differs: a field of a few lines is seen as a whole, with its border, like one of a single line.
+SwiftUI makes room by its safe area for the keyboard, and does not document how far a scroll view goes.
 
 ### Steps back (version 1.12)
 
@@ -177,6 +207,11 @@ keyboard's own Return, and the screen went up with the caret when they reached i
 
 - [UAX #29](https://www.unicode.org/reports/tr29/): where a letter ends as a reader sees it, and
   where a word does.
+- [`scrollRectToVisible`](https://developer.apple.com/documentation/uikit/uiscrollview/scrollrecttovisible(_:animated:))
+  of UIKit and
+  [`BringIntoViewSpec`](https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/BringIntoViewSpec.kt)
+  of Compose: what is in sight does not move, and the rest by the least. The margin is ours, and that a label and
+  an error count.
 
 ## References
 
