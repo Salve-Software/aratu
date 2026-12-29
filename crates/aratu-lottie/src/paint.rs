@@ -5,8 +5,8 @@ use std::sync::Arc;
 use aratu_ui::Rgba;
 use aratu_vector::bounds::{Bounds, around, intersection, union};
 use aratu_vector::{
-    Affine, Cap, Drawing, Gradient, Group, Item, Join, Paint, PathCommand, Point, Shader, Shape,
-    Stencil, StencilKind, Stroke, push_rect,
+    Affine, Cap, Drawing, Gradient, Group, Item, Join, Paint, PathCommand, Picture, Point, Shader,
+    Shape, Stencil, StencilKind, Stroke, push_rect,
 };
 
 use crate::gradients;
@@ -232,10 +232,7 @@ impl<'s> Painter<'s> {
         let level = &picture.levels[halvings];
         let of_a_texel = by * (1_u32 << halvings) as f32;
         let paint = self.gradient(Gradient {
-            shader: Shader::Picture {
-                size: level.size,
-                texels: Arc::clone(&level.texels),
-            },
+            shader: Shader::Picture(Picture::new(level.size, Arc::clone(&level.texels))),
             map: Affine([of_a_texel, 0.0, 0.0, of_a_texel, corner[0], corner[1]]),
             of_box: false,
         });
