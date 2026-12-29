@@ -184,6 +184,9 @@ impl LayerNodes {
         groups_left: &mut usize,
         stats: &mut SyncStats,
     ) -> bool {
+        if self.quads.len() == 0 {
+            return true;
+        }
         let screen = &resources.screen;
         let Some(sight) = screen.part_of(layer, 0.0) else {
             return true;

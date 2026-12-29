@@ -17,6 +17,7 @@ pub(super) struct SceneLayer {
     placed: Option<Placement>,
     is_blank: bool,
     pub(super) track_changed: bool,
+    made_along_its_track_for: Option<Rect>,
 }
 
 impl SceneLayer {
@@ -45,8 +46,17 @@ impl SceneLayer {
             shown.holder.put(&layer.placement());
             self.renew(layer);
         }
-        self.follow_sight(layer, resources, pages);
+        let is_as_before = !(was_blank || self.track_changed || has_new_content(layer));
+        if !(is_as_before && self.has_all_along_its_track(layer, resources)) {
+            self.made_along_its_track_for = None;
+            self.follow_sight(layer, resources, pages);
+        }
         self.sync_shown(layer, resources, pages, stats)
+    }
+
+    fn has_all_along_its_track(&self, layer: &Layer, resources: &Resources<'_>) -> bool {
+        let is_on_its_way = layer.track_by(|| resources.screen.now).is_some();
+        is_on_its_way && self.made_along_its_track_for == Some(resources.screen.rect)
     }
 
     fn sync_shown(
@@ -121,11 +131,12 @@ impl SceneLayer {
         stats: &mut SyncStats,
     ) -> (bool, NewText) {
         let mut new_text = NewText::default();
-        if self.is_blank {
+        if self.is_blank || self.made_along_its_track_for.is_some() {
             return (true, new_text);
         }
         if self.shown.is_none() {
             if !self.is_within(AHEAD[0], layer, &resources.screen) {
+                self.note_all_along_its_track(layer, resources);
                 return (true, new_text);
             }
             if *groups_left == 0 {
@@ -139,7 +150,15 @@ impl SceneLayer {
             return (true, new_text);
         };
         let is_done = shown.make_ahead(layer, resources, groups_left, stats);
+        if is_done {
+            self.note_all_along_its_track(layer, resources);
+        }
         (is_done, new_text)
+    }
+
+    fn note_all_along_its_track(&mut self, layer: &Layer, resources: &Resources<'_>) {
+        let track = layer.track_by(|| resources.screen.now);
+        self.made_along_its_track_for = track.map(|_| resources.screen.rect);
     }
 
     pub(super) fn is_blank(&self) -> bool {
