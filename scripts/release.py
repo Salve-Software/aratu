@@ -3,12 +3,15 @@
     python3 -B scripts/release.py next [--beta]     tells it, and why. Nothing if an app would see no change
     python3 -B scripts/release.py check [<commit>]  fails if a commit since then does not say what it is, or that it breaks apps
     python3 -B scripts/release.py notes <version>   tells what is new in it, for its page on GitHub
+    python3 -B scripts/release.py announce <version> [--role <id>]
+                                                    tells the same in a message for Discord, as JSON. It calls who has the role
     python3 -B scripts/release.py set <version>     writes it into Cargo.toml and Cargo.lock
 
 docs/contributing/releases.md tells how versions are made, and docs/VERSIONS.md what they promise.
 """
 
 import argparse
+import json
 import pathlib
 import re
 import subprocess
@@ -22,6 +25,9 @@ FIRST = (0, 1, 0)
 FOR_APPS = {"feat": "New", "perf": "Faster", "fix": "Corrected", "revert": "Taken back"}
 FOR_OURSELVES = {"bench", "build", "chore", "ci", "cleanup", "docs", "raw", "refactor", "remove", "style", "test"}
 MOST_IN_A_LIST = 200
+# Discord takes 4096, which is more than somebody reads in a channel.
+MOST_IN_A_MESSAGE = 1800
+COLOR_OF_A_MESSAGE = 0x08746A
 
 HEADER = re.compile(r"(?P<kind>[a-z]+)(\((?P<part>[^)]+)\))?(?P<breaks>!)?: (?P<subject>\S.*)")
 BREAKS = re.compile(r"^BREAKING[ -]CHANGE: (.+(\n(?![\w-]+: ).+)*)", re.M)
@@ -179,7 +185,6 @@ def check(base):
 
 
 def notes(version):
-    earlier = [other for other in versions() if other.order < version.order and (version.beta is not None or other.beta is None)]
     how = (
         f"## To use it\n\n```toml\naratu = {{ git = \"{REPOSITORY}\", tag = \"{version.tag}\" }}\n```\n\n"
         f"```sh\ncargo install --locked --git {REPOSITORY} --tag {version.tag} aratu-cli\n```\n\n"
@@ -187,8 +192,13 @@ def notes(version):
     )
     if version.beta is not None:
         how = f"This is a beta: what is new in it may still change before {version._replace(beta=None)}.\n\n{how}"
+    return f"{news(version)}\n\n{how}\n"
+
+
+def news(version):
+    earlier = [other for other in versions() if other.order < version.order and (version.beta is not None or other.beta is None)]
     if not earlier:
-        return f"The first version. [What there is]({REPOSITORY}/blob/{version.tag}/README.md), and [what a version promises]({REPOSITORY}/blob/{version.tag}/docs/VERSIONS.md).\n\n{how}\n"
+        return f"The first version. [What there is]({REPOSITORY}/blob/{version.tag}/README.md), and [what a version promises]({REPOSITORY}/blob/{version.tag}/docs/VERSIONS.md)."
     changes = commits(earlier[-1].made_of)
     line = lambda commit: "- " + (f"**{commit.part}**: " if commit.part else "") + f"{commit.subject} ({commit.id})"
     parts = []
@@ -202,7 +212,23 @@ def notes(version):
             more = [f"- and {len(lines) - MOST_IN_A_LIST} more"] if len(lines) > MOST_IN_A_LIST else []
             parts.append(f"## {title}\n\n" + "\n".join(lines[:MOST_IN_A_LIST] + more))
     parts.append(f"[Every change since {earlier[-1]}]({REPOSITORY}/compare/{earlier[-1].tag}...{version.tag})")
-    return "\n\n".join([*parts, how]) + "\n"
+    return "\n\n".join(parts)
+
+
+def announcement(version, role=None):
+    page = f"{REPOSITORY}/releases/tag/{version.tag}"
+    lines, told = news(version).splitlines(), []
+    while lines and len("\n".join([*told, lines[0]])) <= MOST_IN_A_MESSAGE:
+        told.append(lines.pop(0))
+    if lines:
+        while told and (not told[-1] or told[-1].startswith("## ")):
+            told.pop()
+        told += ["", f"[All that is new in it]({page})"]
+    embed = {"title": f"Aratu {version}", "url": page, "description": "\n".join(told).strip(), "color": COLOR_OF_A_MESSAGE}
+    message = {"embeds": [embed], "allowed_mentions": {"parse": []}}
+    if role:
+        message |= {"content": f"<@&{role}>", "allowed_mentions": {"roles": [role]}}
+    return json.dumps(message)
 
 
 def set_version(version):
@@ -222,6 +248,9 @@ def main():
     commands.add_parser("check").add_argument("since", nargs="?")
     for name in ("notes", "set"):
         commands.add_parser(name).add_argument("version", type=Version.read)
+    announced = commands.add_parser("announce")
+    announced.add_argument("version", type=Version.read)
+    announced.add_argument("--role")
     asked = parser.parse_args()
     if asked.command == "next":
         version, why = next_version(asked.beta)
@@ -234,6 +263,8 @@ def main():
         parser.error("a version is written as 0.2.0 or as 0.2.0-beta.1")
     elif asked.command == "notes":
         print(notes(asked.version), end="")
+    elif asked.command == "announce":
+        print(announcement(asked.version, asked.role))
     else:
         set_version(asked.version)
 
