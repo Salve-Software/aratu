@@ -67,8 +67,8 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
   steps, days and money as the user writes them, and colors that everybody can tell apart. A finger reads
   them, and long data is dragged and zoomed.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
-- **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
-  view in `aratu-web`.
+- **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and web pages in
+  `aratu-web`: private ones for a sign-in or a payment, which stop where the app says.
 - **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
   the value that it is given and what it answers. Several of them can be open at once on iOS.
 - **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An

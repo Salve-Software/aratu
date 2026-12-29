@@ -317,7 +317,8 @@ TalkBack.
 
 `net::respond_with` answers for the servers once time passes: `launch` ends with what the app shows
 while it waits, and `settle` with the answer. `net::respond_after` is a slow server, and
-`net::reach_servers` lets a test ask real ones. `Headless::open_link` opens the app with a link, and
+`net::reach_servers` lets a test ask real ones. A web page loads from the servers of the test too, and
+`web::follow_link` taps a link in it. `Headless::open_link` opens the app with a link, and
 `system::opened`, `system::shared` and `system::copied` tell what the app gave to others. Measure
 time with `now()`, not with `Instant::now()`: in a test it goes on with `app.advance(seconds)`.
 
@@ -504,6 +505,8 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
+| sign in or pay on a web page, and know when it ends | `Page::private`, `stop_at`                           | `samples`      |
+| keep a web page in its site, or hear what it says   | `stay_within`, `on_message`                          | `browser`      |
 | fade a list out at its ends, or shape a picture     | `mask`                                               | `masks`        |
 | fill with colors that follow each other             | `gradient`, `Gradient::between`                      | `masks`        |
 | round one corner more than another                  | `corner_radius`                                      |                |

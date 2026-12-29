@@ -2006,7 +2006,44 @@ for the first few frames.
 ## web: Web pages as elements, in `aratu::web`, with the feature `web`
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
-described: it ends with it.
+described: it ends with it. `has_loaded()` says that it is there, `http_error()` is the 404 of a page that is
+shown, and `load_error()` why none came, for a button that tries again. iOS, macOS and Android have a web view. On
+Linux and Windows no page loads, and `load_error()` says so.
+
+A page that ends somewhere, as one for a payment does, stops there, and the app gets the address:
+
+```rust
+let page = Page::private();
+page.stop_at(["my-app://done", "https://shop.example/done"], move |address| finish(address));
+page.load("https://pay.example/begin?order=7");
+```
+
+Whether it is paid, only your server knows: that the page came to its end proves nothing.
+
+`page.stay_within(["https://help.example"], system::open_url)` keeps it in one site, and opens the rest in the
+browser. A place is a site, `https://*.help.example` for all below it, `https://help.example/faq` for a part, or a
+scheme, `my-app:`. Redirects and forms count, and frames in the page do not. What the app loads itself is free. If
+there are both rules, `stop_at` comes first: an address is for the first rule that catches it.
+
+`Page::private()` is for a sign-in or a payment. It has no cookies of other pages, and deletes its own when it ends.
+An iPhone has them in memory only. Android has them on the disk while the page is open and, if the system ends the
+app then, until the next private page. An old web view of Android has no private pages, and `load_error()` says so.
+An account of somebody else, such as Google, is for `sign_in` of `auth`: they refuse a page in an app, which could
+read the password.
+
+`page.load(Request::get(address).header("Authorization", key))` sends headers, and
+`page.load(Request::post(address, "").form([("order", "7")]))` a form. `load_html_at(html, "https://help.example/")`
+shows a text of the app, whose links and pictures begin there.
+
+A script in the page says something by `app.postMessage("…")`, and the app hears it if it names the site:
+`page.on_message("app", ["https://help.example"], |text| …)`. JSON is for more than a word.
+`page.evaluate("document.title").await` asks the page. `show(move || page.has_reached_end(), agree)` brings a button
+once the last line of the terms has been in sight.
+
+In a test a page loads from `net::respond_with`, and `web::follow_link("/allow")` taps a link in it. An answer with the
+status 302 and a `Location` sends it on, to an address that a rule catches as well. `web::post_message("app", "…")`,
+`web::scroll_to_end()` and `web::answer_scripts_with(…)` are its scripts and its reader. `aratu docs club` is a whole
+sign-in.
 
 - `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
 - `struct Page`: A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file that it cannot show, or to another app, opens there.
