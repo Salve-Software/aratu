@@ -77,9 +77,10 @@ fn create_view<'a>(
     activity: &JObject<'a>,
     id: jlong,
 ) -> errors::Result<JObject<'a>> {
-    let class = env.find_class(jni_str!("dev/aratu/web/PageView"))?;
+    let native = env.find_class(jni_str!("dev/aratu/web/Native"))?;
     // SAFETY: `native_method!` checks each signature, and the class declares these methods.
-    unsafe { env.register_native_methods(&class, &NATIVES)? };
+    unsafe { env.register_native_methods(&native, &NATIVES)? };
+    let class = env.find_class(jni_str!("dev/aratu/web/PageView"))?;
     let arguments = [JValue::Object(activity), JValue::Long(id)];
     env.new_object(class, jni_sig!("(Landroid/content/Context;J)V"), &arguments)
 }
