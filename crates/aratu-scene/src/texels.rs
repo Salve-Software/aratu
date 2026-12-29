@@ -33,6 +33,46 @@ impl TexelRegion {
         }
     }
 
+    /// Returns the parts of the region that no other one has.
+    pub fn outside_of(self, others: &[Self]) -> Vec<Self> {
+        let whole = vec![self];
+        others.iter().fold(whole, |parts, other| {
+            let parts = parts.into_iter();
+            parts.flat_map(|part| part.cut_by(*other)).collect()
+        })
+    }
+
+    fn cut_by(self, other: Self) -> impl Iterator<Item = Self> {
+        let [across, down] = [
+            [self.x, self.x + self.width],
+            [self.y, self.y + self.height],
+        ];
+        let within = |[from, to]: [u32; 2], start: u32, length: u32| {
+            [start.clamp(from, to), (start + length).clamp(from, to)]
+        };
+        let [left, right] = within(across, other.x, other.width);
+        let [top, bottom] = within(down, other.y, other.height);
+        let part = |[x, to_x]: [u32; 2], [y, to_y]: [u32; 2]| Self {
+            x,
+            y,
+            width: to_x - x,
+            height: to_y - y,
+        };
+        let is_apart = left == right || top == bottom;
+        let around = [
+            part(across, [down[0], top]),
+            part([across[0], left], [top, bottom]),
+            part([right, across[1]], [top, bottom]),
+            part(across, [bottom, down[1]]),
+        ];
+        let parts = if is_apart {
+            [Some(self), None, None, None]
+        } else {
+            around.map(|part| (part.width > 0 && part.height > 0).then_some(part))
+        };
+        parts.into_iter().flatten()
+    }
+
     pub(crate) fn is_near(self, other: Self) -> bool {
         let texels = |region: Self| u64::from(region.width) * u64::from(region.height);
         texels(self.around(other)) <= texels(self) + texels(other) + TEXELS_FOR_A_REGION
@@ -158,6 +198,36 @@ mod tests {
             height: 1,
         };
         texels.write(region, iter::once(&vec![level; width as usize][..]));
+    }
+
+    #[test]
+    fn the_parts_outside_of_others_are_those_that_none_of_them_has() {
+        let whole = TexelRegion::from([2, 3, 9, 8]);
+        let texels = |regions: &[TexelRegion]| {
+            let mut all = Vec::new();
+            for region in regions {
+                let rows = region.y..region.y + region.height;
+                let row = region.x..region.x + region.width;
+                all.extend(rows.flat_map(|y| row.clone().map(move |x| [x, y])));
+            }
+            all.sort_unstable();
+            all
+        };
+        for others in [
+            vec![],
+            vec![[2, 3, 9, 8]],
+            vec![[0, 0, 40, 40]],
+            vec![[4, 5, 2, 2]],
+            vec![[0, 0, 4, 40], [9, 9, 1, 1]],
+            vec![[11, 3, 5, 5], [2, 11, 9, 1]],
+            vec![[3, 0, 2, 30], [0, 6, 30, 2], [6, 4, 9, 1]],
+        ] {
+            let others: Vec<_> = others.into_iter().map(TexelRegion::from).collect();
+            let covered = texels(&others);
+            let mut expected = texels(&[whole]);
+            expected.retain(|texel| !covered.contains(texel));
+            assert_eq!(texels(&whole.outside_of(&others)), expected, "{others:?}");
+        }
     }
 
     #[test]

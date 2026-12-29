@@ -61,8 +61,8 @@ impl SharedPixels for SurfacePixels {
             (bgra_surface(whole.width, whole.height)?, vec![whole])
         };
         let mut texels = Locked::to_write(&surface)?;
-        for region in &stale {
-            for (to, from) in texels.rows_mut(*region).zip(shown.rows(*region)) {
+        for region in stale.iter().flat_map(|stale| stale.outside_of(regions)) {
+            for (to, from) in texels.rows_mut(region).zip(shown.rows(region)) {
                 to.copy_from_slice(from);
             }
         }
