@@ -3,6 +3,7 @@
 
 use aratu_shell::{Autofill, Cx};
 
+use super::typing::EditOutcome;
 use crate::clock;
 use crate::headless::filling;
 use crate::host::Host;
@@ -12,12 +13,16 @@ pub(crate) struct FormHooks {
     pub(crate) purpose: fn(&Host) -> Autofill,
     pub(crate) follow: fn(&mut Host),
     pub(crate) tell: fn(&mut Cx),
+    pub(crate) fill_in: fn(&mut Host, u32, &str) -> EditOutcome,
+    pub(crate) focus: fn(&mut Host, u32),
 }
 
 pub(crate) const ALL: &FormHooks = &FormHooks {
     purpose: Host::purpose_of_focused,
     follow: Host::follow_form,
     tell,
+    fill_in: Host::fill_in,
+    focus: Host::focus_numbered,
 };
 
 fn tell(_cx: &mut Cx) {

@@ -59,6 +59,12 @@ pub(crate) fn without_secrets(input: &Input) -> Input {
     match input {
         Input::Text(text) if is_secret_written() => Input::Text(hidden(text)),
         Input::Compose(text) if is_secret_written() => Input::Compose(hidden(text)),
+        Input::Fill { field, text } if read(|host| host.is_secret_numbered(*field)) => {
+            Input::Fill {
+                field: *field,
+                text: hidden(text),
+            }
+        }
         Input::Edit(state) if is_secret_written() => {
             let letters = |byte: usize| state.text[..byte].chars().count();
             let composing = state.composing.as_ref();
@@ -96,8 +102,21 @@ pub(crate) fn restore(state: EditState) {
     apply_outcome(edited);
 }
 
+pub(crate) fn fill_in(field: u32, text: &str) {
+    if let Some(hooks) = read(|host| host.fields.hooks) {
+        let edited = with(|host| (hooks.fill_in)(host, field, text));
+        apply_outcome(edited);
+    }
+}
+
 pub(crate) fn take_form_events() -> Vec<FormEvent> {
     keeping_rest(Host::take_form_events)
+}
+
+pub(crate) fn focus(field: u32) {
+    if let Some(hooks) = read(|host| host.fields.hooks) {
+        with(|host| (hooks.focus)(host, field));
+    }
 }
 
 pub(super) fn apply_outcome(edited: EditOutcome) {

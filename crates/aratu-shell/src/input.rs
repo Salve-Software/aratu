@@ -105,6 +105,13 @@ pub enum Input {
     Text(String),
     Compose(String),
     Edit(EditState),
+    /// The phone filled in a field, which need not have the focus.
+    Fill {
+        field: u32,
+        text: String,
+    },
+    /// The phone went on to another field by itself, as after it filled in some.
+    FocusField(u32),
     /// A native view took the keyboard from the focused field.
     FocusLost,
     MenuClosed,

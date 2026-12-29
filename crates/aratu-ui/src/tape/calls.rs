@@ -141,6 +141,15 @@ impl Writer {
             Input::FocusLost => self.byte(19),
             Input::MenuClosed => self.byte(20),
             Input::Woken => self.byte(21),
+            Input::Fill { field, text } => {
+                self.byte(22);
+                self.number((*field).into());
+                self.text(text);
+            }
+            Input::FocusField(field) => {
+                self.byte(23);
+                self.number((*field).into());
+            }
         }
     }
 
@@ -311,6 +320,11 @@ impl Reader<'_> {
             19 => Input::FocusLost,
             20 => Input::MenuClosed,
             21 => Input::Woken,
+            22 => Input::Fill {
+                field: u32::try_from(self.number()?).ok()?,
+                text: self.text()?,
+            },
+            23 => Input::FocusField(u32::try_from(self.number()?).ok()?),
             _ => return None,
         })
     }
@@ -429,6 +443,11 @@ mod tests {
             Input::FocusLost,
             Input::MenuClosed,
             Input::Woken,
+            Input::FocusField(7),
+            Input::Fill {
+                field: 3,
+                text: "ana".into(),
+            },
         ];
         for pointer in [Pointer::Mouse, Pointer::Touch(0), Pointer::Touch(u32::MAX)] {
             all.push(Input::Down { x, y, pointer });

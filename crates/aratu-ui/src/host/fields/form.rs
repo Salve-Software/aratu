@@ -6,6 +6,7 @@ use aratu_scene::Rect;
 use aratu_shell::{Autofill, FillableField, FormEvent};
 
 use super::Fields;
+use super::typing::EditOutcome;
 use crate::host::Host;
 
 struct Told {
@@ -227,5 +228,32 @@ impl Host {
         let within = |from: f32, room: f32| from.min(room - 1.0).max(0.0);
         let (width, height, _) = self.view;
         [within(x, width), within(y, height), w.max(1.0), h.max(1.0)]
+    }
+
+    fn field_numbered(&self, number: u32) -> Option<usize> {
+        let mut fields = self.fields.by_node.iter();
+        let (node, _) = fields.find(|(_, field)| field.number == Some(number))?;
+        Some(*node)
+    }
+
+    pub(crate) fn is_secret_numbered(&self, number: u32) -> bool {
+        let node = self.field_numbered(number);
+        node.is_none_or(|node| self.fields[node].secure)
+    }
+
+    pub(super) fn fill_in(&mut self, number: u32, text: &str) -> EditOutcome {
+        let node = self.field_numbered(number);
+        let target = node.map(|node| self.node_ref(node));
+        target.map_or_else(EditOutcome::default, |target| {
+            self.replace_text(target, text)
+        })
+    }
+
+    pub(super) fn focus_numbered(&mut self, number: u32) {
+        if let Some(node) = self.field_numbered(number)
+            && !self.takes_no_fingers(node)
+        {
+            self.focus_field(node);
+        }
     }
 }
