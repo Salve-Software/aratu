@@ -1,26 +1,9 @@
 // Tests the `browser` example from inside its process: the position of the web view, who gets the
 // touches over it, and what the app draws on top.
-#import <WebKit/WebKit.h>
-
-#import "../../aratu-metal/tests/app_test.h"
-#import "../../aratu-metal/tests/touches.h"
-
-@interface WKWebView (Testing)
-- (void)_killWebContentProcess;
-@end
-
-static WKWebView *webView(void) {
-    return (WKWebView *)findView(aratuView(), ^BOOL(UIView *view) {
-        return [view isKindOfClass:WKWebView.class];
-    });
-}
+#import "page_test.h"
 
 static CGRect webViewFrame(void) {
     return [webView() convertRect:webView().bounds toView:aratuView()];
-}
-
-static CGPoint center(CGRect rect) {
-    return CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
 }
 
 static UIView *viewAt(CGPoint point) {
@@ -95,19 +78,6 @@ static UIAlertController *shownDialog(void) {
     return isDialog ? (UIAlertController *)shown : nil;
 }
 
-static NSString *resultOf(NSString *script) {
-    __block NSString *result;
-    dispatch_semaphore_t isDone = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [webView() evaluateJavaScript:script completionHandler:^(id value, __unused NSError *error) {
-            result = [value description];
-            dispatch_semaphore_signal(isDone);
-        }];
-    });
-    dispatch_semaphore_wait(isDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-    return result;
-}
-
 static void tapButton(NSString *title) {
     __block UIWindow *window;
     __block CGPoint point;
@@ -146,23 +116,6 @@ static void testDialogs(void) {
     answerDialog(@"confirm('Leave?')", nil, @"Cancel", @"false");
     answerDialog(@"prompt('Name?', 'Crab')", @"Heron", @"OK", @"Heron");
     answerDialog(@"prompt('Name?', 'Crab')", nil, @"Cancel", @"null");
-}
-
-static UITextField *editorOfApp(void) {
-    return (UITextField *)findView(aratuView(), ^BOOL(UIView *view) {
-        return [NSStringFromClass(view.class) isEqualToString:@"AratuEditor"];
-    });
-}
-
-static void tapAddress(void) {
-    __block CGPoint point;
-    __block UIWindow *window;
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        point = center([elementLabeled(@"Search the web by address") accessibilityFrame]);
-        window = aratuView().window;
-    });
-    tap(window, point);
-    waitUntil(@"the address has the keyboard", ^BOOL { return editorOfApp().isFirstResponder; });
 }
 
 static void tapFieldOfPage(void) {
@@ -212,12 +165,6 @@ static void testLostProcess(void) {
     });
 }
 
-static void activate(NSString *label) {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        [elementLabeled(label) accessibilityActivate];
-    });
-}
-
 static void testScroll(void) {
     NSString *wayUp = @"Scroll to the top";
     check(@"at the top there is no way up", ^BOOL { return elementLabeled(wayUp) == nil; });
@@ -225,6 +172,7 @@ static void testScroll(void) {
         webView().scrollView.contentOffset = CGPointMake(0, 500);
         return elementLabeled(wayUp) != nil;
     });
+    waitForResult(@"scrollY", @"500");
     activate(wayUp);
     waitUntil(@"the way up leads there and goes", ^BOOL {
         return webView().scrollView.contentOffset.y < 1 && elementLabeled(wayUp) == nil;
@@ -242,8 +190,11 @@ static void testFailure(void) {
     waitUntil(@"and tells it again after another attempt", ^BOOL {
         return !webView().isLoading && elementLabeled(refused) != nil;
     });
-    dispatch_sync(dispatch_get_main_queue(), ^{ [webView() reload]; });
-    waitUntil(@"until something else loads", ^BOOL { return elementLabeled(failure) == nil; });
+    activate(@"Load again");
+    waitUntil(@"until the page before it is loaded again", ^BOOL {
+        return elementLabeled(failure) == nil && !webView().isLoading;
+    });
+    waitForResult(@"document.title", @"The mangrove");
 }
 
 static void runTests(void) {

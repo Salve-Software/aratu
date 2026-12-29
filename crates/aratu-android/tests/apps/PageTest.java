@@ -7,20 +7,14 @@ import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 
-import java.util.function.Supplier;
-
 /** Scrolls the page of the `browser` example, and opens one that does not load. */
-public final class PageTest extends AppTest {
+public final class PageTest extends BrowserTest {
     private static final String WAY_UP = "Scroll to the top";
     private static final String LAST_LINK = "Back to the top";
     private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
     private static final int TIMES_OPENED = 2;
     private static final int LEAST_HEIGHT = 500;
     private static final int MARGIN = 20;
-
-    public PageTest() {
-        super("dev.aratu.browser");
-    }
 
     @Override
     protected void runTests() {
@@ -69,16 +63,6 @@ public final class PageTest extends AppTest {
         check("back is for the app while the page has the focus", true);
     }
 
-    private void tapInPage(Supplier<AccessibilityNodeInfo> find) {
-        waitFor("something of the page", find)
-                .performAction(AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
-        Rect window = boundsOf(page());
-        tap(boundsOf(waitFor("it to be seen", () -> {
-            AccessibilityNodeInfo node = find.get();
-            return node != null && boundsOf(node).bottom < window.bottom ? node : null;
-        })));
-    }
-
     private boolean canGoBack() {
         AccessibilityNodeInfo button = findText("Back");
         return button != null && button.isEnabled();
@@ -90,11 +74,6 @@ public final class PageTest extends AppTest {
             page.getBoundsInScreen(bounds);
         }
         return bounds.height() > LEAST_HEIGHT;
-    }
-
-    private AccessibilityNodeInfo page() {
-        return findFirst(node -> node.isScrollable()
-                && "android.webkit.WebView".contentEquals(node.getClassName()));
     }
 
     private AccessibilityNodeInfo field(boolean hasKeyboard) {

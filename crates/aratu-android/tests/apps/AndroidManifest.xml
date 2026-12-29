@@ -37,6 +37,9 @@
         android:name=".PageTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".PageApartTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".AppearanceTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
