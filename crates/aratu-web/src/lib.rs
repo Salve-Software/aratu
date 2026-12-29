@@ -19,6 +19,8 @@ mod rules;
 mod script;
 mod source;
 mod test_browser;
+#[cfg(test)]
+mod tests;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod unsupported;
 mod view;
