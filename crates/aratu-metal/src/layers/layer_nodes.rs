@@ -13,6 +13,7 @@ use crate::boxes::{self, ColorCache, Paints};
 use crate::pages::{NewText, Pages};
 use crate::rounding;
 use crate::runs::Runs;
+use crate::shapes::Shapes;
 
 // In screens on each side of what is in sight: made at once, made in the frames that follow, and
 // let go beyond it.
@@ -47,6 +48,8 @@ impl Resources<'_> {
 pub(super) struct LayerNodes {
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
+    hides_pictures: bool,
+    shapes: Shapes,
     pub(super) runs: Runs,
     is_ahead_of: Option<Rect>,
     is_stretching: bool,
@@ -58,6 +61,8 @@ impl LayerNodes {
         Self {
             quads: Nodes::made_in_sight(container, 0.0),
             pictures: Nodes::new(container, PICTURES),
+            hides_pictures: false,
+            shapes: Shapes::default(),
             runs: Runs::new(container, TEXT),
             is_ahead_of: None,
             is_stretching: false,
@@ -124,6 +129,7 @@ impl LayerNodes {
         }
         self.make_what_is_near(layer, resources, stats);
         self.quads.attach_new();
+        self.show_pictures_or_shapes();
     }
 
     fn sync_quads(
@@ -241,6 +247,29 @@ impl LayerNodes {
         layer.pictures.flush_styles(|first, styles| {
             pictures.set_styles(first, styles, stretch, (images, surfaces, *scale), stats);
         });
+    }
+
+    pub(super) fn follow_shapes(
+        &mut self,
+        layer: &Layer,
+        has_changed: bool,
+        resources: &mut Resources<'_>,
+    ) {
+        if has_changed || self.shapes.are_shown() && layer.shapes().is_none() {
+            let place = (&*self.pictures.container, PICTURES);
+            (self.shapes).follow(layer, place, resources.colors, resources.scale);
+            self.show_pictures_or_shapes();
+        }
+    }
+
+    fn show_pictures_or_shapes(&mut self) {
+        let has_shapes = self.shapes.are_shown();
+        if has_shapes || self.hides_pictures {
+            let opacity = if has_shapes { 0.0 } else { 1.0 };
+            let pictures = self.pictures.iter();
+            pictures.for_each(|(_, picture)| picture.layer.setOpacity(opacity));
+            self.hides_pictures = has_shapes;
+        }
     }
 
     pub(super) fn show_runs(

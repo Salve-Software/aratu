@@ -175,7 +175,7 @@ impl<S> Group<S> {
 }
 
 pub(crate) struct Nodes<S> {
-    container: Retained<CALayer>,
+    pub(super) container: Retained<CALayer>,
     lowest: f64,
     shift: u32,
     waits_for_sight: bool,

@@ -25,7 +25,8 @@ enum Content {
 
 fn is_one_box(layer: &Layer) -> bool {
     let is_alone = layer.quads.slots() <= 1 && layer.pictures.is_empty() && layer.glyphs.is_empty();
-    is_alone && !layer.quads.styles().first().is_some_and(is_gradient)
+    let is_plain = !layer.quads.styles().first().is_some_and(is_gradient);
+    is_alone && is_plain && layer.shapes().is_none()
 }
 
 fn first_rect(layer: &Layer) -> Rect {
@@ -55,7 +56,9 @@ impl Shown {
         resources: &mut Resources<'_>,
         stats: &mut SyncStats,
     ) {
-        if has_new_content && matches!(self.content, Content::Box(_)) && !is_one_box(layer) {
+        let shapes_changed = layer.take_shapes_change();
+        let has_more = has_new_content || track_changed || shapes_changed;
+        if has_more && matches!(self.content, Content::Box(_)) && !is_one_box(layer) {
             self.make_room(before);
             track_changed |= layer.track().is_some();
         }
@@ -86,6 +89,7 @@ impl Shown {
             Content::Box(_) => {}
             Content::Nodes(nodes) => {
                 nodes.sync(layer, &change, has_new_content, resources, stats);
+                nodes.follow_shapes(layer, track_changed || shapes_changed, resources);
             }
         }
         if track_changed && let Some(along) = self.holder.follow_stretch(layer, resources.scale) {

@@ -38,7 +38,7 @@ impl SceneLayer {
             layer.forget_changes();
             return NewText::default();
         }
-        if was_blank || has_new_content(layer) {
+        if was_blank || has_new_content(layer) || layer.shapes().is_some() {
             self.content = content_of(layer);
         }
         if was_blank && let Some(shown) = &mut self.shown {
@@ -176,7 +176,8 @@ impl SceneLayer {
 }
 
 fn is_bare(layer: &Layer) -> bool {
-    layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty()
+    let is_empty = layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty();
+    is_empty && layer.shapes().is_none()
 }
 
 fn has_new_content(layer: &Layer) -> bool {

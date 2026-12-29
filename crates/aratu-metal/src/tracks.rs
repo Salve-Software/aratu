@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use aratu_scene::{Rect, Track};
+use aratu_scene::{Rect, Rgba, Track};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{Encode, Message};
@@ -56,14 +56,14 @@ impl<'t> Timing<'t> {
         }
     }
 
-    fn tolerance(&self) -> f64 {
+    pub(crate) fn tolerance(&self) -> f64 {
         TOLERANCE / self.scale
     }
 }
 
 // It goes to a value until a step, which is another one while it waits for a cut.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Segment {
+pub(crate) struct Segment {
     to: usize,
     value: usize,
     heights: [f64; 2],
@@ -85,12 +85,14 @@ fn ease([first, second]: [f64; 2], time: f64) -> f64 {
 }
 
 // Least squares over the control heights of a cubic Bezier curve whose time is linear.
-fn fit_curve<const N: usize>(path: &[[f64; N]]) -> Option<[f64; 2]> {
-    let (start, end) = (path[0], path[path.len() - 1]);
+fn fit_curve<P: AsRef<[f64]>>(path: &[P]) -> Option<[f64; 2]> {
+    let place = |step: usize| path[step].as_ref();
+    let (start, end) = (place(0), place(path.len() - 1));
     let mut inner_steps = 1..path.len() - 1;
     let time_at = |step: usize| step as f64 / (path.len() - 1) as f64;
-    let distance: [f64; N] = std::array::from_fn(|axis| end[axis] - start[axis]);
-    let squared_length: f64 = distance.iter().map(|side| side * side).sum();
+    let axes = 0..start.len();
+    let distance = |axis: usize| end[axis] - start[axis];
+    let squared_length: f64 = axes.clone().map(|axis| distance(axis).powi(2)).sum();
     let mut heights = LINEAR;
     if squared_length > 0.0 {
         let mut diagonal = [1e-9; 2];
@@ -100,8 +102,10 @@ fn fit_curve<const N: usize>(path: &[[f64; N]]) -> Option<[f64; 2]> {
             let time = time_at(step);
             let left = 1.0 - time;
             let weights = [3.0 * time * left * left, 3.0 * time * time * left];
-            let deviation = |axis: usize| path[step][axis] - start[axis] - distance[axis] * time;
-            let ahead: f64 = (0..N).map(|axis| distance[axis] * deviation(axis)).sum();
+            let there = place(step);
+            let deviation = |axis: usize| there[axis] - start[axis] - distance(axis) * time;
+            let ahead = axes.clone().map(|axis| distance(axis) * deviation(axis));
+            let ahead: f64 = ahead.sum();
             for side in [0, 1] {
                 diagonal[side] += weights[side] * weights[side];
                 target[side] += weights[side] * ahead / squared_length;
@@ -113,8 +117,9 @@ fn fit_curve<const N: usize>(path: &[[f64; N]]) -> Option<[f64; 2]> {
         heights[1] += (target[1] * diagonal[0] - target[0] * cross) / determinant;
     }
     let is_close = inner_steps.all(|step| {
-        let eased = ease(heights, time_at(step));
-        (0..N).all(|axis| (start[axis] + distance[axis] * eased - path[step][axis]).abs() <= 1.0)
+        let (eased, there) = (ease(heights, time_at(step)), place(step));
+        let mut axes = axes.clone();
+        axes.all(|axis| (start[axis] + distance(axis) * eased - there[axis]).abs() <= 1.0)
     });
     is_close.then_some(heights)
 }
@@ -126,19 +131,23 @@ fn fit_segments<const N: usize>(
 ) -> Vec<Segment> {
     let scaled = |place: &[f64; N]| std::array::from_fn(|at| place[at] / tolerance[at]);
     let path: Vec<[f64; N]> = path.iter().map(scaled).collect();
+    fit_between(&path, cuts)
+}
+
+pub(crate) fn fit_between<P: AsRef<[f64]>>(path: &[P], cuts: &[u32]) -> Vec<Segment> {
     let mut found = Vec::new();
     let mut from = 0;
     for cut in cuts.iter().map(|cut| *cut as usize) {
-        fit_stretch(&path, from..cut, &mut found);
+        fit_stretch(path, from..cut, &mut found);
         found.push(Segment::straight(cut + 1, cut));
         found.push(Segment::straight(cut + 1, cut + 1));
         from = cut + 1;
     }
-    fit_stretch(&path, from..path.len() - 1, &mut found);
+    fit_stretch(path, from..path.len() - 1, &mut found);
     found
 }
 
-fn fit_stretch<const N: usize>(path: &[[f64; N]], steps: Range<usize>, found: &mut Vec<Segment>) {
+fn fit_stretch<P: AsRef<[f64]>>(path: &[P], steps: Range<usize>, found: &mut Vec<Segment>) {
     let (mut from, last) = (steps.start, steps.end);
     while from < last {
         let mut best = Segment::straight(from + 1, from + 1);
@@ -188,7 +197,7 @@ fn segments_along<T: Copy, const N: usize>(
     moves.then(|| fit_segments(&path, tolerance, cuts))
 }
 
-fn play_segments<T: Copy>(
+pub(crate) fn play_segments<T: Copy>(
     node: &CALayer,
     property: &str,
     values: &[T],
@@ -298,6 +307,29 @@ pub(crate) fn play_radii(node: &CALayer, radii: &[f64], timing: Timing) {
     );
 }
 
+pub(crate) fn play_widths(node: &CALayer, property: &str, widths: &[f32], timing: Timing) {
+    let boxed = |width| to_number(f64::from(width));
+    let numbers = |width| [f64::from(width)];
+    let tolerance = [timing.tolerance()];
+    play(node, property, widths, numbers, tolerance, boxed, timing);
+}
+
+pub(crate) fn play_colors(
+    node: &CALayer,
+    property: &str,
+    colors: &[Rgba],
+    boxed: impl Fn(Rgba) -> Retained<AnyObject>,
+    timing: Timing,
+) {
+    let numbers = |color: Rgba| color.0.map(f64::from);
+    play(node, property, colors, numbers, [1.0; 4], boxed, timing);
+}
+
+pub(crate) fn to_object<T: AsRef<CFType>>(value: &T) -> Retained<AnyObject> {
+    let value: &AnyObject = value.as_ref().as_ref();
+    value.retain()
+}
+
 pub(crate) fn play_shadows(
     node: &CALayer,
     sizes: &[Rect],
@@ -347,7 +379,7 @@ pub(crate) fn stop_sizes(node: &CALayer) {
     remove(node, &[BOUNDS, RADIUS, SHADOW, PATH, CONTENTS_RECT]);
 }
 
-fn remove(node: &CALayer, properties: &[&str]) {
+pub(crate) fn remove(node: &CALayer, properties: &[&str]) {
     for property in properties {
         node.removeAnimationForKey(&NSString::from_str(property));
     }
