@@ -201,7 +201,7 @@ impl Player {
             };
             let shown = shown.absolute().left(0.0).top(0.0);
             if sprite.space == ROOT {
-                shown.fill()
+                shown.fill().mapped(Affine::default().0)
             } else {
                 let (player, own) = (Rc::clone(self), picture.map);
                 let [width, height] = picture.size;
