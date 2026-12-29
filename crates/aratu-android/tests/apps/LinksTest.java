@@ -1,10 +1,13 @@
 package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 
 /** Opens addresses from the `services` example, one of which no app takes, and one that it takes itself. */
 public final class LinksTest extends ServicesTest {
     private static final String OWN = "https://services.aratu.example/boats/3";
+    private static final int FROM_THE_LIST_OF_OPEN_APPS =
+            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY;
 
     @Override
     protected void runTests() {
@@ -20,8 +23,19 @@ public final class LinksTest extends ServicesTest {
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
 
         shell("pm set-app-links --package " + app + " 1 all");
-        shell("am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d " + OWN);
+        startWithOwnAddress("");
         waitFor("the app with its address", () -> findText("Opened by " + OWN));
         check("an address of its site opens the app", isInFront());
+
+        shell("am force-stop " + app);
+        waitFor("its end", () -> isInFront() ? null : ui.getRootInActiveWindow());
+        startWithOwnAddress("-f " + FROM_THE_LIST_OF_OPEN_APPS);
+        waitFor("the app once more", () -> findText("Services"));
+        check("the first address is not opened again", findText("Opened by " + OWN) == null);
+    }
+
+    private void startWithOwnAddress(String flags) {
+        shell("am start " + flags + " -a android.intent.action.VIEW"
+                + " -c android.intent.category.BROWSABLE -d " + OWN);
     }
 }

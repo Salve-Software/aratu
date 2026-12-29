@@ -239,8 +239,11 @@ public final class AratuDelegate {
         }
     }
 
+    // The list of the apps that were open has the first intent of each, whose link was opened long ago.
     private static String linkOf(Intent intent) {
-        boolean hasLink = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
+        boolean isOld = intent == null
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        boolean hasLink = !isOld && Intent.ACTION_VIEW.equals(intent.getAction());
         return hasLink ? intent.getDataString() : null;
     }
 
