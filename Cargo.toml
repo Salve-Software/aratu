@@ -165,6 +165,12 @@ zerofrom-derive = { opt-level = 0 }
 [profile.release]
 lto = "thin"
 
+# For an app that is only to be packed, as in a check. It is neither small nor fast.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+lto = "off"
+
 [profile.ship]
 inherits = "release"
 lto = "fat"
