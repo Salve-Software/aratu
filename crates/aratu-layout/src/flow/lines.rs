@@ -339,6 +339,12 @@ impl Flow<'_> {
         [left + right, top + bottom]
     }
 
+    pub(super) fn is_under_a_row(&self, node: usize) -> bool {
+        let style = self.styles.common(node);
+        let still_covers = style.in_flow() && style.margins.cover_any();
+        still_covers && self.nodes[node].marks.has(Marks::UNDER_A_ROW)
+    }
+
     fn note_row_above(
         &mut self,
         child: usize,
@@ -347,8 +353,9 @@ impl Flow<'_> {
     ) {
         let is_under = match before {
             Some(before) => before.stacking.ends_in_row(),
-            None => slot(self.nodes[child].parent)
-                .is_some_and(|parent| self.nodes[parent].marks.has(Marks::UNDER_A_ROW)),
+            None => {
+                slot(self.nodes[child].parent).is_some_and(|parent| self.is_under_a_row(parent))
+            }
         };
         let is_under = is_under && around.may_be_covered();
         if self.nodes[child].marks.has(Marks::UNDER_A_ROW) == is_under {

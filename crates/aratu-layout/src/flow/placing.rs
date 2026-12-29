@@ -359,8 +359,7 @@ impl Flow<'_> {
             next = self.nodes[child].next;
             let asks = self.style(child);
             let is_line = asks.margins.cover_above() && !asks.margins.cover_sides();
-            let is_under_a_row = || self.nodes[node].marks.has(Marks::UNDER_A_ROW);
-            if asks.hidden || asks.absolute && is_line && !is_under_a_row() {
+            if asks.hidden || asks.absolute && is_line && !self.is_under_a_row(node) {
                 self.collapse(child);
             } else if asks.absolute {
                 self.place_absolute(child, asks, style, size);
