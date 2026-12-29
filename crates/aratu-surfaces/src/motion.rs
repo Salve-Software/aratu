@@ -7,7 +7,7 @@ use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
 use crate::arrangement::Leader;
 use crate::scaled::ScaledByApp;
-use crate::space::{Space, as_large_as_both, differs_in_size_only, growth_between};
+use crate::space::{Space, UNSCALED, as_large_as_both, differs_in_size_only, growth_between};
 use crate::view::{Ahead, View};
 
 const SMALLEST_LARGE_PART: u64 = 16;
@@ -36,7 +36,9 @@ pub(crate) struct Motion {
 
 // What a layer or a scroll view has to show, in its own points.
 pub(crate) struct Extent {
-    bounds: Rect,
+    pub(crate) bounds: Rect,
+    pub(crate) is_in_sight: bool,
+    pub(crate) is_near: bool,
     scrolls: [bool; 2],
     is_large: bool,
     is_drawn_again: bool,
@@ -84,9 +86,12 @@ impl Extent {
         place: &Placement,
         view: &View<'_>,
     ) -> Self {
-        let (shown, reached) = (view.shown(bounds, place), view.reached(bounds, place));
+        let reached = view.reached(bounds, place);
+        let shown = view.cut(reached.clone(), place);
         Self {
             bounds,
+            is_in_sight: view.has_in_sight(&shown),
+            is_near: !reached.within(&view.near).is_empty(),
             scrolls: [
                 is_past(&shown.across, &reached.across),
                 is_past(&shown.down, &reached.down),
@@ -101,6 +106,8 @@ impl Extent {
         let shown = shown.unwrap_or_default();
         Self {
             bounds: shown.at(shown.x - x, shown.y - y),
+            is_in_sight: true,
+            is_near: true,
             scrolls: scroll_view.scrolls,
             is_large: true,
             is_drawn_again: false,
@@ -252,37 +259,46 @@ impl Motion {
     }
 
     fn goes_somewhere(&self) -> bool {
-        let stays = Placement::default();
-        (self.steps().iter()).any(|step| !is_same_step(step, &[stays; 2]))
+        match &self.ahead {
+            Some(ahead) => ahead.iter().any(|later| is_a_step([&self.place, later])),
+            None => is_a_step([&self.before, &self.place]),
+        }
     }
 
-    fn steps(&self) -> [[Placement; 2]; 3] {
-        match self.ahead {
-            Some(ahead) => ahead.map(|later| [self.place, later]),
-            None => [[self.before, self.place], [self.place; 2], [self.place; 2]],
+    fn step(&self, at: usize) -> [&Placement; 2] {
+        match &self.ahead {
+            Some(ahead) => [&self.place, &ahead[at]],
+            None if at == 0 => [&self.before, &self.place],
+            None => [&self.place; 2],
         }
     }
 
     fn moves_along(&self, lead: &Self) -> bool {
-        let (own, of_lead) = (self.steps(), lead.steps());
-        own.iter()
-            .zip(&of_lead)
-            .all(|(own, lead)| is_same_step(own, lead))
+        let is_on_a_track = self.ahead.is_some() || lead.ahead.is_some();
+        let steps = if is_on_a_track { 3 } else { 1 };
+        (0..steps).all(|at| is_same_step(self.step(at), lead.step(at)))
     }
 }
 
-fn is_same_step(own: &[Placement; 2], lead: &[Placement; 2]) -> bool {
+fn is_a_step([from, to]: [&Placement; 2]) -> bool {
+    let ([old_x, old_y], [x, y]) = (position(from), position(to));
+    (x - old_x).abs() >= SAME_POSITION
+        || (y - old_y).abs() >= SAME_POSITION
+        || (from.opacity - to.opacity).abs() >= SAME_OPACITY
+}
+
+fn is_same_step(own: [&Placement; 2], lead: [&Placement; 2]) -> bool {
     let growth =
-        |[from, to]: &[Placement; 2]| growth_between(from.transform.matrix, to.transform.matrix);
+        |[from, to]: [&Placement; 2]| growth_between(from.transform.matrix, to.transform.matrix);
     let grown = growth(lead);
     let beside = |at: usize, by: [f32; 2]| {
-        let ([x, y], [lead_x, lead_y]) = (position(&own[at]), position(&lead[at]));
+        let ([x, y], [lead_x, lead_y]) = (position(own[at]), position(lead[at]));
         [(x - lead_x) / by[0], (y - lead_y) / by[1]]
     };
-    let ([old_x, old_y], [x, y]) = (beside(0, [1.0; 2]), beside(1, grown));
+    let ([old_x, old_y], [x, y]) = (beside(0, UNSCALED), beside(1, grown));
     let shares = [0, 1].map(|at| own[at].opacity / lead[at].opacity.max(f32::EPSILON));
     (x - old_x).abs() < SAME_POSITION
         && (y - old_y).abs() < SAME_POSITION
-        && (grown == [1.0; 2] || growth(own) == grown)
+        && (grown == UNSCALED || growth(own) == grown)
         && (shares[0] - shares[1]).abs() < SAME_OPACITY
 }

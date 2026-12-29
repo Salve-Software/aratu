@@ -37,10 +37,14 @@ impl View<'_> {
     }
 
     pub(crate) fn shown(&self, bounds: Rect, place: &Placement) -> Area {
-        let reached = self.reached(bounds, place);
-        let clip = place.clip_rect();
-        let clip = clip.map(|clip| pixels_of(clip, self.scale()));
-        clip.map_or(reached.clone(), |clip| reached.within(&clip))
+        self.cut(self.reached(bounds, place), place)
+    }
+
+    pub(crate) fn cut(&self, reached: Area, place: &Placement) -> Area {
+        match place.clip_rect() {
+            Some(clip) => reached.within(&pixels_of(clip, self.scale())),
+            None => reached,
+        }
     }
 
     pub(crate) fn has_in_sight(&self, area: &Area) -> bool {
