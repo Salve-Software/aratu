@@ -4,12 +4,18 @@ name: Check
 on:
   pull_request:
   workflow_call:
+  # A pull request begins with what was kept of these branches, and never with what another one kept.
+  push:
+    branches: [main, develop]
+    paths: [Cargo.lock, .github/workflows/check.yml]
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 # The oldest Rust that is supported. The lints of a newer one are taken in with it.
