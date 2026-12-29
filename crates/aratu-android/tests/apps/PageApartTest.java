@@ -47,10 +47,8 @@ public final class PageApartTest extends BrowserTest {
         check("its end was seen", findText("Scroll to the end") == null);
         List<AccessibilityNodeInfo> fields = findAll(AccessibilityNodeInfo::isEditable);
         write(fields.get(fields.size() - 1), "Heron");
-        tapInPage(() -> findNamed("Sign"));
-        waitForText("Heron signed the visitors' book");
-        tapInPage(() -> findNamed("Out to the sea"));
-        waitForText(STOPPED + "mangrove:the-sea");
+        tapInPageUntil(() -> findText("Heron signed the visitors' book"), () -> findNamed("Sign"));
+        tapInPageUntil(() -> findText(STOPPED + "mangrove:the-sea"), () -> findNamed("Out to the sea"));
     }
 
     private void testPlaceInText() {
@@ -138,8 +136,7 @@ public final class PageApartTest extends BrowserTest {
             visit(server.harbor());
             waitUntil("it is there again", () -> server.visits > before
                     && findText("Visit " + server.visits) != null && findStopped() == null);
-            tapInPage(() -> findNamed("Leave by " + way));
-            waitFor("it to stop before " + way, this::findStopped);
+            tapInPageUntil(this::findStopped, () -> findNamed("Leave by " + way));
             waitForText("Leave by " + way);
             boolean mayBeAsked = way.equals("a form sent on");
             check(way + " does not lead out", mayBeAsked || !isAsked("/there", "host: localhost"));
