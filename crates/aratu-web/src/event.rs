@@ -32,7 +32,8 @@ pub(crate) struct Scrolled {
 }
 
 // How far down a page has been in sight since it arrived. A page that is laid out anew, as when the phone is
-// turned, has to be read again. One that was read stays so if it has other room by then, as when a button came.
+// turned, has to be read again. One that was read stays so if two fingers zoom it, which leaves its proportions,
+// or if it has other room by then, as when a button came.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Seen {
     down_to: f32,
@@ -43,10 +44,17 @@ pub(crate) struct Seen {
 impl Seen {
     pub(crate) fn with(self, now: Scrolled) -> Self {
         let [width, height] = now.content;
+        let zoomed = self.content[1] * width / self.content[0];
+        let is_zoomed = (zoomed - height).abs() <= ROUNDING + height / 1_000.0;
         let has_other_room = self.is_all() && self.room != now.shown;
         let is_laid_out_anew = self.content[0] != width || self.content[1] > height;
-        let is_unread = is_laid_out_anew && !has_other_room;
-        let before = if is_unread { 0.0 } else { self.down_to };
+        let before = if is_zoomed {
+            self.down_to / self.content[1] * height
+        } else if is_laid_out_anew && !has_other_room {
+            0.0
+        } else {
+            self.down_to
+        };
         let last_line = now.offset[1] + now.shown[1];
         let down_to = before.max(last_line).min(height);
         let is_read_still = has_other_room && down_to >= height - ROUNDING;
@@ -199,6 +207,22 @@ mod tests {
             let changed = Scrolled { content, ..TERMS };
             assert!(!seen.with(changed).is_all(), "{content:?}");
         }
+    }
+
+    #[test]
+    fn a_page_is_read_no_further_by_two_fingers() {
+        let zoomed = |down: f32| Scrolled {
+            offset: [0.0, down],
+            content: [512.0, 1_440.3],
+            ..TERMS
+        };
+        let half = Seen::default().with(TERMS).with(zoomed(0.0));
+        assert!(!half.is_all());
+        assert!(!half.with(zoomed(900.0)).is_all());
+        assert!(half.with(zoomed(960.0)).is_all());
+        let read = Seen::default().with(scrolled(420.0));
+        assert!(read.with(zoomed(0.0)).is_all());
+        assert!(read.with(zoomed(0.0)).with(TERMS).is_all());
     }
 
     #[test]

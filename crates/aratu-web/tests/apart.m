@@ -46,6 +46,10 @@ static void testWords(void) {
     resultOf(@"scrollTo(0, 0); 0");
     waitUntil(@"the page is back at its top", ^BOOL { return !isShown(@"Scroll to the top"); });
     check(@"its end was seen", ^BOOL { return !isShown(@"Scroll to the end"); });
+    dispatch_sync(dispatch_get_main_queue(), ^{ webView().scrollView.zoomScale = 1.5; });
+    waitForResult(@"String(visualViewport.scale)", @"1.5");
+    check(@"also if it is zoomed", ^BOOL { return !isShown(@"Scroll to the end"); });
+    dispatch_sync(dispatch_get_main_queue(), ^{ webView().scrollView.zoomScale = 1; });
     resultOf(@"let book = document.forms[0]; book.elements[0].value = 'Heron';"
               "book.elements[1].click(); 0");
     waitForLabel(@"Heron signed the visitors' book");
