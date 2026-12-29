@@ -41,7 +41,8 @@ impl Painted {
         now: &Drawing,
         rasterizer: &mut Rasterizer,
     ) -> Option<Self> {
-        if before.size != now.size || before.origin != now.origin {
+        let has_pixels = self.canvas.texels().len() == self.canvas.width * self.canvas.height;
+        if !has_pixels || before.size != now.size || before.origin != now.origin {
             return Self::new(now, self.scale, rasterizer);
         }
         let map = now.map_at(self.scale);
@@ -82,8 +83,7 @@ impl Painted {
     }
 
     pub fn size(&self) -> [u32; 2] {
-        let height = self.canvas.texels.len() / self.canvas.width;
-        [self.canvas.width, height].map(|side| side as u32)
+        [self.canvas.width, self.canvas.height].map(|side| side as u32)
     }
 
     /// Iterates over the parts that were painted last, each in pixels from its corner, and its size.
@@ -96,16 +96,27 @@ impl Painted {
 
     /// Returns premultiplied RGBA rows.
     pub fn bytes(&self) -> &[u8] {
-        self.canvas.texels.as_flattened()
+        &self.canvas.bytes
+    }
+
+    /// Takes the pixels out for something that shows them, until `take_back`. Without them, `update`
+    /// paints all of it.
+    pub fn lend(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.canvas.bytes)
+    }
+
+    /// Takes back what `lend` gave, to change it.
+    pub fn take_back(&mut self, bytes: Vec<u8>) {
+        self.canvas.bytes = bytes;
     }
 
     /// Iterates over the rows of a part, given as `changed` gives them.
     pub fn rows(&self, [corner, size]: [[u32; 2]; 2]) -> impl Iterator<Item = &[u8]> {
         let [left, top] = corner.map(|side| side as usize);
         let [width, height] = size.map(|side| side as usize);
-        let rows = self.canvas.texels.chunks_exact(self.canvas.width);
+        let rows = self.canvas.bytes.chunks_exact(4 * self.canvas.width);
         let rows = rows.skip(top).take(height);
-        rows.map(move |row| row[left..left + width].as_flattened())
+        rows.map(move |row| &row[4 * left..4 * (left + width)])
     }
 }
 
@@ -400,7 +411,7 @@ mod tests {
         let [left, top] = painted.corner().map(|side| side as usize);
         let rows = texels.chunks_exact_mut(view[0]).skip(top);
         let width = painted.canvas.width.min(view[0] - left);
-        for (row, painted) in rows.zip(painted.canvas.texels.chunks_exact(painted.canvas.width)) {
+        for (row, painted) in rows.zip(painted.canvas.texels().chunks_exact(painted.canvas.width)) {
             row[left..left + width].copy_from_slice(&painted[..width]);
         }
         texels

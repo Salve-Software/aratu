@@ -346,6 +346,32 @@ impl Images {
         true
     }
 
+    /// Takes the pixels out of an image to change them in place, copied if something else has them
+    /// too. The image is without any until `put_pixels`. Returns `None` if the system shares them.
+    pub fn take_pixels(&mut self, id: ImageId) -> Option<Vec<u8>> {
+        self.get(id)?;
+        match &mut self.slots[id.slot as usize].as_mut()?.pixels {
+            Pixels::Own(pixels) => Some(Arc::unwrap_or_clone(std::mem::take(pixels))),
+            Pixels::Shared(_) => None,
+        }
+    }
+
+    /// Puts back what `take_pixels` took, and has the backends get the regions that changed again.
+    /// Returns whether it could: not if there are more or fewer pixels than before.
+    pub fn put_pixels(&mut self, id: ImageId, pixels: Vec<u8>, changed: &[TexelRegion]) -> bool {
+        let is_as_long = |image: &Image| image.byte_len() == pixels.len();
+        if !self.get(id).is_some_and(is_as_long) {
+            return false;
+        }
+        if let Some(image) = &mut self.slots[id.slot as usize] {
+            image.pixels = Pixels::Own(Arc::new(pixels));
+        }
+        for region in changed {
+            self.note_update(id.slot, *region);
+        }
+        true
+    }
+
     fn note_update(&mut self, slot: u32, region: TexelRegion) {
         let of_image = |(other, _): &&(u32, TexelRegion)| *other == slot;
         let is_full = self.updates.iter().filter(of_image).count() == MOST_REGIONS;
@@ -507,6 +533,29 @@ mod tests {
         assert!(images.update(id, region(3, 0, 1, 1), [&[3; 4][..]]));
         assert_eq!(images.take_updates(), [(id.slot(), region(1, 0, 3, 3))]);
         assert!(!images.is_dirty());
+    }
+
+    #[test]
+    fn pixels_that_are_taken_out_come_back_changed_in_the_same_memory() {
+        let mut images = Images::default();
+        let id = images.insert(opaque(4, 2));
+        let address = images.get(id).expect("an image").address();
+        let mut pixels = images.take_pixels(id).expect("its own pixels");
+        pixels[..4].fill(7);
+        let first = TexelRegion::from([0, 0, 1, 1]);
+        assert!(images.put_pixels(id, pixels, &[first]));
+        let image = images.get(id).expect("an image").clone();
+        assert_eq!(
+            (image.address(), &image.pixels()[..5]),
+            (address, &[7, 7, 7, 7, 255][..])
+        );
+        assert_eq!(images.take_updates(), [(id.slot(), first)]);
+
+        let mut pixels = images.take_pixels(id).expect("a copy of them");
+        pixels.fill(9);
+        assert!(images.put_pixels(id, pixels, &[]));
+        assert_eq!(image.pixels()[..4], [7; 4], "another one keeps what it has");
+        assert!(!images.put_pixels(id, vec![0; 4], &[]), "too few");
     }
 
     #[test]
