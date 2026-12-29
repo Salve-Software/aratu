@@ -139,7 +139,7 @@ impl AndroidDevice {
         }
         let port = format!("tcp:{}", tool.port());
         run(self.adb(&sdk).args(["reverse", &port, &port]))?;
-        self.open(&sdk, identifier, tool)
+        self.open(&sdk, project, tool)
     }
 
     // The system opens an app again by itself when it is replaced while on the screen.
@@ -157,9 +157,10 @@ impl AndroidDevice {
         let _ = run(approve.args(["1", "all"]));
     }
 
-    fn open(&self, sdk: &Sdk, identifier: &str, tool: SocketAddr) -> Result<Child> {
+    fn open(&self, sdk: &Sdk, project: &Project, tool: SocketAddr) -> Result<Child> {
         run(self.adb(sdk).args(["logcat", "-b", "crash", "-c"]))?;
-        let activity = format!("{identifier}/dev.aratu.AratuActivity");
+        let identifier = &project.identifiers.android;
+        let activity = format!("{identifier}/{}", project.activity);
         let environment = format!(
             "{}={tool},TMPDIR=/data/data/{identifier}/cache",
             aratu_dev::ADDRESS_VARIABLE

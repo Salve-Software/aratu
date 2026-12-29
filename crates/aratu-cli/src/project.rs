@@ -21,6 +21,7 @@ use crate::{Platform, background_audio, rough_location};
 
 const FRAMEWORK: &str = "aratu";
 const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
+const ACTIVITY: &str = "dev.aratu.AratuActivity";
 pub(crate) const NAME: &str = "name";
 
 #[derive(Default, Deserialize)]
@@ -48,6 +49,7 @@ struct AndroidSettings {
     resources: Option<PathBuf>,
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
+    activity: Option<String>,
     sdks: Vec<String>,
     repositories: Vec<String>,
     placeholders: BTreeMap<String, String>,
@@ -203,6 +205,7 @@ pub(crate) struct Project {
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
+    pub(crate) activity: String,
     pub(crate) android_sdks: AndroidSdks,
     pub(crate) framework: String,
     pub(crate) objc: Vec<PathBuf>,
@@ -247,6 +250,7 @@ impl Project {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            activity: (settings.android.activity).unwrap_or_else(|| ACTIVITY.into()),
             android_sdks: AndroidSdks::default(),
             framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
             objc: Vec::new(),
@@ -569,6 +573,7 @@ pub(crate) mod tests {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            activity: ACTIVITY.into(),
             android_sdks: AndroidSdks::default(),
             framework: module_of(package),
             objc: Vec::new(),

@@ -35,6 +35,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{elements}", &project.application_elements)
         .replace("{icon}", icon_attribute(project))
         .replace("{theme}", launch::THEME)
+        .replace("{activity}", &project.activity)
         .replace("{orientation}", orientation_attribute(project))
         .replace("{identifier}", &project.identifiers.android)
         .replace("{build}", &project.build_number().to_string())
