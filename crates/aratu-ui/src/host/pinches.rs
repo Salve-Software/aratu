@@ -85,8 +85,9 @@ impl Host {
     }
 
     pub(super) fn start_pinch(&mut self) {
-        let touches = |finger: &&Finger| finger.pointer != Pointer::Mouse && finger.is_free();
-        let mut fingers = self.pointers.fingers.iter().rev().filter(touches);
+        let fingers = self.pointers.fingers.iter().rev();
+        let mut fingers =
+            fingers.filter(|finger| finger.pointer != Pointer::Mouse && finger.is_free());
         let (Some(last), Some(other), None) =
             (fingers.next(), fingers.next(), &self.pointers.pinch)
         else {

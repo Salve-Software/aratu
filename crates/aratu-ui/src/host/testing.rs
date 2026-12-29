@@ -374,7 +374,7 @@ pub(crate) fn drag_begin(scene: &Scene, x: f32, y: f32, at: f64) -> bool {
         let stopped = host.stop_scroll_under(&finger);
         let has_stopped = stopped.is_some();
         finger.drag = stopped.or_else(|| host.start_drag(finger.hit, [x, y], true, at));
-        host.pointers.fingers = vec![finger];
+        host.pointers.fingers = vec![Box::new(finger)];
         has_stopped
     })
 }

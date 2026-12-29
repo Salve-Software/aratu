@@ -119,8 +119,7 @@ impl Host {
 
     pub(crate) fn let_go_of(&mut self, pane: usize) {
         let mut fingers = self.pointers.fingers.iter_mut();
-        let follows = |finger: &&mut Finger| finger.scrolled_pane() == Some(pane);
-        if let Some(finger) = fingers.find(follows) {
+        if let Some(finger) = fingers.find(|finger| finger.scrolled_pane() == Some(pane)) {
             finger.drag = None;
         }
     }
