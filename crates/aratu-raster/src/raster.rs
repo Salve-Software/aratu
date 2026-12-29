@@ -3,7 +3,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use aratu_render::{BoxPlan, ChangeTracker, LayerMirror, SceneChanges, SceneMirror, Viewport};
+use aratu_render::{
+    BoxPlan, ChangeTracker, LayerChange, LayerMirror, PageBounds, SceneChanges, SceneMirror,
+    Viewport,
+};
 use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene};
 
 use crate::canvas::{Area, Surface};
@@ -15,10 +18,43 @@ use crate::shadows::ShadowMasks;
 #[derive(Default)]
 pub struct Raster {
     pub(crate) scene: SceneMirror,
-    pub(crate) plans: Vec<Arc<BoxPlan>>,
+    pub(crate) plans: Vec<Arc<LayerPlan>>,
     pub(crate) holes: Vec<u32>,
     pub(crate) masks: Vec<ShadowMasks>,
     tracker: ChangeTracker,
+}
+
+// Where the items of a layer are, for most of them to be passed over.
+#[derive(Clone, Default)]
+pub(crate) struct LayerPlan {
+    pub(crate) boxes: BoxPlan,
+    pub(crate) pictures: PageBounds,
+    pub(crate) glyphs: PageBounds,
+}
+
+impl LayerPlan {
+    fn is_changed_by(&self, change: &LayerChange<'_>) -> bool {
+        !change.quads.is_nothing(self.boxes.slots())
+            || !change.pictures.is_nothing(self.pictures.slots())
+            || !change.glyphs.is_nothing(self.glyphs.slots())
+    }
+
+    fn follow(&mut self, change: &LayerChange<'_>, layer: &LayerMirror, viewport: Viewport) {
+        let quads = &layer.quads;
+        self.boxes.resize(quads.rects().len());
+        for update in change.quads.runs() {
+            let slots = update.run.slots.clone();
+            let (rects, styles) = (&quads.rects()[slots.clone()], &quads.styles()[slots]);
+            (self.boxes).update_pages(update.run.slots.start, rects, styles, viewport);
+        }
+        (self.pictures).follow(&change.pictures, layer.pictures.rects());
+        self.glyphs.follow(&change.glyphs, layer.glyphs.rects());
+    }
+
+    pub(crate) fn bounds(&self) -> Option<Rect> {
+        let all = [self.boxes.bounds(), self.pictures.all(), self.glyphs.all()];
+        all.into_iter().flatten().reduce(Rect::union)
+    }
 }
 
 pub(crate) fn is_empty(layer: &LayerMirror) -> bool {
@@ -64,16 +100,9 @@ impl Raster {
                 self.plans.resize_with(change.index + 1, Arc::default);
             }
             let plan = &mut self.plans[change.index];
-            if change.quads.is_nothing(plan.slots()) {
-                continue;
-            }
-            let quads = &self.scene.layer(change.index as u32).quads;
-            let plan = Arc::make_mut(plan);
-            plan.resize(change.quads.slots as usize);
-            for update in change.quads.runs() {
-                let slots = update.run.slots.clone();
-                let (rects, styles) = (&quads.rects()[slots.clone()], &quads.styles()[slots]);
-                plan.update_pages(update.run.slots.start, rects, styles, viewport);
+            if plan.is_changed_by(&change) {
+                let layer = self.scene.layer(change.index as u32);
+                Arc::make_mut(plan).follow(&change, layer, viewport);
             }
         }
     }

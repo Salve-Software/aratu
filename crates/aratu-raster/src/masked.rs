@@ -7,6 +7,7 @@ use aratu_scene::{LayerId, MaskPart, Placement};
 
 use crate::blend::{mixed, scaled};
 use crate::canvas::{Area, Bitmap, Canvas, Surface};
+use crate::glance::Question;
 use crate::part::{Content, Part};
 use crate::pen::Pen;
 use crate::raster::Raster;
@@ -79,7 +80,7 @@ impl Raster {
             .iter()
             .filter_map(|(index, place)| self.area_to_draw((*index, place), area));
         let drawn = drawn.fold(Area::EMPTY, |all, one| all.around(&one));
-        let of_shape = self.glance(shape, part(true), &drawn);
+        let of_shape = self.glance(shape, part(true), &drawn, Question::WhatIsHidden);
         let (seen, whole) = (of_shape.painted, of_shape.hidden);
         if seen.is_empty() {
             return;
@@ -159,7 +160,8 @@ impl Raster {
         let (shape, _) = self.sides_of(layers, base, None);
         let is_shape = true;
         let inside = Some(MaskPart { base, is_shape });
-        self.glance(&shape, inside, area).hidden
+        self.glance(&shape, inside, area, Question::WhatIsHidden)
+            .hidden
     }
 
     pub(crate) fn shapes_among(&self, layers: &[Member], outer: Option<MaskPart>) -> Vec<LayerId> {

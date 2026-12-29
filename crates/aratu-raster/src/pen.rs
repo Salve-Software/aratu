@@ -2,15 +2,16 @@
 
 use std::ops::Range;
 
-use aratu_render::{BoxPlan, Columns, LayerMirror, SceneMirror};
+use aratu_render::{Columns, LayerMirror, PageBounds, SceneMirror};
 use aratu_scene::{ImageStyle, Placement, QuadKind, QuadStyle, Radii, Rect};
+use bytemuck::Pod;
 
 use crate::boxes::{self, Look};
 use crate::canvas::{Area, Bitmap, Canvas, Surface};
 use crate::mapping::Mapping;
-use crate::part::{paints_in, sight_through};
+use crate::part::{paints_in, reaches_into, sight_through};
 use crate::pictures::Picture;
-use crate::raster::painted_by_box;
+use crate::raster::{LayerPlan, painted_by_box};
 use crate::shadows::ShadowMasks;
 use crate::textures::{self, Texels};
 
@@ -21,6 +22,19 @@ pub(crate) struct Pen<'a> {
     pub(crate) atlas: Texels<'a>,
     pub(crate) images: &'a SceneMirror,
     pub(crate) masks: &'a mut ShadowMasks,
+}
+
+fn items_in<'a, S: Pod + Default + PartialEq>(
+    sight: Rect,
+    items: &'a Columns<S>,
+    pages: &'a PageBounds,
+) -> impl Iterator<Item = (&'a Rect, &'a S)> {
+    let pages = pages.in_sight(sight);
+    let items = pages.flat_map(|(slots, _)| {
+        let rects = &items.rects()[slots.clone()];
+        rects.iter().zip(&items.styles()[slots])
+    });
+    items.filter(move |(rect, _)| paints_in(rect, &sight))
 }
 
 fn has_many(layer: &LayerMirror) -> bool {
@@ -48,7 +62,7 @@ impl Pen<'_> {
 
     pub(crate) fn draw_layer(
         &mut self,
-        layer: (&LayerMirror, &BoxPlan),
+        layer: (&LayerMirror, &LayerPlan),
         place: &Placement,
         clip: &Area,
         from: u32,
@@ -63,7 +77,7 @@ impl Pen<'_> {
     // What is under something else in a faded layer does not show through it.
     fn draw_as_one(
         &mut self,
-        layer: (&LayerMirror, &BoxPlan),
+        layer: (&LayerMirror, &LayerPlan),
         place: &Placement,
         clip: &Area,
         from: u32,
@@ -82,7 +96,7 @@ impl Pen<'_> {
 
     fn draw_each(
         &mut self,
-        (layer, plan): (&LayerMirror, &BoxPlan),
+        (layer, plan): (&LayerMirror, &LayerPlan),
         place: &Placement,
         clip: &Area,
         from: u32,
@@ -90,11 +104,11 @@ impl Pen<'_> {
         let mapping = Mapping::new(place, self.scale, self.corner);
         let sight = sight_through(clip, place, self.scale);
         let clip = self.in_surface(clip);
-        plan.runs(from, sight, place, |_, ahead, slots| {
-            self.draw_boxes(&layer.quads, &clip, mapping, slots, ahead as usize);
+        plan.boxes.runs(from, sight, place, |_, ahead, slots| {
+            let boxes = (&*layer.quads, slots, ahead as usize);
+            self.draw_boxes(boxes, (&clip, &sight), mapping);
         });
-        let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
-        for (rect, style) in pictures.filter(|(rect, _)| paints_in(rect, &sight)) {
+        for (rect, style) in items_in(sight, &layer.pictures, &plan.pictures) {
             if let Some(image) = self.images.image(style.image()) {
                 let texels = (&*image.pixels(), [image.width(), image.height()]);
                 if let Some(picture) = Picture::new(*rect, style, mapping, texels) {
@@ -102,30 +116,30 @@ impl Pen<'_> {
                 }
             }
         }
-        let glyphs = layer.glyphs.rects().iter().zip(layer.glyphs.styles());
-        for (rect, style) in glyphs.filter(|(rect, _)| paints_in(rect, &sight)) {
+        for (rect, style) in items_in(sight, &layer.glyphs, &plan.glyphs) {
             textures::paint_glyph(&mut self.canvas, &clip, mapping, *rect, style, self.atlas);
         }
     }
 
     fn draw_boxes(
         &mut self,
-        quads: &Columns<QuadStyle>,
-        clip: &Area,
+        (quads, slots, ahead): (&Columns<QuadStyle>, Range<u32>, usize),
+        (clip, sight): (&Area, &Rect),
         mapping: Mapping,
-        slots: Range<u32>,
-        ahead: usize,
     ) {
         let (rects, styles, ramps) = (quads.rects(), quads.styles(), self.images.ramps());
         for slot in slots.start as usize..slots.end as usize {
             let (rect, style) = (rects[slot], &styles[slot]);
+            if !painted_by_box(rect, style).is_some_and(|it| reaches_into(&it, sight)) {
+                continue;
+            }
             if let QuadKind::Image { slot } = style.kind() {
                 self.draw_image((rect, style.radii()), slot.into(), clip, mapping);
                 continue;
             }
-            let look =
-                painted_by_box(rect, style).and_then(|_| Look::new(rect, style, mapping, ramps));
-            let Some(look) = look else { continue };
+            let Some(look) = Look::new(rect, style, mapping, ramps) else {
+                continue;
+            };
             let hidden = if ahead > 0 {
                 boxes::pixels_hidden_by(rects[slot + ahead], &styles[slot + ahead], mapping)
             } else {
