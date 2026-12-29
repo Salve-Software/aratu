@@ -23,14 +23,18 @@ pub(crate) fn allow(project: &mut Project) -> Result<()> {
     );
     project.permissions.extend(PERMISSIONS.map(Into::into));
     project.application_elements.push_str(SERVICE);
+    add_background_mode(project, AUDIO);
+    Ok(())
+}
+
+pub(crate) fn add_background_mode(project: &mut Project, added: &str) {
     let modes = project.ios_info.entry(BACKGROUND_MODES);
     let modes = modes.or_insert_with(|| Value::Array(Vec::new()));
     if let Some(modes) = modes.as_array_mut()
-        && !modes.iter().any(|mode| mode == AUDIO)
+        && !modes.iter().any(|mode| mode == added)
     {
-        modes.push(AUDIO.into());
+        modes.push(added.into());
     }
-    Ok(())
 }
 
 #[cfg(test)]

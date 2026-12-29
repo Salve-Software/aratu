@@ -1,0 +1,153 @@
+//! Notifications from a server: what the phones want to know of an app that gets them, and one that stands for
+//! what its server would send, for a simulator or an emulator.
+
+use std::fmt::Write as _;
+
+use anyhow::{Result, bail, ensure};
+use serde_json::{Map, Value, json};
+
+use crate::background_audio::add_background_mode;
+use crate::device::{self, Device};
+use crate::output::status;
+use crate::project::Project;
+
+const PUSH: &str = "aratu-push";
+const REMOTE_NOTIFICATION: &str = "remote-notification";
+const RECEIVER: &str = "com.google.firebase.iid.FirebaseInstanceIdReceiver";
+const ACTION: &str = "com.google.android.c2dm.intent.RECEIVE";
+
+pub(crate) struct Message {
+    pub(crate) title: Option<String>,
+    pub(crate) body: Option<String>,
+    pub(crate) link: Option<String>,
+    pub(crate) data: Vec<(String, String)>,
+}
+
+pub(crate) fn allow(project: &mut Project) {
+    if project.dependencies.contains(PUSH) {
+        add_background_mode(project, REMOTE_NOTIFICATION);
+    }
+}
+
+pub(crate) fn send(project: &Project, device: Option<&str>, message: &Message) -> Result<()> {
+    ensure!(
+        project.dependencies.contains(PUSH),
+        "the app does not hear from a server: add `\"push\"` to the `features` of `aratu` in `Cargo.toml`"
+    );
+    let device = match device {
+        Some(name) => device::find(name)?,
+        None => device::running_phone()?,
+    };
+    match &device {
+        Device::Desktop => bail!("no server sends to a computer: name a simulator or an emulator"),
+        Device::Simulator(simulator) => simulator.push(project, &message.for_apple())?,
+        Device::Android(phone) => phone.broadcast(project, &message.for_android(project))?,
+    }
+    status("Sent", format!("to {device}"));
+    Ok(())
+}
+
+impl Message {
+    fn beside(&self) -> impl Iterator<Item = (&str, &str)> {
+        let link = self.link.iter().map(|link| ("link", &**link));
+        link.chain(self.data.iter().map(|(name, value)| (&**name, &**value)))
+    }
+
+    fn for_apple(&self) -> Value {
+        let texts = [("title", &self.title), ("body", &self.body)];
+        let texts = texts
+            .into_iter()
+            .filter_map(|(name, text)| Some((name, text.as_ref()?)));
+        let alert: Map<_, _> = texts
+            .map(|(name, text)| (name.into(), json!(text)))
+            .collect();
+        let aps = if alert.is_empty() {
+            json!({ "content-available": 1 })
+        } else {
+            json!({ "alert": alert, "sound": "default" })
+        };
+        let beside = self
+            .beside()
+            .map(|(name, value)| (name.into(), json!(value)));
+        std::iter::once(("aps".to_owned(), aps))
+            .chain(beside)
+            .collect()
+    }
+
+    // What Google Play services hand to an app. Only the app itself may do so besides them, for which the shell
+    // of a phone can stand in development.
+    fn for_android(&self, project: &Project) -> String {
+        let app = &project.identifiers.android;
+        let mut command =
+            format!("run-as {app} am broadcast --user 0 -a {ACTION} -n {app}/{RECEIVER}");
+        let mut add = |name: &str, value: &str| {
+            let _ = write!(command, " --es {} {}", quoted(name), quoted(value));
+        };
+        add("google.message_id", &format!("0:{}", std::process::id()));
+        for (name, text) in [("title", &self.title), ("body", &self.body)] {
+            if let Some(text) = text {
+                add("gcm.n.e", "1");
+                add(&format!("gcm.n.{name}"), text);
+            }
+        }
+        for (name, value) in self.beside() {
+            add(name, value);
+        }
+        command
+    }
+}
+
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::project;
+
+    fn message() -> Message {
+        Message {
+            title: Some("Ana's boat".into()),
+            body: None,
+            link: Some("app://boats/7".into()),
+            data: vec![("berth".into(), "7".into())],
+        }
+    }
+
+    #[test]
+    fn an_iphone_gets_what_its_server_would_send() {
+        let sent = json!({
+            "aps": { "alert": { "title": "Ana's boat" }, "sound": "default" },
+            "link": "app://boats/7",
+            "berth": "7",
+        });
+        assert_eq!(message().for_apple(), sent);
+        let title = None;
+        let for_the_app = Message { title, ..message() }.for_apple();
+        assert_eq!(for_the_app["aps"], json!({ "content-available": 1 }));
+    }
+
+    #[test]
+    fn an_android_phone_gets_what_google_would_hand_to_it() {
+        let command = message().for_android(&project("boats"));
+        assert!(
+            command.contains(r"--es 'gcm.n.title' 'Ana'\''s boat'"),
+            "{command}"
+        );
+        assert!(command.ends_with("--es 'link' 'app://boats/7' --es 'berth' '7'"));
+    }
+
+    #[test]
+    fn only_an_app_that_hears_from_a_server_is_woken_by_it() {
+        let mut project = project("boats");
+        allow(&mut project);
+        assert!(project.ios_info.is_empty());
+        project.dependencies.insert(PUSH.into());
+        allow(&mut project);
+        assert_eq!(
+            project.ios_info["UIBackgroundModes"],
+            json!([REMOTE_NOTIFICATION])
+        );
+    }
+}

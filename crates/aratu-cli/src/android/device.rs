@@ -114,6 +114,16 @@ impl AndroidDevice {
         run(pull.arg("pull").args([from, to])).map(drop)
     }
 
+    pub(crate) fn broadcast(&self, project: &Project, command: &str) -> Result<()> {
+        let told = run(self.adb(&Sdk::find()?).args(["shell", command]));
+        told.map(drop).with_context(|| {
+            let app = &project.identifiers.android;
+            format!(
+                "only an app that `aratu run android` opened, and that is there, gets it: {app}"
+            )
+        })
+    }
+
     pub(crate) fn target(&self) -> Result<&'static str> {
         match &*self.property(&Sdk::find()?, "ro.product.cpu.abi")? {
             "arm64-v8a" => Ok(ARM),

@@ -2,11 +2,13 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::fs;
 use std::net::SocketAddr;
 use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::{System, bundle};
 use crate::cargo::Built;
@@ -82,6 +84,13 @@ impl Simulator {
             self.is_booted = true;
         }
         Ok(())
+    }
+
+    pub(crate) fn push(&self, project: &Project, payload: &Value) -> Result<()> {
+        let file = project.target_directory.join("pushed.apns");
+        fs::write(&file, payload.to_string())?;
+        let identifier = &project.identifiers.apple;
+        run(simctl().args(["push", &self.udid, identifier]).arg(file)).map(drop)
     }
 
     pub(crate) fn launch(
