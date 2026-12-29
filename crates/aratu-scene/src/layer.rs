@@ -221,14 +221,19 @@ impl Layer {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty_offset
-            || self.dirty_clip
+        self.dirty_offset || !self.has_at_most_moved()
+    }
+
+    /// Returns whether nothing but its placement may have changed since a backend last took the changes.
+    pub fn has_at_most_moved(&self) -> bool {
+        let has_changed = self.dirty_clip
             || self.dirty_track
             || self.dirty_native_view
             || self.dirty_shapes
             || self.quads.is_dirty()
             || self.pictures.is_dirty()
-            || self.glyphs.is_dirty()
+            || self.glyphs.is_dirty();
+        !has_changed
     }
 
     pub fn invalidate(&mut self) {

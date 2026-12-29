@@ -8,7 +8,7 @@ use objc2_quartz_core::CALayer;
 use super::holder::{Along, PlaceChange, stretch_along};
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes};
-use super::sight::{Screen, holds};
+use super::sight::{EVERYWHERE, Screen, holds};
 use crate::boxes::{self, ColorCache, Paints};
 use crate::pages::{NewText, Pages};
 use crate::rounding;
@@ -89,6 +89,15 @@ impl LayerNodes {
     #[cfg(test)]
     pub(super) fn box_at(&self, slot: usize) -> Option<&Node<QuadStyle>> {
         self.quads.get(slot)
+    }
+
+    // Where nothing is to be made, which is everywhere if there is nothing more.
+    pub(super) fn made_part(&self) -> Option<Rect> {
+        if !self.quads.has_all_made() {
+            return self.is_ahead_of.and(self.quads.made_around);
+        }
+        let is_loose = self.quads.is_loose();
+        is_loose.then_some(EVERYWHERE).or(self.is_ahead_of)
     }
 
     #[cfg(test)]

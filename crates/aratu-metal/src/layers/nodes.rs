@@ -310,6 +310,10 @@ impl<S> Nodes<S> {
         self.unmade_groups == 0
     }
 
+    pub(super) fn is_loose(&self) -> bool {
+        self.slots <= MAX_LOOSE
+    }
+
     pub(super) fn groups_made(&self) -> usize {
         self.groups.len() - self.unmade_groups
     }

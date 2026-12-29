@@ -8,6 +8,7 @@ use super::holder::{Holder, PlaceChange};
 use super::images::ImageSurfaces;
 use super::layer_nodes::{LayerNodes, Resources};
 use super::nodes::{Node, new_node, stretched};
+use super::sight::EVERYWHERE;
 use crate::boxes;
 use crate::boxes::gradients::is_gradient;
 use crate::pages::{NewText, Pages};
@@ -147,6 +148,13 @@ impl Shown {
         match &mut self.content {
             Content::Box(_) => true,
             Content::Nodes(nodes) => nodes.make_ahead(layer, resources, groups_left, stats),
+        }
+    }
+
+    pub(super) fn made_part(&self) -> Option<Rect> {
+        match &self.content {
+            Content::Box(_) => Some(EVERYWHERE),
+            Content::Nodes(nodes) => nodes.made_part(),
         }
     }
 
