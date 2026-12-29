@@ -296,6 +296,7 @@ small scenes and in the list.
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-charts` | charts of lines, areas, bars and parts |
+| `aratu-lottie` | animations of Lottie files |
 | `aratu-writing` | texts with styles, and the field in which they are written |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |

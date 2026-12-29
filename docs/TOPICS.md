@@ -644,6 +644,31 @@ what it shows to a screen reader. In a test `app.find("Steps")` has that as its 
 goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
 as a gauge, is drawn on a `canvas`.
 
+## lottie
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space that
+it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. A shape that changes is painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for less
+motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect, is
+printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie` file is
+an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+
 ## writing
 
 `rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or

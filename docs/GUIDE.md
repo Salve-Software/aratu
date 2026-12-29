@@ -449,6 +449,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | pick from the ready-made controls                   | feature `components`                                 | `components`   |
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
 | hear the end of an animation, or pause or stop it   | the `Animation` that `animate` returns               |                |
+| play a Lottie file, the animation of a designer     | feature `lottie`: `lottie`, `looping`, `progress`    | `samples`      |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | fade one screen into another, or move it your way   | `Stack::transition`, `StackTransition`, `Curve`      |                |
 | say how screens follow the back gesture of Android  | `Stack::back_look`, `BackLook`                       |                |

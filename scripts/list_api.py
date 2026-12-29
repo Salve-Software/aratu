@@ -75,6 +75,7 @@ FEATURES = [
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
     ("charts", "Charts of lines, areas, bars and parts"),
+    ("lottie", "Animations of Lottie files"),
     ("writing", "Texts with styles, and the field in which they are written"),
     ("media", "Sounds and films"),
     ("transfers", "Files that come and go while the app is out of sight, and after it has ended"),

@@ -383,6 +383,8 @@ The goals beyond the phases:
 - [x] Charts of lines, areas, bars and parts of a whole, which a finger reads, drags and zooms
   (`aratu-charts`, ADR-0141)
 - [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
+- [x] Animations of Lottie files, in which what only moves is moved by the compositor (`aratu-lottie`, ADR-0148)
+- [ ] The effects, the expressions and the animated letters of Lottie files, and `.lottie` archives
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by

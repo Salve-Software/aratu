@@ -1882,6 +1882,56 @@ as a gauge, is drawn on a `canvas`.
 - `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
 - `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
 
+## lottie: Animations of Lottie files, in `aratu::lottie`, with the feature `lottie`
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space that
+it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. A shape that changes is painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for less
+motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect, is
+printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie` file is
+an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+
+- `lottie(source: ~LottieSource) -> Lottie`: Plays a Lottie file once, when it comes into view. It has the size that the file says, but is never wider than the space that it is given.
+- `struct Lottie`: An animation of a Lottie file. It becomes an element when it is added to a parent.
+- `.looping()`: Plays it in a loop.
+- `.speed(times: f32)`: Sets the speed: 2.0 is twice as fast, and -1.0 plays it backwards.
+- `.between(from: impl Into<String>, to: impl Into<String>)`: Plays only from the start of one marker of the file to the end of another, by their names. Both may be the same marker.
+- `.playing(playing: ~bool)`: Pauses it while this is `false`. Then it goes on, or starts again if it had ended.
+- `.progress(part: ~f32)`: Follows a value instead of the time: 0.0 is the start and 1.0 the end, as for a scroll or a drag.
+- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent` makes it follow the theme.
+- `.fit(fit: Fit)`: Sets how it fills a box with another aspect ratio. By default all of it is visible.
+- `.size(width: f32, height: f32)`
+- `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
+- `.height(points: f32)`: Sets the height in points. Without a `width`, the aspect ratio of the file sets that.
+- `.label(label: ~text)`: Describes it for screen readers, which skip it without a label.
+- `.on_end(over: impl FnMut())`: Calls `over` whenever it reaches its end, which a `looping` one never does.
+- `enum Error { NoJson, Archive, Missing(&'static str), TooLarge, Unreachable(String) }`: Why a file cannot be shown.
+- `struct LottieFile`: A Lottie file that has been read, to look into it before it is shown, or in a test.
+- `LottieFile::read(file: impl AsRef<[u8]>) -> Result<Self, Error>`: Reads a file, which is JSON. A large one takes a millisecond or more, so read it in `background`.
+- `.size() -> [f32; 2]`: Its width and height, in points.
+- `.seconds() -> f32`: How long it plays at normal speed.
+- `.markers() -> Vec<&str>`: The names of its markers, for `between`.
+- `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
+- `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
+- `enum LottieSource { Static(&'static [u8]), Bytes(Arc<[u8]>), Url(Arc<str>), File(LottieFile) }`: Where a Lottie file comes from.
+- `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server.
+
 ## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
 
 `rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or

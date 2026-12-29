@@ -44,6 +44,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-location`      | where the phone is, once or as it moves                       | geo, ui, system, android |
 | `aratu-maps`          | a map of tiles, its camera, pins, clusters, lines and areas   | geo, ui, system      |
 | `aratu-charts`        | charts of lines, areas, bars and parts, and who reads them    | ui, components       |
+| `aratu-lottie`        | Lottie files, taken apart into what moves and what changes    | ui, vector           |
 | `aratu-writing`       | texts with styles, as Markdown and HTML, and their field      | ui, components, text |
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
