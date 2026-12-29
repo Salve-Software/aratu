@@ -37,6 +37,7 @@ import java.util.function.Consumer;
  */
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
+    private static final String LINK_BESIDE_A_NOTIFICATION = "link";
     private static final int LIGHT_ICONS = 1;
     private static final int DARK_ICONS = 2;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
@@ -239,9 +240,16 @@ public final class AratuDelegate {
         }
     }
 
+    // Firebase opens the app with what the server put beside a notification. The list of the apps that
+    // were open has the first intent of each, whose link was opened long ago.
     private static String linkOf(Intent intent) {
-        boolean hasLink = intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
-        return hasLink ? intent.getDataString() : null;
+        boolean isOld = intent == null
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (isOld) {
+            return null;
+        }
+        return Intent.ACTION_VIEW.equals(intent.getAction())
+                ? intent.getDataString() : intent.getStringExtra(LINK_BESIDE_A_NOTIFICATION);
     }
 
     public void onNewIntent(Intent intent) {

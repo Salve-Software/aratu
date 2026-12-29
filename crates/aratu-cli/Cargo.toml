@@ -23,8 +23,10 @@ notify = "8"
 object = { version = "0.40", default-features = false, features = ["elf", "macho", "std"] }
 plist = "1"
 png.workspace = true
+quick-xml = "0.42"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]

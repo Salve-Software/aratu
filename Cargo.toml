@@ -36,8 +36,10 @@ aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-net = { path = "crates/aratu-net" }
 aratu-notifications = { path = "crates/aratu-notifications" }
+aratu-push = { path = "crates/aratu-push" }
 aratu-reactive = { path = "crates/aratu-reactive" }
 aratu-raster = { path = "crates/aratu-raster" }
+aratu-refresh = { path = "crates/aratu-refresh" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
 aratu-surfaces = { path = "crates/aratu-surfaces" }
@@ -197,6 +199,12 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.ship.package.aratu-notifications]
+opt-level = "s"
+
+[profile.ship.package.aratu-push]
+opt-level = "s"
+
+[profile.ship.package.aratu-refresh]
 opt-level = "s"
 
 [profile.ship.package.aratu-shell]

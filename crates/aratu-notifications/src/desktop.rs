@@ -18,3 +18,7 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
 pub(crate) fn cancel(_id: &str) {}
 
 pub(crate) fn prepare() {}
+
+pub(crate) fn dismiss_all() {}
+
+pub(crate) fn set_badge(_count: u32) {}

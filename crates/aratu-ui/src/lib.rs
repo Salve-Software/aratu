@@ -56,6 +56,7 @@ mod tests;
 mod timer;
 mod today;
 mod transition;
+mod unseen;
 mod work;
 mod written;
 mod zoom;
@@ -203,18 +204,20 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
-pub use tape::{end_session, from_outside, record_session};
 #[doc(hidden)]
 pub use tape::{
-    fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
-    record_session_with, show_tool, without_secrets,
+    address_without_values, fact, fact_of_now, is_played, is_taped, note_files, note_folder,
+    note_panic, record_session_with, show_tool, text_without_secrets, without_secrets,
 };
+pub use tape::{end_session, from_outside, record_session};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 #[doc(hidden)]
 pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
+#[doc(hidden)]
+pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};

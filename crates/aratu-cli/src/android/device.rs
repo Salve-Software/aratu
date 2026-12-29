@@ -114,6 +114,25 @@ impl AndroidDevice {
         run(pull.arg("pull").args([from, to])).map(drop)
     }
 
+    pub(crate) fn broadcast(&self, project: &Project, command: &str) -> Result<()> {
+        let told = run(self.adb(&Sdk::find()?).args(["shell", command]));
+        told.map(drop).with_context(|| {
+            let app = &project.identifiers.android;
+            format!(
+                "only an app that `aratu run android` opened, and that is there, gets it: {app}"
+            )
+        })
+    }
+
+    pub(crate) fn run_job(&self, project: &Project, job: u32) -> Result<()> {
+        let app = &project.identifiers.android;
+        let command = format!("cmd jobscheduler run -f {app} {job}");
+        let ran = run(self.adb(&Sdk::find()?).args(["shell", &command]));
+        ran.map(drop).with_context(|| {
+            format!("{app} has to call `refresh_every`, and to be opened once, for this")
+        })
+    }
+
     pub(crate) fn target(&self) -> Result<&'static str> {
         match &*self.property(&Sdk::find()?, "ro.product.cpu.abi")? {
             "arm64-v8a" => Ok(ARM),
@@ -139,7 +158,7 @@ impl AndroidDevice {
         }
         let port = format!("tcp:{}", tool.port());
         run(self.adb(&sdk).args(["reverse", &port, &port]))?;
-        self.open(&sdk, identifier, tool)
+        self.open(&sdk, project, tool)
     }
 
     // The system opens an app again by itself when it is replaced while on the screen.
@@ -157,9 +176,10 @@ impl AndroidDevice {
         let _ = run(approve.args(["1", "all"]));
     }
 
-    fn open(&self, sdk: &Sdk, identifier: &str, tool: SocketAddr) -> Result<Child> {
+    fn open(&self, sdk: &Sdk, project: &Project, tool: SocketAddr) -> Result<Child> {
         run(self.adb(sdk).args(["logcat", "-b", "crash", "-c"]))?;
-        let activity = format!("{identifier}/dev.aratu.AratuActivity");
+        let identifier = &project.identifiers.android;
+        let activity = format!("{identifier}/{}", project.activity);
         let environment = format!(
             "{}={tool},TMPDIR=/data/data/{identifier}/cache",
             aratu_dev::ADDRESS_VARIABLE

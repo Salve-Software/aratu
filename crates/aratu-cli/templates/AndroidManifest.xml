@@ -14,7 +14,7 @@
         android:enableOnBackInvokedCallback="true">
         <meta-data android:name="dev.aratu.library" android:value="{library}" />
         <activity
-            android:name="dev.aratu.AratuActivity"
+            android:name="{activity}"
             android:exported="true"
             android:launchMode="singleTask"
             android:hardwareAccelerated="false"

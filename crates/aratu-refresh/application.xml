@@ -1,0 +1,11 @@
+        <service
+            android:name="dev.aratu.refresh.RefreshJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name="dev.aratu.refresh.WakeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.aratu.WAKE" />
+            </intent-filter>
+        </receiver>

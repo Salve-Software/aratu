@@ -23,6 +23,9 @@ pub struct Notified {
 #[derive(Default)]
 struct Asked(Vec<(Notification, When, Instant)>);
 
+#[derive(Default)]
+struct Badge(u32);
+
 fn seconds_on_the_clock(day: Date, time: Time) -> i64 {
     let minutes = i64::from(time.hour()) * 60 + i64::from(time.minute());
     i64::from(day.days_since_epoch()) * DAY_SECONDS + minutes * 60
@@ -84,6 +87,21 @@ pub(crate) fn show(notification: Notification, when: When) {
 
 pub(crate) fn cancel(id: &str) {
     on_test_phone(|Asked(asked)| asked.retain(|(notification, ..)| notification.id != id));
+}
+
+// One that comes back each week is shown and waits, and only this one is removed.
+pub(crate) fn dismiss_all() {
+    let still_comes = |when: &When, asked| !time_until(when, asked).is_zero();
+    on_test_phone(|Asked(asked)| asked.retain(|(_, when, at)| still_comes(when, *at)));
+}
+
+pub(crate) fn set_badge(count: u32) {
+    on_test_phone(|badge: &mut Badge| badge.0 = count);
+}
+
+/// Returns the number on the icon of a headless app, for tests.
+pub fn badge() -> u32 {
+    on_test_phone(|badge: &mut Badge| badge.0)
 }
 
 #[cfg(test)]

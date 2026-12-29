@@ -46,6 +46,14 @@ pub(crate) fn remake_folder(
     Ok(())
 }
 
+// For what is made each time, and is seldom another one.
+pub(crate) fn write_if_changed(file: &Path, content: &[u8]) -> Result<()> {
+    if fs::read(file).is_ok_and(|before| before == content) {
+        return Ok(());
+    }
+    fs::write(file, content).with_context(|| file.display().to_string())
+}
+
 fn state_of(files: &[PathBuf]) -> Result<String> {
     let mut state = String::new();
     for file in files {

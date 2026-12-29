@@ -123,6 +123,18 @@ pub(crate) fn all() -> Vec<Device> {
     devices
 }
 
+pub(crate) fn phone(name: Option<&str>) -> Result<Device> {
+    name.map_or_else(running_phone, find)
+}
+
+fn running_phone() -> Result<Device> {
+    let is_phone = |device: &Device| !matches!(device, Device::Desktop) && device.is_running();
+    match all().into_iter().find(is_phone) {
+        Some(phone) => Ok(phone),
+        None => bail!("no simulator or emulator runs: `aratu run ios` starts one with the app"),
+    }
+}
+
 pub(crate) fn find(query: &str) -> Result<Device> {
     let candidates = match query {
         "desktop" | "mac" | "macos" | "linux" | "windows" => vec![Device::Desktop],

@@ -1,6 +1,6 @@
 //! The package of the app, and what its dependencies add to it.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -17,10 +17,11 @@ use crate::languages::{Languages, Said};
 use crate::launch::{self, Launch};
 use crate::output::warn;
 use crate::web_links::{self, WebLink};
-use crate::{Platform, background_audio, rough_location};
+use crate::{Platform, background_audio, push, refresh, rough_location};
 
 const FRAMEWORK: &str = "aratu";
 const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
+const ACTIVITY: &str = "dev.aratu.AratuActivity";
 pub(crate) const NAME: &str = "name";
 
 #[derive(Default, Deserialize)]
@@ -48,6 +49,13 @@ struct AndroidSettings {
     resources: Option<PathBuf>,
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
+    activity: Option<String>,
+    sdks: Vec<String>,
+    repositories: Vec<String>,
+    placeholders: BTreeMap<String, String>,
+    without: BTreeSet<String>,
+    rules: Option<PathBuf>,
+    google_services: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -144,8 +152,40 @@ impl Embedded {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct AndroidSdks {
+    pub(crate) artifacts: Vec<String>,
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) repositories: Vec<String>,
+    pub(crate) placeholders: BTreeMap<String, String>,
+    pub(crate) without: BTreeSet<String>,
+    pub(crate) rules: Vec<PathBuf>,
+    pub(crate) google_services: Option<PathBuf>,
+}
+
+impl AndroidSdks {
+    fn add_first(&mut self, package: &Path, settings: &mut AndroidSettings) {
+        let is_file = |sdk: &String| [".aar", ".jar"].iter().any(|ending| sdk.ends_with(ending));
+        let sdks = settings.sdks.drain(..);
+        let (files, mut artifacts): (Vec<_>, Vec<_>) = sdks.partition(is_file);
+        artifacts.append(&mut self.artifacts);
+        self.artifacts = artifacts;
+        let files = files.into_iter().map(|file| package.join(file));
+        self.files.splice(0..0, files);
+        self.repositories.append(&mut settings.repositories);
+        self.placeholders.append(&mut settings.placeholders);
+        self.without.append(&mut settings.without);
+        let rules = settings.rules.take();
+        self.rules.extend(rules.map(|rules| package.join(rules)));
+        if let Some(file) = settings.google_services.take() {
+            self.google_services = Some(package.join(file));
+        }
+    }
+}
+
 pub(crate) struct Project {
     pub(crate) id: PackageId,
+    pub(crate) folder: PathBuf,
     pub(crate) package: String,
     pub(crate) name: String,
     pub(crate) languages: Languages,
@@ -165,6 +205,8 @@ pub(crate) struct Project {
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
+    pub(crate) activity: String,
+    pub(crate) android_sdks: AndroidSdks,
     pub(crate) framework: String,
     pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
@@ -188,6 +230,7 @@ impl Project {
         let name = (settings.name.clone()).unwrap_or_else(|| title_of(&app.name).into());
         let mut project = Self {
             id: app.id.clone(),
+            folder: directory_of(app).to_owned(),
             package: app.name.to_string(),
             identifiers: Identifiers::of(&settings, &app.name),
             name: languages.add(NAME, name)?,
@@ -207,6 +250,8 @@ impl Project {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            activity: (settings.android.activity).unwrap_or_else(|| ACTIVITY.into()),
+            android_sdks: AndroidSdks::default(),
             framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
             objc: Vec::new(),
             ios_info: Map::new(),
@@ -225,6 +270,8 @@ impl Project {
         if settings.location == LocationAccuracy::Rough {
             rough_location::ask_for_no_more(&mut project)?;
         }
+        push::allow(&mut project);
+        refresh::allow(&mut project);
         project.languages.add_all(&mut project.ios_info)?;
         project.launch = Launch::new(settings.launch, directory_of(app), &project.dependencies);
         Ok(project)
@@ -232,8 +279,10 @@ impl Project {
 
     fn add(&mut self, package: &Package) -> Result<()> {
         let directory = directory_of(package);
-        let settings = settings_of(package)?;
+        let mut settings = settings_of(package)?;
         self.embedded.add(directory, &settings.ios);
+        self.android_sdks
+            .add_first(directory, &mut settings.android);
         self.dependencies.insert(package.name.to_string());
         self.folders_of_packages
             .extend(directory.parent().map(Into::into));
@@ -506,6 +555,7 @@ pub(crate) mod tests {
             id: PackageId {
                 repr: package.into(),
             },
+            folder: PathBuf::new(),
             package: package.into(),
             name: title_of(package),
             languages: Languages::default(),
@@ -525,6 +575,8 @@ pub(crate) mod tests {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            activity: ACTIVITY.into(),
+            android_sdks: AndroidSdks::default(),
             framework: module_of(package),
             objc: Vec::new(),
             ios_info: Map::new(),

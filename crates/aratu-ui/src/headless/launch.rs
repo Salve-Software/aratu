@@ -1,10 +1,15 @@
 //! An app opened as its user does it, by its `run` function, closed and opened again.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use aratu_shell::{AppState, Error, Insets};
 
 use super::{FRAME_SECONDS, Headless, device};
 use crate::host::environment;
-use crate::{root, saved};
+use crate::net::server;
+use crate::screen::forget_app;
+use crate::{root, saved, spawn, unseen};
 
 const SIZE: [f32; 2] = [390.0, 844.0];
 const SCALE: f32 = 3.0;
@@ -17,6 +22,7 @@ const BARS: Insets = Insets {
 };
 
 const KEYBOARD: f32 = 336.0;
+const LONGEST_UNSEEN_SECONDS: f64 = 25.0;
 
 impl Headless {
     /// Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the
@@ -47,10 +53,55 @@ impl Headless {
     /// a file is still there. All the rest begins anew.
     #[track_caller]
     pub fn relaunch(&mut self, run: impl FnOnce() -> Result<(), Error>) {
-        self.hide();
-        self.end_process();
+        self.close();
         device::count_launch();
         self.open(run);
+    }
+
+    fn close(&mut self) {
+        if !std::mem::take(&mut self.has_ended) {
+            self.hide();
+            self.end_process();
+        }
+    }
+
+    /// Closes the app, and has it do what the system wakes it for: what `run` does before it opens anything,
+    /// and what `work` returns. `relaunch` opens it again.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn work_unseen<F: Future<Output = ()> + 'static>(
+        &mut self,
+        run: impl FnOnce() -> Result<(), Error>,
+        work: impl FnOnce() -> Option<F>,
+    ) {
+        self.close();
+        unseen::as_unseen(|| {
+            let run = || run().unwrap_or_else(|error| panic!("{error}"));
+            root::stop_before_opening(run);
+            if let Some(work) = work() {
+                self.wait_for(work);
+            }
+            forget_app();
+        });
+        self.has_ended = true;
+    }
+
+    #[track_caller]
+    fn wait_for(&mut self, work: impl Future<Output = ()> + 'static) {
+        let is_done = Rc::new(Cell::new(false));
+        let done = Rc::clone(&is_done);
+        spawn(async move {
+            work.await;
+            done.set(true);
+        });
+        let end = self.clock + LONGEST_UNSEEN_SECONDS;
+        self.come_to_rest(server::has_unanswered);
+        while !is_done.get() {
+            let message = "the system ends work that nobody sees after 25 seconds";
+            assert!(self.clock < end, "{message}");
+            self.advance(self.frame);
+            self.come_to_rest(server::has_unanswered);
+        }
     }
 
     /// Ends the app in the background, as the system does to free memory, and opens it again. `saved`

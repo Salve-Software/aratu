@@ -1,19 +1,20 @@
 //! The classes of `dev.aratu.notifications`.
 
 use aratu_android::{
-    PermissionState, permission_state, request_permissions, run_on_main_thread, sdk_version,
-    with_activity,
+    PermissionState, class_of_app, permission_state, request_permissions, run_on_main_thread,
+    sdk_version, with_activity, with_context,
 };
 use aratu_system::Permission;
 use aratu_ui::{ReplySender, Time};
+use jni::errors::Result;
 use jni::objects::{JObject, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, jni_sig, jni_str};
 
 use crate::{Notification, When};
 
-const NOTIFICATIONS: &JNIStr = jni_str!("dev/aratu/notifications/Notifications");
-const SCHEDULE: &JNIStr = jni_str!("dev/aratu/notifications/Schedule");
+const NOTIFICATIONS: &JNIStr = jni_str!("dev.aratu.notifications.Notifications");
+const SCHEDULE: &JNIStr = jni_str!("dev.aratu.notifications.Schedule");
 const FIRST_WITH_PERMISSION: i32 = 33;
 static PERMISSIONS: [&str; 1] = ["android.permission.POST_NOTIFICATIONS"];
 
@@ -35,16 +36,12 @@ pub(crate) fn permission() -> Permission {
 }
 
 fn are_enabled() -> bool {
-    let are_enabled = with_activity(|env, activity| {
+    let are_enabled = with_context(|env, context| {
         let service = env.new_string("notification")?;
         let signature = jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;");
         let arguments = [JValue::Object(&service)];
-        let manager = env.call_method(
-            activity,
-            jni_str!("getSystemService"),
-            signature,
-            &arguments,
-        )?;
+        let get_service = jni_str!("getSystemService");
+        let manager = env.call_method(context, get_service, signature, &arguments)?;
         let name = jni_str!("areNotificationsEnabled");
         env.call_method(manager.l()?, name, jni_sig!("()Z"), &[])?
             .z()
@@ -59,8 +56,17 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
     request_permissions(&PERMISSIONS, || sender.send(()));
 }
 
-fn schedule<'a>(env: &mut Env<'a>, when: &When) -> jni::errors::Result<JObject<'a>> {
-    let class = env.find_class(SCHEDULE)?;
+// It takes some milliseconds, so the thread of an open app leaves it to the main one.
+fn aside(f: impl FnOnce(&mut Env, &JObject) -> Result<()> + Send + 'static) {
+    if with_activity(|_, _| Ok(())).is_some() {
+        run_on_main_thread(f);
+    } else {
+        with_context(f);
+    }
+}
+
+fn schedule<'a>(env: &mut Env<'a>, when: &When) -> Result<JObject<'a>> {
+    let class = class_of_app(env, SCHEDULE)?;
     let minute_of = |time: Time| i32::from(time.hour()) * 60 + i32::from(time.minute());
     let made = match when {
         When::After(delay) => {
@@ -86,7 +92,7 @@ fn schedule<'a>(env: &mut Env<'a>, when: &When) -> jni::errors::Result<JObject<'
 
 pub(crate) fn show(notification: &Notification, when: &When) {
     let (notification, when) = (notification.clone(), when.clone());
-    run_on_main_thread(move |env, activity| {
+    aside(move |env, context| {
         let schedule = schedule(env, &when)?;
         let id = env.new_string(&notification.id)?;
         let title = env.new_string(&notification.title)?;
@@ -95,7 +101,7 @@ pub(crate) fn show(notification: &Notification, when: &When) {
             Some(link) => env.new_string(link)?.into(),
             None => JObject::null(),
         };
-        let class = env.find_class(NOTIFICATIONS)?;
+        let class = class_of_app(env, NOTIFICATIONS)?;
         env.call_static_method(
             class,
             jni_str!("show"),
@@ -103,7 +109,7 @@ pub(crate) fn show(notification: &Notification, when: &When) {
                 "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/aratu/notifications/Schedule;)V"
             ),
             &[
-                JValue::Object(activity),
+                JValue::Object(context),
                 JValue::Object(&id),
                 JValue::Object(&title),
                 JValue::Object(&body),
@@ -115,13 +121,26 @@ pub(crate) fn show(notification: &Notification, when: &When) {
     });
 }
 
+// The dot on the icon is there by itself.
+pub(crate) fn set_badge(_count: u32) {}
+
+pub(crate) fn dismiss_all() {
+    aside(|env, context| {
+        let class = class_of_app(env, NOTIFICATIONS)?;
+        let signature = jni_sig!("(Landroid/content/Context;)V");
+        let arguments = [JValue::Object(context)];
+        env.call_static_method(class, jni_str!("dismissAll"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
 pub(crate) fn cancel(id: &str) {
     let id = id.to_owned();
-    run_on_main_thread(move |env, activity| {
+    aside(move |env, context| {
         let id = env.new_string(id)?;
-        let class = env.find_class(NOTIFICATIONS)?;
+        let class = class_of_app(env, NOTIFICATIONS)?;
         let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V");
-        let arguments = [JValue::Object(activity), JValue::Object(&id)];
+        let arguments = [JValue::Object(context), JValue::Object(&id)];
         env.call_static_method(class, jni_str!("cancel"), signature, &arguments)?;
         Ok(())
     });

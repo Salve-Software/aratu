@@ -14,7 +14,7 @@ use crate::project::Project;
 use crate::{command, sqlite};
 
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
-const SELDOM_RUN: [&str; 14] = [
+const SELDOM_RUN: [&str; 16] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
@@ -22,6 +22,8 @@ const SELDOM_RUN: [&str; 14] = [
     "aratu-location",
     "aratu-media",
     "aratu-notifications",
+    "aratu-push",
+    "aratu-refresh",
     "aratu-shell",
     "aratu-svg",
     "aratu-system",

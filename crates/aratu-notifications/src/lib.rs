@@ -24,9 +24,12 @@ use aratu_ui::{Date, Headless, Time, local_time};
 use android as platform;
 #[cfg(target_vendor = "apple")]
 use apple as platform;
+#[cfg(target_vendor = "apple")]
+#[doc(hidden)]
+pub use apple::{OnPushed, on_pushed};
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use desktop as platform;
-pub use test_phone::{Notified, notified};
+pub use test_phone::{Notified, badge, notified};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum When {
@@ -148,6 +151,26 @@ pub fn cancel(id: &str) {
         test_phone::cancel(id);
     } else {
         platform::cancel(id);
+    }
+}
+
+/// Removes all notifications of the app that are shown, also those from its server. Those that wait for their
+/// time still come.
+pub fn dismiss_all() {
+    if Headless::is_running() {
+        test_phone::dismiss_all();
+    } else {
+        platform::dismiss_all();
+    }
+}
+
+/// Sets the number on the icon of the app, on an iPhone and a Mac, where 0 is none. Android has a dot there while
+/// a notification is shown.
+pub fn set_badge(count: u32) {
+    if Headless::is_running() {
+        test_phone::set_badge(count);
+    } else {
+        platform::set_badge(count);
     }
 }
 
