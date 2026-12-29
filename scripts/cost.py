@@ -93,8 +93,9 @@ def bring_what_is_here(*parts):
 
 
 def counter(name):
-    run("cargo", "build", "--release", "--package", "frame-cost", "--target-dir", PLACE / "build", cwd=TREE)
-    return shutil.copy2(PLACE / "build/release/frame-cost", PLACE / name)
+    """Built as apps are shipped, since a release build puts other functions into one another."""
+    run("cargo", "build", "--profile", "ship", "--package", "frame-cost", "--target-dir", PLACE / "build", cwd=TREE)
+    return shutil.copy2(PLACE / "build/ship/frame-cost", PLACE / name)
 
 
 def counter_before(commit):

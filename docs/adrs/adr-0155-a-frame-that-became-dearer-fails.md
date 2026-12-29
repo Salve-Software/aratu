@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -46,6 +46,14 @@ cost 18 to 31% more in the same five days.
 `scripts/cost.py` builds the same program twice: with the framework of that commit, and with that of the branch. Both
 run on the same machine, one after the other. No number is kept from one day to the next, as a new image of the machine
 has other fonts and another C library. The table has the screens that changed most first.
+
+### Built as an app is shipped (version 1.2)
+
+The program was a release build at first, which the compiler optimizes a crate at a time, and an app is shipped as one
+piece. A branch that adds Lottie files showed what comes of that. In three screens that have nothing of it the release
+build took 3.5 to 4.8% more: a letter in a field, one in a long text, and the first frame of a text. In the build that
+is shipped they took 1.6% and 0.1% more, and 1.2% less. Both sides are built with `ship` now, and all of it still takes
+two minutes on a Mac.
 
 ### Past 3% for one screen, and 1% for all
 
