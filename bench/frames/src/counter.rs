@@ -37,6 +37,7 @@ impl Count {
 struct Meter;
 
 #[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
+#[expect(clippy::unused_self, reason = "nothing counts here")]
 impl Meter {
     fn begin() -> Self {
         Self
