@@ -19,9 +19,12 @@ final class AppManifest {
     static synchronized void loadLibrary(Context context) {
         if (!isLibraryLoaded) {
             System.loadLibrary(libraryName(context));
+            libraryLoaded();
             isLibraryLoaded = true;
         }
     }
+
+    private static native void libraryLoaded();
 
     static synchronized boolean hasLibrary(Context context) {
         ClassLoader loader = context.getClassLoader();

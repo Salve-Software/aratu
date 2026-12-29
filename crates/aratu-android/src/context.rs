@@ -2,9 +2,10 @@
 
 use std::sync::{Once, OnceLock};
 
-use jni::errors::Result;
-use jni::objects::{JClassLoader, JObject};
-use jni::refs::Global;
+use jni::errors::{Error, Result};
+use jni::objects::{JClass, JClassLoader, JObject};
+use jni::refs::{Global, LoaderContext};
+use jni::strings::JNIStr;
 use jni::{Env, jni_sig, jni_str};
 
 use crate::activity::attached;
@@ -16,6 +17,18 @@ pub(crate) struct Process {
 }
 
 static PROCESS: OnceLock<Process> = OnceLock::new();
+static ENTRY: OnceLock<fn()> = OnceLock::new();
+
+/// Keeps the function that runs the app, as its library was loaded.
+#[doc(hidden)]
+pub fn set_entry(run: fn()) {
+    let _ = ENTRY.set(run);
+}
+
+/// Returns the function that runs the app, for work without an activity.
+pub fn entry() -> Option<fn()> {
+    ENTRY.get().copied()
+}
 
 pub(crate) fn of_process() -> Option<&'static Process> {
     PROCESS.get()
@@ -56,6 +69,27 @@ fn tell_other_crates(env: &mut Env, context: &JObject) -> Result<()> {
 pub fn with_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> Option<T> {
     let process = of_process()?;
     attached(|env| f(env, &process.context)).ok()
+}
+
+/// Finds a class of the app by its name with dots, on any thread and also where there is no activity.
+pub fn class_of_app<'local>(
+    env: &mut Env<'local>,
+    name: &'static JNIStr,
+) -> Result<JClass<'local>> {
+    let process = of_process().ok_or(Error::NullPtr("the process of an app"))?;
+    LoaderContext::Loader(&process.loader).load_class(env, name, true)
+}
+
+/// Calls `f` with a class of the app, by its name with dots, and the context of the app, on this thread and also
+/// where there is no activity. Returns `None` if `f` fails.
+pub fn with_class<T>(
+    name: &'static JNIStr,
+    f: impl FnOnce(&mut Env, &JClass, &JObject) -> Result<T>,
+) -> Option<T> {
+    with_context(|env, context| {
+        let class = class_of_app(env, name)?;
+        f(env, &class, context)
+    })
 }
 
 unsafe extern "C" {

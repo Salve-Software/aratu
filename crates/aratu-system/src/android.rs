@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use aratu_android::{
-    callback, load_class, run_on_main_thread, text_array, text_of, with_activity, with_context,
+    callback, load_class, run_on_main_thread, text_array, text_of, with_activity, with_class,
+    with_context,
 };
 use aratu_ui::ReplySender;
 use jni::objects::{JObject, JObjectArray, JString, JValue};
@@ -98,11 +99,10 @@ fn call(method: &'static JNIStr, argument: &str) {
 }
 
 pub(crate) fn read_secret(key: &str) -> Option<String> {
-    with_activity(|env, activity| {
-        let store = load_class(env, activity, SECRET_STORE)?;
+    with_class(SECRET_STORE, |env, store, context| {
         let key = env.new_string(key)?;
         let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
-        let arguments = [JValue::Object(activity), JValue::Object(&key)];
+        let arguments = [JValue::Object(context), JValue::Object(&key)];
         let value = env.call_static_method(store, jni_str!("read"), signature, &arguments)?;
         text_of(env, &value.l()?)
     })
@@ -110,8 +110,7 @@ pub(crate) fn read_secret(key: &str) -> Option<String> {
 }
 
 pub(crate) fn write_secret(key: &str, value: Option<&str>) {
-    with_activity(|env, activity| {
-        let store = load_class(env, activity, SECRET_STORE)?;
+    with_class(SECRET_STORE, |env, store, context| {
         let key = env.new_string(key)?;
         let value = match value {
             Some(value) => env.new_string(value)?.into(),
@@ -120,7 +119,7 @@ pub(crate) fn write_secret(key: &str, value: Option<&str>) {
         let signature =
             jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V");
         let arguments = [
-            JValue::Object(activity),
+            JValue::Object(context),
             JValue::Object(&key),
             JValue::Object(&value),
         ];
