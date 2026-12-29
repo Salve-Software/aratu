@@ -98,7 +98,7 @@ impl LottieSource {
         match self {
             Self::Static(file) => Some(file.len()),
             Self::Bytes(file) => Some(file.len()),
-            Self::File(_) => Some(0),
+            Self::File(file) => Some(file.0.bytes),
             Self::Url(_) => None,
         }
     }

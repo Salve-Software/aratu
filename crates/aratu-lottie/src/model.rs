@@ -12,6 +12,8 @@ pub(crate) type NameId = u32;
 
 #[derive(Debug, Default)]
 pub(crate) struct Movie {
+    pub(crate) bytes: usize,
+    pub(crate) layers_shown: usize,
     pub(crate) size: Point,
     pub(crate) frames: [f32; 2],
     pub(crate) rate: f32,

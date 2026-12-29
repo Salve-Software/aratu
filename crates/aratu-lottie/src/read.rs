@@ -88,7 +88,8 @@ pub(crate) fn read(file: &[u8]) -> Result<Movie, Error> {
     let layers = layers.ok_or(Error::Missing("layers"))?;
     reading.assets(root)?;
     reading.movie.layers = reading.layers(layers)?;
-    extent::is_within_limits(&reading.movie)?;
+    reading.movie.layers_shown = extent::layers_shown(&reading.movie)?;
+    reading.movie.bytes = file.len();
     Ok(reading.movie)
 }
 

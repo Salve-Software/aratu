@@ -6,13 +6,14 @@ use std::sync::{Arc, Weak};
 
 use aratu_ui::background;
 
-use crate::model::{Movie, NameId};
+use crate::model::{Movie, NameId, Shape};
 use crate::parts::Parts;
 use crate::read::Error;
 use crate::source::LottieSource;
 
-// Read on the UI thread, as that takes less time than a trip to another thread.
+// Up to here a file is loaded on the UI thread, as that takes less time than a trip to another thread.
 const FEW_BYTES: usize = 4 << 10;
+const FEW_LAYERS: usize = 16;
 
 type Kept = Vec<(Asked, Weak<Parts>)>;
 
@@ -67,6 +68,12 @@ fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+fn takes_no_time(movie: &Movie) -> bool {
+    let repeats = |shape: &Shape| matches!(shape, Shape::Repeat(_));
+    let is_small = movie.bytes <= FEW_BYTES && movie.layers_shown <= FEW_LAYERS;
+    is_small && !movie.shapes.iter().flatten().any(repeats)
+}
+
 impl Asked {
     pub(crate) fn at_once(&self) -> Option<Loaded> {
         let kept = KEPT.with_borrow(|kept| {
@@ -76,8 +83,11 @@ impl Asked {
         if kept.is_some() {
             return Some(Loaded(kept));
         }
-        let is_quick = self.source.len().is_some_and(|bytes| bytes <= FEW_BYTES);
-        is_quick.then(|| self.kept(self.make()))
+        let is_small = self.source.len().is_some_and(|bytes| bytes <= FEW_BYTES);
+        match is_small.then(|| self.source.read())? {
+            Ok(movie) if !takes_no_time(&movie) => None,
+            movie => Some(self.kept(movie.map(|movie| self.made_of(movie)))),
+        }
     }
 
     pub(crate) async fn load(self) -> Loaded {
@@ -89,19 +99,21 @@ impl Asked {
             source,
             ..self.clone()
         };
-        let made = background(move || fetched.make()).await;
-        self.kept(made)
+        let make = move || {
+            let movie = fetched.source.read();
+            movie.map(|movie| fetched.made_of(movie))
+        };
+        self.kept(background(make).await)
     }
 
-    fn make(&self) -> Result<Made, Error> {
-        let movie = self.source.read()?;
+    fn made_of(&self, movie: Arc<Movie>) -> Made {
         let mut unknown = Vec::new();
         let played = self.played(&movie, &mut unknown);
         let rules = self.rules(&movie, &mut unknown);
-        Ok(Made {
+        Made {
             parts: Parts::new(movie, played, rules),
             unknown,
-        })
+        }
     }
 
     fn played(&self, movie: &Movie, unknown: &mut Vec<String>) -> [f32; 2] {
@@ -159,5 +171,36 @@ impl Asked {
             kept.push((self.clone(), Arc::downgrade(&parts)));
         });
         Loaded(Some(parts))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LottieFile;
+
+    fn loads_at_once(source: LottieSource) -> bool {
+        let asked = Asked {
+            source,
+            between: None,
+            names: Vec::new(),
+        };
+        asked.at_once().is_some()
+    }
+
+    #[test]
+    fn a_file_that_shows_a_lot_is_left_to_another_thread_also_if_it_is_short() {
+        let layer = |shapes: &str| format!(r#"{{"ty":4,"shapes":[{shapes}]}}"#);
+        let with = |layers: &[String]| {
+            let layers = layers.join(",");
+            let file = format!(r#"{{"w":9,"h":9,"fr":30,"ip":0,"op":9,"layers":[{layers}]}}"#);
+            LottieSource::Bytes(file.into_bytes().into())
+        };
+        assert!(loads_at_once(with(&[layer("")])));
+        assert!(!loads_at_once(with(&vec![layer(""); FEW_LAYERS + 1])));
+        assert!(!loads_at_once(with(&[layer(r#"{"ty":"rp","tr":{}}"#)])));
+        assert!(loads_at_once(LottieSource::Static(b"{")), "to tell why");
+        let harbor = LottieFile::read(include_bytes!("tests/files/harbor.json"));
+        assert!(!loads_at_once(harbor.expect("a movie").into()));
     }
 }

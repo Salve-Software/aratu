@@ -58,9 +58,9 @@ impl Counter<'_> {
     }
 }
 
-pub(super) fn is_within_limits(movie: &Movie) -> Result<(), Error> {
+pub(super) fn layers_shown(movie: &Movie) -> Result<usize, Error> {
     let comps = vec![None; movie.comps.len()];
     let mut counter = Counter { movie, comps };
     let extent = counter.of_all(&movie.layers, 0);
-    extent.map(|_| ()).ok_or(Error::TooLarge)
+    extent.map(|all| all.layers).ok_or(Error::TooLarge)
 }
