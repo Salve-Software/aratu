@@ -1,21 +1,30 @@
-//! SDKs of others for Android.
+//! SDKs of others for Android, with all that they need, from the repositories of Maven.
 
 pub(super) mod archive;
 mod merge;
+mod metadata;
+mod pom;
+mod repository;
+mod resolve;
 mod symbols;
+mod version;
 
 use std::collections::BTreeMap;
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use super::xml::Element;
 use crate::cache::files_in;
+use crate::output::status;
 use crate::project::{AndroidSdks, Project};
 
 use archive::Parts;
 use merge::OfSdk;
+use metadata::Dependency;
+use repository::{Repository, place_of};
 use symbols::Numbers;
 
 #[derive(Default)]
@@ -23,13 +32,24 @@ pub(super) struct Sdks(Vec<Parts>);
 
 impl Sdks {
     pub(super) fn of(project: &Project, parts: &Path) -> Result<Self> {
-        let unpack = |file: &PathBuf| {
+        let wanted = &project.android_sdks;
+        let mut files = Vec::new();
+        for file in &wanted.files {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
-            let folder = parts.join("sdks").join(&*name);
-            Parts::of(name.into_owned(), file, folder)
+            files.push((name.into_owned(), file.clone()));
+        }
+        if !wanted.artifacts.is_empty() {
+            files.extend(found(project)?);
+        }
+        let unpack = |(name, file): (String, PathBuf)| {
+            let folder = parts.join("sdks").join(name.replace(':', "-"));
+            Parts::of(name, &file, folder)
         };
-        let files = project.android_sdks.files.iter();
-        files.map(unpack).collect::<Result<_>>().map(Self)
+        files
+            .into_iter()
+            .map(unpack)
+            .collect::<Result<_>>()
+            .map(Self)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -111,4 +131,37 @@ impl Sdks {
         }
         Ok(written)
     }
+}
+
+fn found(project: &Project) -> Result<Vec<(String, PathBuf)>> {
+    let wanted = &project.android_sdks;
+    status("Finding", "what the SDKs for Android need");
+    let asked_for = wanted.artifacts.iter().map(|it| Dependency::parse(it));
+    let asked_for = asked_for.collect::<Result<Vec<_>>>()?;
+    let mut repository = Repository::new(folder_for_all_apps(), wanted.repositories.clone());
+    let found = resolve::resolve(&asked_for, &mut |releases| repository.needs(releases))?;
+    let places = found.iter().map(|it| place_of(&it.release, &it.file));
+    let places: Vec<String> = places.collect();
+    repository.bring(&places)?;
+    let mut files = Vec::new();
+    for (found, place) in found.iter().zip(places) {
+        let file = repository.file(&place);
+        if !file.exists() {
+            bail!("no repository has {}, although it tells of it", found.file);
+        }
+        files.push((found.release.to_string(), file));
+    }
+    Ok(files)
+}
+
+fn folder_for_all_apps() -> PathBuf {
+    let home = env::home_dir().unwrap_or_default();
+    let variable = |name| env::var_os(name).map(PathBuf::from);
+    let folder = if cfg!(target_os = "macos") {
+        Some(home.join("Library/Caches"))
+    } else {
+        variable("LOCALAPPDATA").or_else(|| variable("XDG_CACHE_HOME"))
+    };
+    let folder = folder.unwrap_or_else(|| home.join(".cache"));
+    folder.join("aratu/maven")
 }

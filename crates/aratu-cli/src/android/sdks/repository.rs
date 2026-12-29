@@ -1,0 +1,224 @@
+//! The repositories of Maven, and what was taken from them, which is kept for all apps.
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use super::metadata::{Artifact, Needs, Release};
+use super::pom::Pom;
+use super::version::Version;
+
+const GOOGLE: &str = "https://dl.google.com/android/maven2";
+const CENTRAL: &str = "https://repo.maven.apache.org/maven2";
+const GROUPS_OF_GOOGLE: [&str; 4] = [
+    "androidx.",
+    "com.android.",
+    "com.google.android.",
+    "com.google.firebase",
+];
+const HOW_TO_ASK: &str = "--silent --fail --location --create-dirs --retry 2 --connect-timeout 20 --parallel --parallel-max 16";
+const WHAT_TO_TELL: &str = "%{http_code} %{url_effective} %{filename_effective}\n";
+const NOT_THERE: [&str; 2] = ["403", "404"];
+const KOTLIN: &str = "org.jetbrains.kotlin";
+const KOTLIN_HAS_BOTH: &str = "1.8.0";
+
+pub(super) struct Repository {
+    folder: PathBuf,
+    others: Vec<String>,
+    poms: BTreeMap<Release, Pom>,
+}
+
+pub(super) fn place_of(release: &Release, name: &str) -> String {
+    let group = release.artifact.group.replace('.', "/");
+    format!(
+        "{group}/{}/{}/{name}",
+        release.artifact.name, release.version
+    )
+}
+
+fn described_by(release: &Release, ending: &str) -> String {
+    let name = format!("{}-{}.{ending}", release.artifact.name, release.version);
+    place_of(release, &name)
+}
+
+impl Repository {
+    pub(super) fn new(folder: PathBuf, others: Vec<String>) -> Self {
+        Self {
+            folder,
+            others,
+            poms: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn file(&self, place: &str) -> PathBuf {
+        self.folder.join(place)
+    }
+
+    // What no repository has is left out.
+    pub(super) fn bring(&self, places: &[String]) -> Result<()> {
+        let is_missing = |place: &&String| !self.file(place).exists();
+        let missing: Vec<&String> = places.iter().filter(is_missing).collect();
+        let is_of_google = |place: &&&String| {
+            let group = place.replace('/', ".");
+            GROUPS_OF_GOOGLE
+                .iter()
+                .any(|start| group.starts_with(start))
+        };
+        let (of_google, others): (Vec<&String>, Vec<&String>) =
+            missing.iter().partition(is_of_google);
+        for (mut wanted, order) in [(of_google, [GOOGLE, CENTRAL]), (others, [CENTRAL, GOOGLE])] {
+            for repository in order
+                .into_iter()
+                .chain(self.others.iter().map(String::as_str))
+            {
+                self.ask(repository, &wanted)?;
+                wanted.retain(is_missing);
+            }
+        }
+        Ok(())
+    }
+
+    fn ask(&self, repository: &str, places: &[&String]) -> Result<()> {
+        if places.is_empty() {
+            return Ok(());
+        }
+        let part_of = |place: &str| self.file(&format!("{place}.part"));
+        let mut list = String::new();
+        for place in places {
+            let part = part_of(place).display().to_string();
+            writeln!(list, "url = \"{repository}/{place}\"")?;
+            writeln!(list, "output = \"{}\"", part.replace('\\', "\\\\"))?;
+        }
+        fs::create_dir_all(&self.folder)?;
+        let asked = self
+            .folder
+            .join(format!("asked-{}.txt", std::process::id()));
+        fs::write(&asked, list)?;
+        let mut ask = Command::new("curl");
+        ask.args(HOW_TO_ASK.split(' '));
+        ask.args(["--write-out", WHAT_TO_TELL]);
+        let told = ask.arg("--config").arg(&asked).output();
+        fs::remove_file(&asked)?;
+        let told = told.context("cannot run `curl`, which brings the SDKs")?;
+        for line in String::from_utf8_lossy(&told.stdout).lines() {
+            let (code, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let (address, part) = rest.split_once(' ').unwrap_or((rest, ""));
+            let part = Path::new(part);
+            if code == "200" {
+                fs::rename(part, part.with_extension(""))?;
+            } else if !NOT_THERE.contains(&code) {
+                bail!("cannot get {address}: {}", trouble(code));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs(&mut self, releases: &[Release]) -> Result<Vec<Needs>> {
+        let poms: Vec<_> = releases.iter().map(|it| described_by(it, "pom")).collect();
+        self.bring(&poms)?;
+        let needs = releases.iter().map(|it| self.needs_of(it));
+        needs.collect()
+    }
+
+    fn needs_of(&mut self, release: &Release) -> Result<Needs> {
+        let mut needs = self.pom(release)?.needs(release);
+        needs.constraints.extend(emptied_by(release));
+        Ok(needs)
+    }
+
+    fn pom(&mut self, release: &Release) -> Result<Pom> {
+        if let Some(known) = self.poms.get(release) {
+            return Ok(known.clone());
+        }
+        let place = described_by(release, "pom");
+        self.bring(std::slice::from_ref(&place))?;
+        let file = self.file(&place);
+        let Ok(xml) = fs::read_to_string(&file) else {
+            bail!("no repository has {release}: neither that of Google nor Maven Central");
+        };
+        let pom = Pom::read(&xml, release, &mut |other| self.pom(other));
+        let pom = pom.with_context(|| file.display().to_string())?;
+        self.poms.insert(release.clone(), pom.clone());
+        Ok(pom)
+    }
+}
+
+// Kotlin took two libraries into a third one, and both are empty since. Until 1.9.20 only its plugin of Gradle
+// knew that an older one of them would bring the same code twice.
+fn emptied_by(release: &Release) -> Vec<Release> {
+    let Release { artifact, version } = release;
+    let since = Version::read(KOTLIN_HAS_BOTH).filter(|since| version >= since);
+    let has_both = artifact.group == KOTLIN && artifact.name == "kotlin-stdlib";
+    let Some(since) = since.filter(|_| has_both) else {
+        return Vec::new();
+    };
+    let emptied = ["kotlin-stdlib-jdk7", "kotlin-stdlib-jdk8"].map(|name| Release {
+        artifact: Artifact::new(KOTLIN, name),
+        version: since.clone(),
+    });
+    emptied.into()
+}
+
+fn trouble(code: &str) -> String {
+    match code {
+        "000" => {
+            "there is no answer. Without a network, an app has the SDKs that were there before"
+                .into()
+        }
+        code => format!("the answer is {code}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::sdks::metadata::Dependency;
+
+    fn release(text: &str) -> Release {
+        let Dependency {
+            artifact, version, ..
+        } = Dependency::parse(text).expect("an artifact");
+        let version = version.expect("a version");
+        Release { artifact, version }
+    }
+
+    #[test]
+    fn what_was_brought_once_needs_no_network() {
+        let folder = std::env::temp_dir().join(format!("aratu-maven-{}", std::process::id()));
+        let push = release("com.example:push:1.0");
+        let place = folder.join(described_by(&push, "pom"));
+        assert!(place.ends_with("com/example/push/1.0/push-1.0.pom"));
+        fs::create_dir_all(place.parent().expect("a folder")).expect("a folder");
+        let pom = "<project><packaging>aar</packaging><dependencies><dependency>\
+            <groupId>com.example</groupId><artifactId>net</artifactId><version>2.0</version>\
+            </dependency></dependencies></project>";
+        fs::write(&place, pom).expect("a file");
+        let mut repository = Repository::new(folder.clone(), Vec::new());
+        let needs = repository.needs(&[push]).expect("what it needs");
+        assert_eq!(
+            needs[0].dependencies[0].artifact.to_string(),
+            "com.example:net"
+        );
+        let file = needs[0].file.as_ref().expect("a file");
+        assert_eq!(file, "push-1.0.aar");
+        fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_library_of_kotlin_that_another_one_has_is_the_empty_one() {
+        let told = emptied_by(&release("org.jetbrains.kotlin:kotlin-stdlib:1.8.22"));
+        let told: Vec<_> = told.iter().map(Release::to_string).collect();
+        let empty = ["kotlin-stdlib-jdk7:1.8.0", "kotlin-stdlib-jdk8:1.8.0"];
+        assert_eq!(told, empty.map(|it| format!("org.jetbrains.kotlin:{it}")));
+        for other in [
+            "org.jetbrains.kotlin:kotlin-stdlib:1.7.10",
+            "com.example:kotlin-stdlib:1.9.0",
+        ] {
+            assert!(emptied_by(&release(other)).is_empty(), "{other}");
+        }
+    }
+}

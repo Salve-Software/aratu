@@ -49,6 +49,7 @@ struct AndroidSettings {
     permissions: BTreeSet<String>,
     application: Option<PathBuf>,
     sdks: Vec<String>,
+    repositories: Vec<String>,
     placeholders: BTreeMap<String, String>,
     without: BTreeSet<String>,
     rules: Option<PathBuf>,
@@ -150,7 +151,9 @@ impl Embedded {
 
 #[derive(Default)]
 pub(crate) struct AndroidSdks {
+    pub(crate) artifacts: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
+    pub(crate) repositories: Vec<String>,
     pub(crate) placeholders: BTreeMap<String, String>,
     pub(crate) without: BTreeSet<String>,
     pub(crate) rules: Vec<PathBuf>,
@@ -158,8 +161,14 @@ pub(crate) struct AndroidSdks {
 
 impl AndroidSdks {
     fn add_first(&mut self, package: &Path, settings: &mut AndroidSettings) {
-        let files = settings.sdks.drain(..).map(|file| package.join(file));
+        let is_file = |sdk: &String| [".aar", ".jar"].iter().any(|ending| sdk.ends_with(ending));
+        let sdks = settings.sdks.drain(..);
+        let (files, mut artifacts): (Vec<_>, Vec<_>) = sdks.partition(is_file);
+        artifacts.append(&mut self.artifacts);
+        self.artifacts = artifacts;
+        let files = files.into_iter().map(|file| package.join(file));
         self.files.splice(0..0, files);
+        self.repositories.append(&mut settings.repositories);
         self.placeholders.append(&mut settings.placeholders);
         self.without.append(&mut settings.without);
         let rules = settings.rules.take();

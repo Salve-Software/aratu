@@ -1,4 +1,4 @@
-//! XML as a tree: the manifest of an app and of its SDKs.
+//! XML as a tree: the manifest of an app and of its SDKs, and what a repository tells of one.
 
 use std::fmt;
 
@@ -71,8 +71,17 @@ impl Element {
         Some(value)
     }
 
+    pub(super) fn children_named(&self, name: &str) -> impl Iterator<Item = &Self> {
+        self.children.iter().filter(move |child| child.name == name)
+    }
+
     pub(super) fn child(&self, name: &str) -> Option<&Self> {
-        self.children.iter().find(|child| child.name == name)
+        self.children_named(name).next()
+    }
+
+    pub(super) fn text_in(&self, name: &str) -> Option<&str> {
+        let text = &self.child(name)?.text;
+        (!text.is_empty()).then_some(text)
     }
 
     fn write(&self, out: &mut fmt::Formatter<'_>, depth: usize) -> fmt::Result {
@@ -116,7 +125,7 @@ mod tests {
             application.attribute("android:label"),
             Some("Fish & \"Co\"")
         );
-        assert_eq!(application.children.len(), 1);
+        assert_eq!(application.children_named("service").count(), 1);
         let again = Element::read(&manifest.to_string()).expect("the same");
         assert_eq!(again.child("application"), Some(application));
     }
@@ -126,7 +135,11 @@ mod tests {
         let pom =
             "<project>\n<name> Tides &#38; <![CDATA[<boats>]]> &amp; co</name><url/></project>";
         let project = Element::read(pom).expect("a project");
-        assert_eq!(project.children[0].text, "Tides & <boats> & co");
+        assert_eq!(project.text_in("name"), Some("Tides & <boats> & co"));
+        assert_eq!(
+            (project.text_in("url"), project.text_in("version")),
+            (None, None)
+        );
     }
 
     #[test]

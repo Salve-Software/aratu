@@ -56,6 +56,10 @@ pub(super) fn pack(
     fs::write(&made, zipped(&files)?)?;
     let needs = format!("of the app that shows it has `minSdk {MIN_SDK}` or a later one");
     status("build.gradle", needs);
+    for artifact in &project.android_sdks.artifacts {
+        let needs = format!("of that app has `implementation(\"{artifact}\")` too");
+        status("build.gradle", needs);
+    }
     for file in &project.android_sdks.files {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let needs =
