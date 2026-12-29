@@ -13,6 +13,7 @@ use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
 use crate::LoadError;
+use crate::address::is_same_page;
 use crate::event::PageEvent;
 
 const WEB_SCHEMES: [&str; 7] = [
@@ -228,6 +229,11 @@ impl Delegate {
         }
         let known = refused.iter().find(|(own, _)| *own == address);
         known.map(|(_, status)| *status)
+    }
+
+    pub(super) fn expect(&self, address: &str) {
+        let mut refused = self.ivars().refused.borrow_mut();
+        refused.retain(|(own, _)| !is_same_page(own, address));
     }
 
     fn tell_why(&self, error: &NSError) {

@@ -3,18 +3,20 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use aratu_android::ViewHandle;
+use aratu_android::{ViewHandle, text_array};
+use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
 use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::controller::{Command, Controller, Execute, Source};
+use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState, Scrolled};
 use crate::script::parse_result;
+use crate::source::Source;
 use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
@@ -112,11 +114,36 @@ impl WebView {
         });
     }
 
-    fn call_with(&self, method: &'static JNIStr, argument: String) {
+    fn load(&self, request: Request) {
         self.view.run(move |env, view| {
-            let argument = env.new_string(argument)?;
-            let arguments = [JValue::Object(&argument)];
-            env.call_method(view, method, jni_sig!("(Ljava/lang/String;)V"), &arguments)?;
+            let url = env.new_string(&request.url)?;
+            if request.method == Method::Post {
+                let form = env.byte_array_from_slice(&request.body)?;
+                let arguments = [JValue::Object(&url), JValue::Object(&form)];
+                let signature = jni_sig!("(Ljava/lang/String;[B)V");
+                env.call_method(view, jni_str!("loadForm"), signature, &arguments)?;
+                return Ok(());
+            }
+            let headers = request.headers.into_iter();
+            let headers: Vec<String> = headers.flat_map(|(name, value)| [name, value]).collect();
+            let headers = text_array(env, &headers)?;
+            let arguments = [JValue::Object(&url), JValue::Object(&headers)];
+            let signature = jni_sig!("(Ljava/lang/String;[Ljava/lang/String;)V");
+            env.call_method(view, jni_str!("load"), signature, &arguments)?;
+            Ok(())
+        });
+    }
+
+    fn load_html(&self, html: Arc<str>, address: Option<String>) {
+        self.view.run(move |env, view| {
+            let html = env.new_string(html)?;
+            let address = match address {
+                Some(address) => env.new_string(address)?.into(),
+                None => JObject::null(),
+            };
+            let arguments = [JValue::Object(&html), JValue::Object(&address)];
+            let signature = jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V");
+            env.call_method(view, jni_str!("loadHtml"), signature, &arguments)?;
             Ok(())
         });
     }
@@ -139,8 +166,8 @@ impl WebView {
 impl Execute for WebView {
     fn execute(&self, command: Command) {
         match command {
-            Command::Load(Source::Url(url)) => self.call_with(jni_str!("load"), url),
-            Command::Load(Source::Html(html)) => self.call_with(jni_str!("loadHtml"), html),
+            Command::Load(Source::Request(request)) => self.load(request),
+            Command::Load(Source::Html { html, address }) => self.load_html(html, address),
             Command::Back => self.call(jni_str!("goBack")),
             Command::Forward => self.call(jni_str!("goForward")),
             Command::Reload => self.call(jni_str!("reload")),

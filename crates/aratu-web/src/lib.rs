@@ -7,6 +7,7 @@
     )
 )]
 
+mod address;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -15,6 +16,7 @@ mod controller;
 mod event;
 mod page;
 mod script;
+mod source;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod unsupported;
 

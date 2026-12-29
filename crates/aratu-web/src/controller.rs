@@ -3,16 +3,13 @@
 use std::time::{Duration, Instant};
 
 use aratu_ui::ReplySender;
+use aratu_ui::net::Request;
 
+use crate::source::Source;
 use crate::{Error, platform};
 
 const RESTORE_PAUSE: Duration = Duration::from_secs(10);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Source {
-    Url(String),
-    Html(String),
-}
+const MOST_REMEMBERED: usize = 4;
 
 #[derive(Debug)]
 #[cfg_attr(
@@ -31,6 +28,11 @@ pub(crate) enum Command {
 
 pub(crate) trait Execute {
     fn execute(&self, command: Command);
+
+    // WebKit asks the server of its address for a text that it is to load again.
+    fn loses_texts(&self) -> bool {
+        false
+    }
 }
 
 // A page has a web view only while it is on the screen. Commands wait for one, and a new one loads
@@ -39,6 +41,7 @@ pub(crate) struct Controller<V = platform::WebView> {
     web_view: Option<V>,
     queue: Vec<Command>,
     source: Option<Source>,
+    asked: Vec<Source>,
     restored_at: Option<Instant>,
     is_lost: bool,
     follows_scroll: bool,
@@ -50,6 +53,7 @@ impl<V> Default for Controller<V> {
             web_view: None,
             queue: Vec::new(),
             source: None,
+            asked: Vec::new(),
             restored_at: None,
             is_lost: false,
             follows_scroll: false,
@@ -59,12 +63,20 @@ impl<V> Default for Controller<V> {
 
 impl<V: Execute> Controller<V> {
     pub(crate) fn execute(&mut self, command: Command) {
-        let is_retry = self.is_lost && matches!(command, Command::Reload);
+        let is_text = self.source.as_ref().is_some_and(Source::is_text);
+        let loses_text = is_text && self.web_view.as_ref().is_some_and(V::loses_texts);
+        let is_retry = (self.is_lost || loses_text) && matches!(command, Command::Reload);
         let command = match self.source.clone().filter(|_| is_retry) {
             Some(source) => Command::Load(source),
             None => command,
         };
         if let Command::Load(source) = &command {
+            if let Some(address) = source.address() {
+                self.asked.retain(|asked| !asked.shows(address));
+                self.asked.push(source.clone());
+                let forgotten = self.asked.len().saturating_sub(MOST_REMEMBERED);
+                self.asked.drain(..forgotten);
+            }
             self.source = Some(source.clone());
             self.is_lost = false;
         }
@@ -119,9 +131,13 @@ impl<V: Execute> Controller<V> {
         }
     }
 
+    // A page may also be back at what the app asked for before, with its headers or as a text, such as when
+    // the next one did not come.
     pub(crate) fn follow(&mut self, url: &str) {
         if url.contains("://") {
-            self.source = Some(Source::Url(url.to_owned()));
+            let asked = self.asked.iter().find(|asked| asked.shows(url));
+            let found = || Source::Request(Request::get(url));
+            self.source = Some(asked.cloned().unwrap_or_else(found));
         }
     }
 }
@@ -134,16 +150,32 @@ mod tests {
     use super::*;
 
     #[derive(Clone, Default)]
-    struct Recorded(Rc<RefCell<Vec<String>>>);
+    struct Recorded(Rc<RefCell<Vec<String>>>, bool);
 
     impl Execute for Recorded {
         fn execute(&self, command: Command) {
             let told = match command {
-                Command::Load(Source::Url(url)) => url,
-                Command::Load(Source::Html(html)) => html,
+                Command::Load(Source::Request(request)) => {
+                    let Request {
+                        method,
+                        url,
+                        headers,
+                        ..
+                    } = request;
+                    let headers: String =
+                        headers.into_iter().map(|(_, value)| value + " ").collect();
+                    format!("{} {url} {headers}", method.name())
+                        .trim_end()
+                        .to_owned()
+                }
+                Command::Load(Source::Html { html, .. }) => html.to_string(),
                 other => format!("{other:?}"),
             };
             self.0.borrow_mut().push(told);
+        }
+
+        fn loses_texts(&self) -> bool {
+            self.1
         }
     }
 
@@ -156,7 +188,11 @@ mod tests {
     }
 
     fn url(url: &str) -> Command {
-        Command::Load(Source::Url(url.into()))
+        Command::Load(Source::Request(url.into()))
+    }
+
+    fn html(html: &str, address: Option<&str>) -> Command {
+        Command::Load(Source::text(html.into(), address.map(str::to_owned)))
     }
 
     #[test]
@@ -166,7 +202,7 @@ mod tests {
             controller.execute(command);
         }
         let told = Recorded::shown_by(&mut controller);
-        assert_eq!(told, ["https://a.example", "Reload", "Back"]);
+        assert_eq!(told, ["GET https://a.example", "Reload", "Back"]);
         assert!(controller.queue.is_empty());
     }
 
@@ -179,7 +215,7 @@ mod tests {
         controller.detach();
         assert_eq!(
             Recorded::shown_by(&mut controller),
-            ["https://a.example/news"]
+            ["GET https://a.example/news"]
         );
 
         controller.detach();
@@ -187,26 +223,124 @@ mod tests {
         let told = Recorded::shown_by(&mut controller);
         assert_eq!(
             told,
-            ["https://b.example"],
+            ["GET https://b.example"],
             "and not the last one before it"
         );
     }
 
     #[test]
-    fn a_page_made_of_text_is_not_lost_for_its_address_without_a_place() {
+    fn a_page_that_is_shown_again_is_asked_with_its_headers() {
         let mut controller = Controller::default();
-        controller.execute(Command::Load(Source::Html("<h1>Tides</h1>".into())));
+        let request = Request::get("https://a.example").header("Authorization", "Bearer 7");
+        controller.execute(Command::Load(Source::Request(request)));
         Recorded::shown_by(&mut controller);
-        controller.follow("about:blank");
+        controller.follow("https://a.example/");
+        controller.detach();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["GET https://a.example Bearer 7"]);
+        controller.follow("https://a.example/news");
+        controller.detach();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(
+            told,
+            ["GET https://a.example/news"],
+            "they were for one page"
+        );
+    }
+
+    #[test]
+    fn a_form_is_not_sent_twice() {
+        let mut controller = Controller::default();
+        let form = Request::post("https://bank.example/check", "").form([("card", "7")]);
+        controller.execute(Command::Load(Source::Request(form)));
+        let kind = "application/x-www-form-urlencoded";
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, [format!("POST https://bank.example/check {kind}")]);
+        controller.follow("https://bank.example/check");
+        controller.detach();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["GET https://bank.example/check"]);
+    }
+
+    #[test]
+    fn a_page_made_of_text_is_not_lost_for_its_address() {
+        for (address, url) in [
+            (None, "about:blank"),
+            (
+                Some("https://tides.example/help"),
+                "https://tides.example/help#low",
+            ),
+        ] {
+            let mut controller = Controller::default();
+            controller.execute(html("<h1>Tides</h1>", address));
+            Recorded::shown_by(&mut controller);
+            controller.follow(url);
+            controller.detach();
+            assert_eq!(Recorded::shown_by(&mut controller), ["<h1>Tides</h1>"]);
+        }
+    }
+
+    #[test]
+    fn a_page_of_text_is_there_still_if_the_next_one_does_not_come() {
+        let address = "https://tides.example/help";
+        let mut controller = Controller::default();
+        controller.execute(html("<h1>Tides</h1>", Some(address)));
+        Recorded::shown_by(&mut controller);
+        for _ in 0..2 {
+            controller.follow(address);
+            controller.execute(url("https://boats.example"));
+            controller.follow("https://boats.example");
+        }
+        controller.follow(address);
         controller.detach();
         assert_eq!(Recorded::shown_by(&mut controller), ["<h1>Tides</h1>"]);
+    }
+
+    #[test]
+    fn a_late_word_of_the_last_page_takes_nothing_from_the_next_one() {
+        let mut controller = Controller::default();
+        controller.execute(url("https://a.example"));
+        Recorded::shown_by(&mut controller);
+        let request = Request::get("https://b.example").header("Authorization", "Bearer 7");
+        controller.execute(Command::Load(Source::Request(request)));
+        controller.follow("https://a.example");
+        controller.follow("https://b.example");
+        controller.detach();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["GET https://b.example Bearer 7"]);
+    }
+
+    #[test]
+    fn what_was_asked_long_ago_is_forgotten() {
+        let mut controller = Controller::<Recorded>::default();
+        for number in 0..9 {
+            controller.execute(url(&format!("https://a.example/{number}")));
+        }
+        assert_eq!(controller.asked.len(), MOST_REMEMBERED);
+        assert!(controller.asked[3].shows("https://a.example/8"));
+    }
+
+    #[test]
+    fn a_text_is_loaded_again_by_who_would_ask_its_server() {
+        for (loses_texts, told) in [(true, "<h1>Tides</h1>"), (false, "Reload")] {
+            let view = Recorded(Rc::default(), loses_texts);
+            let mut controller = Controller::default();
+            controller.execute(html("<h1>Tides</h1>", Some("https://tides.example")));
+            controller.attach(view.clone());
+            view.0.take();
+            controller.execute(Command::Reload);
+            assert_eq!(view.0.take(), [told]);
+            controller.follow("https://tides.example/low");
+            controller.execute(Command::Reload);
+            assert_eq!(view.0.take(), ["Reload"], "a page of the server");
+        }
     }
 
     #[test]
     fn a_page_that_the_system_ended_comes_back_unless_it_keeps_ending() {
         let view = Recorded::default();
         let mut controller = Controller::default();
-        controller.execute(Command::Load(Source::Html("<h1>Tides</h1>".into())));
+        controller.execute(html("<h1>Tides</h1>", None));
         controller.attach(view.clone());
         view.0.take();
         let start = Instant::now();
@@ -226,12 +360,15 @@ mod tests {
     fn a_page_is_asked_how_far_it_is_scrolled_only_if_someone_wants_to_know() {
         let mut controller = Controller::default();
         controller.execute(url("https://a.example"));
-        assert_eq!(Recorded::shown_by(&mut controller), ["https://a.example"]);
+        assert_eq!(
+            Recorded::shown_by(&mut controller),
+            ["GET https://a.example"]
+        );
         controller.detach();
         controller.follow_scroll();
         controller.follow_scroll();
         let told = Recorded::shown_by(&mut controller);
-        assert_eq!(told, ["FollowScroll", "https://a.example"]);
+        assert_eq!(told, ["FollowScroll", "GET https://a.example"]);
         let view = Recorded::default();
         controller.attach(view.clone());
         assert_eq!(view.0.take().len(), 2, "each view is asked");

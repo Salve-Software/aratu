@@ -12,6 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
+use aratu_ui::net::Request;
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
@@ -20,9 +21,10 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::controller::{Command, Controller, Execute, Source};
+use crate::controller::{Command, Controller, Execute};
 use crate::event::{PageEvent, PageState};
 use crate::script::parse_result;
+use crate::source::Source;
 use crate::{Error, LoadError};
 use delegate::Delegate;
 
@@ -109,7 +111,7 @@ pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
     follows_scroll: Cell<bool>,
-    _delegate: Retained<Delegate>,
+    delegate: Retained<Delegate>,
 }
 
 impl WebView {
@@ -155,33 +157,54 @@ impl WebView {
             view,
             observer,
             follows_scroll: Cell::new(false),
-            _delegate: delegate,
+            delegate,
         }
     }
 
-    fn load(&self, url: &str) {
-        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+    fn address(&self, url: &str) -> Option<Retained<NSURL>> {
+        let address = NSURL::URLWithString(&NSString::from_str(url));
+        if address.is_none() {
             self.observer.ivars().send(PageEvent::Failed(LoadError {
                 url: url.to_owned(),
                 message: "it is not an address".into(),
                 code: BAD_ADDRESS,
             }));
-            return;
-        };
-        // SAFETY: the view is a `WKWebView`, on the main thread.
-        let _: Option<Retained<AnyObject>> = unsafe {
-            let request: Retained<AnyObject> =
-                msg_send![class!(NSURLRequest), requestWithURL: &*url];
-            msg_send![&*self.view, loadRequest: &*request]
-        };
+        }
+        address
     }
 
-    fn load_html(&self, html: &str) {
-        let html = NSString::from_str(html);
-        let base_url: Option<&NSURL> = None;
+    fn load(&self, request: &Request) {
+        let Some(url) = self.address(&request.url) else {
+            return;
+        };
+        self.delegate.expect(&request.url);
+        let method = NSString::from_str(request.method.name());
+        // SAFETY: an `NSMutableURLRequest` of our own, and a `WKWebView`, on the main thread.
+        unsafe {
+            let asked: Retained<AnyObject> =
+                msg_send![class!(NSMutableURLRequest), requestWithURL: &*url];
+            let () = msg_send![&*asked, setHTTPMethod: &*method];
+            for (name, value) in &request.headers {
+                let [name, value] = [name, value].map(|text| NSString::from_str(text));
+                let () = msg_send![&*asked, setValue: &*value, forHTTPHeaderField: &*name];
+            }
+            if !request.body.is_empty() {
+                let () = msg_send![&*asked, setHTTPBody: &*NSData::with_bytes(&request.body)];
+            }
+            let _: Option<Retained<AnyObject>> = msg_send![&*self.view, loadRequest: &*asked];
+        }
+    }
+
+    fn load_html(&self, html: &str, address: Option<&str>) {
+        let base_url = address.map(|address| self.address(address));
+        if base_url.as_ref().is_some_and(Option::is_none) {
+            return;
+        }
+        self.delegate.expect(address.unwrap_or_default());
+        let (html, base_url) = (NSString::from_str(html), base_url.flatten());
         // SAFETY: the view is a `WKWebView`, on the main thread.
         let _: Option<Retained<AnyObject>> =
-            unsafe { msg_send![&*self.view, loadHTMLString: &*html, baseURL: base_url] };
+            unsafe { msg_send![&*self.view, loadHTMLString: &*html, baseURL: base_url.as_deref()] };
     }
 
     fn navigate(&self, navigation: Navigation) {
@@ -221,10 +244,16 @@ impl WebView {
 }
 
 impl Execute for WebView {
+    fn loses_texts(&self) -> bool {
+        true
+    }
+
     fn execute(&self, command: Command) {
         match command {
-            Command::Load(Source::Url(url)) => self.load(&url),
-            Command::Load(Source::Html(html)) => self.load_html(&html),
+            Command::Load(Source::Request(request)) => self.load(&request),
+            Command::Load(Source::Html { html, address }) => {
+                self.load_html(&html, address.as_deref());
+            }
             Command::Evaluate(script, reply) => self.evaluate(&script, reply),
             Command::Back => self.navigate(Navigation::Back),
             Command::Forward => self.navigate(Navigation::Forward),

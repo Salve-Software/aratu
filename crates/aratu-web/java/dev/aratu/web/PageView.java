@@ -20,6 +20,8 @@ import android.widget.FrameLayout;
 import dev.aratu.AratuDelegate;
 
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /** Shows a web page and reports its state to native code. The page ends above the keyboard. */
 final class PageView extends FrameLayout {
@@ -111,19 +113,29 @@ final class PageView extends FrameLayout {
                 webView.canGoBack(), webView.canGoForward());
     }
 
-    void load(String url) {
-        if (!"javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
-            client.expect(url);
-            webView.loadUrl(url);
+    void load(String url, String[] headers) {
+        if ("javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
+            return;
         }
+        Map<String, String> named = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (int at = 0; at < headers.length; at += 2) {
+            named.put(headers[at], headers[at + 1]);
+        }
+        client.expect(url);
+        webView.loadUrl(url, named);
+    }
+
+    void loadForm(String url, byte[] form) {
+        client.expect(url);
+        webView.postUrl(url, form);
     }
 
     void openElsewhere(String link) {
-        OtherApps.open(getContext(), link, this::load);
+        OtherApps.open(getContext(), link, page -> load(page, new String[0]));
     }
 
-    void loadHtml(String html) {
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    void loadHtml(String html, String address) {
+        webView.loadDataWithBaseURL(address, html, "text/html", "utf-8", address);
     }
 
     void goBack() {

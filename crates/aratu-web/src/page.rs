@@ -2,14 +2,16 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
+use aratu_ui::net::Request;
 use aratu_ui::{
     Element, Sender, Signal, ask_outside_as, listen_outside_as, native, now, signal, untrack,
 };
 
-use crate::controller::{Command, Controller, Source};
+use crate::controller::{Command, Controller};
 use crate::event::{LoadError, PageEvent, PageState, Scrolled, Seen};
 use crate::platform;
 use crate::script::{self, Error, wrap_script};
+use crate::source::Source;
 
 /// A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file
 /// that it cannot show, or to another app, opens there.
@@ -57,7 +59,7 @@ impl Page {
     /// Creates a page and loads a URL. iOS and Android only allow `https` by default.
     pub fn from_url(url: impl Into<String>) -> Self {
         let page = Self::new();
-        page.load(url);
+        page.load(url.into());
         page
     }
 
@@ -68,14 +70,24 @@ impl Page {
         native(view.unwrap_or_default())
     }
 
-    pub fn load(self, url: impl Into<String>) {
-        let url = url.into();
-        self.url.set(url.clone());
-        self.begin(Source::Url(url));
+    /// Loads an address, or a `Request`: one by `get` with headers, such as `Authorization`, or one by `post` with
+    /// a `form`.
+    #[track_caller]
+    pub fn load(self, request: impl Into<Request>) {
+        match Source::asking(request.into()) {
+            Ok(source) => self.begin(source),
+            Err(problem) => debug_assert!(false, "{problem}"),
+        }
     }
 
     pub fn load_html(self, html: impl Into<String>) {
-        self.begin(Source::Html(html.into()));
+        self.begin(Source::text(html.into(), None));
+    }
+
+    /// Loads a text as the page of an address, which is not asked: its links and pictures begin there, and
+    /// it counts as one of that site.
+    pub fn load_html_at(self, html: impl Into<String>, address: impl Into<String>) {
+        self.begin(Source::text(html.into(), Some(address.into())));
     }
 
     pub fn go_back(self) {
@@ -171,6 +183,9 @@ impl Page {
     }
 
     fn begin(self, source: Source) {
+        if let Some(address) = source.address() {
+            self.url.set(address.to_owned());
+        }
         self.has_loaded.set(false);
         self.http_error.set(None);
         self.load_error.set(None);
