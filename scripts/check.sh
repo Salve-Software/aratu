@@ -1,46 +1,93 @@
 #!/bin/sh
 # Checks the repository: format, structure, lints on every platform, and tests.
-#   sh scripts/check.sh           everything
-#   sh scripts/check.sh --lint    everything but the tests
+#   sh scripts/check.sh            everything
+#   sh scripts/check.sh --lint     everything but the tests
+#   sh scripts/check.sh <part>…    some of it, as the CI does on several machines at once. The parts are
+#       source java lint-macos lint-ios lint-android lint-linux test-crates test-examples test-pixels
+#       app-android app-apple
 set -eu
 cd "$(dirname "$0")/.."
 
-cargo fmt --all --check
-python3 -B scripts/check_source.py
-python3 -B scripts/list_api.py --check
-python3 -B scripts/release_test.py
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p aratu-shell --features wgpu --all-targets -- -D warnings
-
-# The build script of SQLite compiles C. Nothing is linked, so the compiler for Android does for Linux.
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 ndk="$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin 2>/dev/null | sort -V | tail -n 1)"
 export CC_aarch64_linux_android="$ndk/aarch64-linux-android30-clang"
 export AR_aarch64_linux_android="$ndk/llvm-ar"
-export CC_x86_64_unknown_linux_gnu="$ndk/x86_64-linux-android30-clang"
-export CFLAGS_x86_64_unknown_linux_gnu="--target=x86_64-linux-android30"
-export AR_x86_64_unknown_linux_gnu="$ndk/llvm-ar"
+# The build script of SQLite compiles C. Nothing is linked, so the compiler for Android does for Linux.
+if [ "$(uname)" != Linux ]; then
+    export CC_x86_64_unknown_linux_gnu="$ndk/x86_64-linux-android30-clang"
+    export CFLAGS_x86_64_unknown_linux_gnu="--target=x86_64-linux-android30"
+    export AR_x86_64_unknown_linux_gnu="$ndk/llvm-ar"
+fi
 
-installed="$(rustup target list --installed)"
 lint_for() {
     target="$1"
     shift
-    if echo "$installed" | grep -q "^$target$"; then
+    if rustup target list --installed | grep -q "^$target$"; then
         cargo clippy --workspace "$@" --target "$target" -- -D warnings
     else
         echo "skipped $target, which is not installed"
     fi
 }
-lint_for aarch64-apple-ios-sim --exclude aratu-cli --exclude desktop-bench
-lint_for aarch64-linux-android --exclude aratu-cli --exclude desktop-bench
-lint_for x86_64-unknown-linux-gnu
-if [ -d "$sdk/platforms" ]; then
-    sh scripts/check_java.sh
-else
-    echo "skipped Java, as there is no Android SDK"
-fi
 
-if [ "${1:-}" != "--lint" ]; then
-    cargo test --workspace
-    cargo test -p aratu-metal --features stills --lib --test quads
-fi
+# Those of the examples and of the benchmarks, each after the option that is given.
+packages_of_apps() {
+    for manifest in examples/*/Cargo.toml bench/rivals/*/Cargo.toml; do
+        printf '%s %s ' "$1" "$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)"
+    done
+}
+
+run_part() {
+    echo "== $1"
+    case "$1" in
+        source)
+            cargo fmt --all --check
+            python3 -B scripts/check_source.py
+            python3 -B scripts/list_api.py --check
+            python3 -B scripts/release_test.py
+            ;;
+        java)
+            if [ -d "$sdk/platforms" ]; then
+                sh scripts/check_java.sh
+            else
+                echo "skipped Java, as there is no Android SDK"
+            fi
+            ;;
+        lint-macos)
+            cargo clippy --workspace --all-targets -- -D warnings
+            cargo clippy -p aratu-shell --features wgpu --all-targets -- -D warnings
+            ;;
+        lint-ios) lint_for aarch64-apple-ios-sim --exclude aratu-cli --exclude desktop-bench ;;
+        lint-android) lint_for aarch64-linux-android --exclude aratu-cli --exclude desktop-bench ;;
+        lint-linux) lint_for x86_64-unknown-linux-gnu ;;
+        test-crates)
+            cargo test --workspace --no-fail-fast --exclude aratu-metal $(packages_of_apps --exclude)
+            ;;
+        test-examples) cargo test --no-fail-fast $(packages_of_apps --package) ;;
+        test-pixels)
+            cargo test --package aratu-metal --no-fail-fast
+            cargo test --package aratu-metal --no-fail-fast --features stills --lib --test quads
+            ;;
+        app-android)
+            cargo aratu build android --package services --profile ship
+            cargo aratu build android --store --package services --profile ship
+            ;;
+        app-apple)
+            cargo aratu build desktop --package services --profile quick
+            cargo aratu build ios --package services --profile quick
+            cargo aratu build ios --store --package services --profile ship
+            ;;
+        *)
+            echo "no part is called $1" >&2
+            exit 2
+            ;;
+    esac
+}
+
+lints="source lint-macos lint-ios lint-android lint-linux java"
+case "${1:-}" in
+    '') set -- $lints test-crates test-examples test-pixels ;;
+    --lint) set -- $lints ;;
+esac
+for part in "$@"; do
+    run_part "$part"
+done
