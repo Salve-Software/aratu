@@ -1,5 +1,7 @@
 //! The effects that update nodes when the signals of their properties change.
 
+use std::rc::Rc;
+
 use aratu_layout::Axis;
 use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
@@ -26,6 +28,8 @@ use crate::transition;
 
 // Of the effects that change how something is painted, and neither its place nor its size.
 pub(super) const PAINTS: u8 = 1;
+// Of those that show another drawing, but not while that stays as it is.
+pub(super) const DRAWS: u8 = 2;
 
 pub(super) enum Binding {
     Rows(usize, RowSources),
@@ -37,7 +41,11 @@ pub(super) enum Binding {
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
     SpanInks(usize, Vec<(usize, Inks)>),
     Composed(usize, ShowText),
-    Image(usize, Box<dyn Fn() -> ImageSource>),
+    Image(
+        usize,
+        Box<dyn Fn() -> ImageSource>,
+        Option<Rc<dyn Fn() -> bool>>,
+    ),
     ImageState(usize, Signal<ImageState>),
     Field(usize, Box<dyn Fn() -> String>),
     Selection(usize, Signal<Selection>),
@@ -147,7 +155,7 @@ impl Binding {
             | Self::Spans(node, _)
             | Self::SpanInks(node, _)
             | Self::Composed(node, _)
-            | Self::Image(node, _)
+            | Self::Image(node, ..)
             | Self::ImageState(node, _)
             | Self::Field(node, _)
             | Self::Selection(node, _)
@@ -313,10 +321,7 @@ fn bind_one(binding: Binding) -> Effect {
         }),
         Binding::SpanInks(node, inks) => bind_inks(node, inks),
         Binding::Composed(node, mut show) => effect(move || show(node)),
-        Binding::Image(node, source) => effect(move || {
-            let source = source();
-            with(|host| host.set_image(node, source));
-        }),
+        Binding::Image(node, source, is_alike) => bind_image(node, source, is_alike),
         Binding::ImageState(node, state) => bind_image_state(node, state),
         Binding::Field(node, read) => effect(move || {
             let text = read();
@@ -383,6 +388,24 @@ fn bind_one(binding: Binding) -> Effect {
             with(|host| host.set_hit_test(node, finds));
         }),
     }
+}
+
+fn bind_image(
+    node: usize,
+    source: Box<dyn Fn() -> ImageSource>,
+    is_alike: Option<Rc<dyn Fn() -> bool>>,
+) -> Effect {
+    let watched = is_alike.as_ref().map(Rc::downgrade);
+    let shown = effect(move || {
+        let _kept_as_long = &is_alike;
+        let source = source();
+        with(|host| host.set_image(node, source));
+    });
+    if let Some(is_alike) = watched {
+        shown.set_mark(DRAWS);
+        with(|host| host.watch_drawing(shown, is_alike));
+    }
+    shown
 }
 
 fn bind_revealed(node: usize, read: Box<dyn Fn() -> bool>) -> Effect {
@@ -460,6 +483,12 @@ pub(super) fn paint(f: impl FnMut() + 'static) -> Effect {
 pub(super) fn only_paints(signal: Signal<f32>) -> bool {
     let readers = signal.readers().unwrap_or_default();
     !readers.is_empty() && readers.iter().all(|reader| reader.mark() == PAINTS)
+}
+
+pub(super) fn only_draws(signal: Signal<f32>) -> bool {
+    let readers = signal.readers().unwrap_or_default();
+    let is_seen_only = |reader: &Effect| matches!(reader.mark(), PAINTS | DRAWS);
+    !readers.is_empty() && readers.iter().all(is_seen_only)
 }
 
 fn bind_motions(pane: usize, motions: Vec<Motion>) -> Effect {

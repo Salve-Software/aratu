@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use aratu_image::Fit;
@@ -176,6 +177,7 @@ pub(crate) struct ImageSpec {
     pub(crate) state: Option<Signal<ImageState>>,
     pub(crate) is_kept_loaded: bool,
     pub(crate) reader: ImageReader,
+    pub(crate) is_alike: Option<Rc<dyn Fn() -> bool>>,
 }
 
 impl Media {
@@ -192,6 +194,7 @@ impl Media {
             Self::Image(picture) => Ok(Self::Image(ImageSpec {
                 source: picture.source.copied()?,
                 tint: copied(picture.tint.as_ref())?,
+                is_alike: picture.is_alike.clone(),
                 ..*picture
             })),
             Self::NativeView(_) => Err("a view of the system"),
@@ -217,6 +220,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
         state: None,
         is_kept_loaded: false,
         reader: ImageReader::NEW,
+        is_alike: None,
     })));
     element
 }
@@ -256,6 +260,15 @@ impl Element {
     /// Loads the image also while it is out of sight, and keeps it then, as for what comes in sight fast.
     pub fn keep_loaded(self) -> Self {
         self.with_picture("keep_loaded", |picture| picture.is_kept_loaded = true)
+    }
+
+    /// Tells whether the source would give the image that is shown if it were read now. While it would, the
+    /// compositor may play what reads the same signals and only moves.
+    #[doc(hidden)]
+    pub fn alike_while(self, is_alike: impl Fn() -> bool + 'static) -> Self {
+        self.with_picture("alike_while", |picture| {
+            picture.is_alike = Some(Rc::new(is_alike));
+        })
     }
 
     /// Tells a signal whether the image is there, for what to show in its place: a child of the image

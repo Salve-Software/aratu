@@ -1,15 +1,16 @@
 //! Bakes running animations into tracks that the backend plays without the app.
 
 mod cuts;
+mod drawings;
 mod plan;
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
 
-use super::bindings::{Pose, only_paints};
+use super::bindings::{DRAWS, Pose, only_paints};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
@@ -18,16 +19,18 @@ use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::panes::marks::Marks;
 use super::scrolling::needs_inertia_frames;
 use super::{Host, compact, keeping_rest, read, with};
-use crate::animation::{self, BakedCourse, Trajectory};
+use crate::animation::{self, BakedCourse, PIECE_MARGIN, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
 use cuts::cuts_in;
+use drawings::{NEVER_DRAWN, Watched, leave_out_what_draws};
 use plan::{Plan, SPAN_OF_LOOPS, steps_to_play};
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 pub(super) const MAX_BAKED_STEPS: u32 = 600;
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
+const STEPS_FOR_A_LATE_WAKE: u32 = 120;
 
 type MovingPane = (usize, Rc<Moving>);
 type Course = (Signal<f32>, Trajectory, f64);
@@ -45,6 +48,7 @@ pub(super) struct Motions {
     by_pane: Vec<Movers>,
     pub(super) baked: Vec<MovingPane>,
     pub(super) glides: Vec<Glide>,
+    drawings: Vec<Watched>,
     pub(super) may_retry: bool,
     pub(super) skip_frames: u8,
     pub(super) sharpen_at: Option<Instant>,
@@ -109,6 +113,12 @@ impl Host {
         if let Some(node) = self.panes[pane].carried {
             self.drafts.expect_to_follow(node);
         }
+    }
+
+    pub(super) fn watch_drawing(&mut self, effect: Effect, is_alike: Weak<dyn Fn() -> bool>) {
+        let drawings = &mut self.motions.drawings;
+        drawings.retain(Watched::is_alive);
+        drawings.push(Watched { effect, is_alike });
     }
 
     pub(super) fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
@@ -299,7 +309,11 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
     }
     let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let found = read(|host| host.moving_pane(reader))?;
+        let found = read(|host| host.moving_pane(reader));
+        if found.is_none() && reader.mark() == DRAWS {
+            continue;
+        }
+        let found = found?;
         if !moving.iter().any(|(_, known)| Rc::ptr_eq(known, &found.1)) {
             moving.push(found);
         }
@@ -353,6 +367,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     }
     let mut trajectories = animation::trajectories();
     trajectories.retain(|(signal, ..)| !only_paints(*signal));
+    let Some(drawn_at) = leave_out_what_draws(&mut trajectories) else {
+        return false;
+    };
     let find_scrolling =
         |host: &mut Host| host.can_bake().then(|| host.panes_with_inertia()).flatten();
     let Some(scrolling) = keeping_rest(find_scrolling) else {
@@ -384,7 +401,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     };
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
-    let may_repeat = glides.is_empty() && !read(|host| host.have_thumbs(&paths));
+    let last = last.min(drawn_at.saturating_add(STEPS_FOR_A_LATE_WAKE));
+    let has_thumbs = || read(|host| host.have_thumbs(&paths));
+    let may_repeat = drawn_at >= MAX_BAKED_STEPS && glides.is_empty() && !has_thumbs();
     let turn = Plan::of_loops(&trajectories).filter(|_| may_repeat);
     let plan = turn.unwrap_or_else(|| Plan::until(last));
     for path in &mut paths {
@@ -400,7 +419,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         }
         host.find_seen(&mut paths);
         let is_any_seen = paths.iter().any(|path| path.is_seen);
-        let may_rest = only_loops && glides.is_empty() && !is_any_seen;
+        let may_rest = only_loops && drawn_at == NEVER_DRAWN && glides.is_empty() && !is_any_seen;
         host.play_paths(scene, paths, |places| plan.track(start, places));
         host.motions.baked = moving;
         host.motions.glides = glides;
@@ -408,14 +427,21 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         may_rest || plan.repeats()
     });
     let courses = trajectories.iter().zip(ends);
-    let courses = courses.map(|((signal, ..), end)| BakedCourse {
-        signal: *signal,
-        duration: if may_rest {
+    let courses = courses.map(|((signal, ..), end)| {
+        let last = end.unwrap_or(plan.last_step);
+        let is_drawn_before = drawn_at < last;
+        let duration = if may_rest {
             SPAN_OF_LOOPS
+        } else if is_drawn_before {
+            BAKE_STEP * drawn_at + PIECE_MARGIN
         } else {
-            BAKE_STEP * end.unwrap_or(plan.last_step)
-        },
-        goes_on: end.is_none(),
+            BAKE_STEP * last
+        };
+        BakedCourse {
+            signal: *signal,
+            duration,
+            goes_on: end.is_none() || is_drawn_before,
+        }
     });
     animation::set_baked(start, courses);
     with(|host| {

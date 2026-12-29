@@ -13,6 +13,7 @@ mod caught;
 mod content_insets;
 mod disabled;
 mod drafts;
+mod drawn_beside;
 mod dynamic;
 mod edge_watch;
 mod edges;

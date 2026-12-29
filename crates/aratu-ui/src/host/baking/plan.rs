@@ -101,6 +101,6 @@ fn steps_of_a_turn(courses: &[Course]) -> Option<u32> {
     })
 }
 
-fn seconds_after(step: u32) -> f64 {
+pub(super) fn seconds_after(step: u32) -> f64 {
     f64::from(step) * BAKE_STEP.as_secs_f64()
 }

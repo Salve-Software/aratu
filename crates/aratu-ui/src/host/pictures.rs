@@ -176,7 +176,7 @@ impl Host {
             Prop::Fixed(source) => source,
             Prop::Reactive(read) => {
                 let first = untrack(&read);
-                bindings.push(Binding::Image(node, read));
+                bindings.push(Binding::Image(node, read, spec.is_alike));
                 first
             }
         };
@@ -218,7 +218,7 @@ impl Host {
     ) {
         match spec.source {
             Prop::Fixed(source) => self.set_image(node, source),
-            Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
+            Prop::Reactive(read) => bindings.push(Binding::Image(node, read, spec.is_alike)),
         }
         let tint = first_color(node, ColorOf::Tint, spec.tint, bindings);
         let told = ToldState::new(node, spec.state, bindings);
