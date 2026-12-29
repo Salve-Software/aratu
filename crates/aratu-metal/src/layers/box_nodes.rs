@@ -203,7 +203,7 @@ impl Nodes<ImageStyle> {
             let Some(node) = self.get_mut(slot) else {
                 continue;
             };
-            if node.content == Some(*style) {
+            if node.content == Some(*style) && ImageSurfaces::is_any_on(&node.layer) {
                 continue;
             }
             if node.content.is_none() {

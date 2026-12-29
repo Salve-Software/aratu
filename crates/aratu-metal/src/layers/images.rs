@@ -27,6 +27,12 @@ impl ImageSurfaces {
         unsafe { node.setContents(contents) };
     }
 
+    // A node whose image was removed shows none.
+    pub(super) fn is_any_on(node: &CALayer) -> bool {
+        // SAFETY: the contents are not used.
+        unsafe { node.contents() }.is_some()
+    }
+
     pub(super) fn cut(&self, node: &CALayer, style: &ImageStyle, drawn: Rect, stretch: [f32; 2]) {
         if let Some(part) = self.part_in(style, drawn, stretch) {
             node.setContentsRect(part);

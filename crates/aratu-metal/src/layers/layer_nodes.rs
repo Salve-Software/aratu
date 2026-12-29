@@ -92,6 +92,11 @@ impl LayerNodes {
     }
 
     #[cfg(test)]
+    pub(super) fn picture_at(&self, slot: usize) -> Option<&Node<ImageStyle>> {
+        self.pictures.get(slot)
+    }
+
+    #[cfg(test)]
     pub(super) fn places(&self) -> Vec<[f32; 2]> {
         let nodes = self.quads.iter();
         nodes.map(|(_, node)| [node.rect.x, node.rect.y]).collect()
