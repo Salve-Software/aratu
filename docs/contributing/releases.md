@@ -61,5 +61,6 @@ would be one commit then, which says nothing of the others.
 3. builds the tool for five kinds of computers
 4. writes the number into `Cargo.toml` in a commit that is in no branch, tags it, and makes its page
 
-If a step fails, nothing was brought out. Run the failed jobs again, or merge a correction. A version that
-is out is never changed or taken away: the next one corrects it.
+If a step fails, nothing was brought out. Run the failed jobs again, or merge a correction. GitHub has few machines
+with macOS, and a job that gets none within 15 minutes ends: it is started again by itself, up to nine times. A version
+that is out is never changed or taken away: the next one corrects it.
