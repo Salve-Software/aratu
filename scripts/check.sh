@@ -3,8 +3,8 @@
 #   sh scripts/check.sh            everything
 #   sh scripts/check.sh --lint     everything but the tests
 #   sh scripts/check.sh <part>…    some of it, as the CI does on several machines at once. The parts are
-#       source java lint-macos lint-ios lint-android lint-linux test-crates test-examples test-pixels
-#       app-android app-apple
+#       source java lint-macos lint-ios lint-android lint-linux
+#       test-engine test-ui test-examples test-pixels app-android app-apple
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -29,10 +29,10 @@ lint_for() {
     fi
 }
 
-# Those of the examples and of the benchmarks, each after the option that is given.
-packages_of_apps() {
-    for manifest in examples/*/Cargo.toml bench/rivals/*/Cargo.toml; do
-        printf '%s %s ' "$1" "$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)"
+# The options of cargo for the packages of these manifests.
+packages_of() {
+    for manifest in "$@"; do
+        printf -- '--package %s ' "$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)"
     done
 }
 
@@ -59,10 +59,14 @@ run_part() {
         lint-ios) lint_for aarch64-apple-ios-sim --exclude aratu-cli --exclude desktop-bench ;;
         lint-android) lint_for aarch64-linux-android --exclude aratu-cli --exclude desktop-bench ;;
         lint-linux) lint_for x86_64-unknown-linux-gnu ;;
-        test-crates)
-            cargo test --workspace --no-fail-fast --exclude aratu-metal $(packages_of_apps --exclude)
+        test-engine)
+            without_ui="$(grep -L aratu-ui crates/*/Cargo.toml | grep -v aratu-metal)"
+            cargo test --no-fail-fast $(packages_of $without_ui)
             ;;
-        test-examples) cargo test --no-fail-fast $(packages_of_apps --package) ;;
+        test-ui) cargo test --no-fail-fast $(packages_of $(grep -l aratu-ui crates/*/Cargo.toml)) ;;
+        test-examples)
+            cargo test --no-fail-fast $(packages_of examples/*/Cargo.toml bench/rivals/*/Cargo.toml)
+            ;;
         test-pixels)
             cargo test --package aratu-metal --no-fail-fast
             cargo test --package aratu-metal --no-fail-fast --features stills --lib --test quads
@@ -85,7 +89,7 @@ run_part() {
 
 lints="source lint-macos lint-ios lint-android lint-linux java"
 case "${1:-}" in
-    '') set -- $lints test-crates test-examples test-pixels ;;
+    '') set -- $lints test-engine test-ui test-examples test-pixels ;;
     --lint) set -- $lints ;;
 esac
 for part in "$@"; do

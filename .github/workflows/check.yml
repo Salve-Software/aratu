@@ -55,8 +55,12 @@ jobs:
             parts: app-android
             runner: ubuntu-latest
             targets: aarch64-linux-android
-          - name: Tests of the crates
-            parts: test-crates
+          - name: Tests of the engine and the tool
+            parts: test-engine
+            runner: macos-latest
+            targets: aarch64-apple-darwin
+          - name: Tests of the interface
+            parts: test-ui
             runner: macos-latest
             targets: aarch64-apple-darwin
           - name: Tests of the examples

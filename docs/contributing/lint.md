@@ -3,7 +3,7 @@
 ```sh
 sh scripts/check.sh               # everything: format, structure, lints on each platform, tests
 sh scripts/check.sh --lint        # everything but the tests
-sh scripts/check.sh test-crates   # a part of it, as the CI runs them side by side: the script lists them
+sh scripts/check.sh test-engine   # a part of it, as the CI runs them side by side: the script lists them
 ```
 
 **Run it before each commit that touches code.** The goal is zero errors and zero warnings, on
