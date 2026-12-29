@@ -337,7 +337,7 @@ impl Keeper for Editor {
             (Key::Character('u'), true, false) => self.toggle(&Mark::Underline),
             (Key::Character('x'), true, true) => self.toggle(&Mark::Strike),
             (Key::Character('z'), true, false) => self.undo(),
-            (Key::Character('z'), true, true) => self.redo(),
+            (Key::Character('z'), true, true) | (Key::Character('y'), true, false) => self.redo(),
             (Key::Tab, false, is_back) => {
                 if !untrack(|| self.line()).is_item() {
                     return false;

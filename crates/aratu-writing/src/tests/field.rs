@@ -155,10 +155,10 @@ fn words_are_undone_one_by_one() {
     });
     assert_eq!(undone, ["one t", "one two", "one&#32;", ""]);
     assert!(!editor.can_undo() && editor.can_redo());
-    for _ in 0..4 {
+    for _ in 0..3 {
         editor.redo();
     }
-    app.settle();
+    app.press_key(Key::Character('y'), COMMAND);
     assert_eq!(markdown(editor), "one t**x**");
     assert_eq!((editor.selection(), value(&app).as_str()), (6..6, "one tx"));
     editor.undo();
