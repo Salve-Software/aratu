@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -93,7 +93,8 @@ Some work is worth what it costs. Then a commit of the branch says so, and the c
 - **2% in one screen pass**, and are only seen in the table.
 - A frame of Core Animation is only counted on a Mac, and not in the CI.
 - Three more machines for each pull request, which run beside the others.
-- Not tried on the machines of GitHub yet.
+- From one machine of GitHub to the next, the same frames differ by 0.003% in the middle screen and by 1% in the one
+  that differs most, a chart of 1,000 values. Both sides of a table come from one machine.
 
 ## Prior Art
 
