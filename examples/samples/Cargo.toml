@@ -13,6 +13,10 @@ name = "Samples"
 identifier = "dev.aratu.samples"
 background-audio = true
 
+[[bin]]
+name = "samples"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = [
     "biometrics",

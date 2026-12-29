@@ -17,6 +17,10 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 background = "#f8fafc"
 dark-background = "#0b1220"
 
+[[bin]]
+name = "masks"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

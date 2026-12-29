@@ -17,6 +17,10 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 [package.metadata.aratu.android]
 permissions = ["android.permission.INTERNET"]
 
+[[bin]]
+name = "shopping"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = ["components", "system"] }
 serde.workspace = true

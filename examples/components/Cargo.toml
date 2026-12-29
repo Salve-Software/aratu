@@ -13,6 +13,10 @@ name = "Aratu Components"
 identifier = "dev.aratu.components"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[[bin]]
+name = "components"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = ["components", "system"] }
 serde.workspace = true

@@ -13,6 +13,10 @@ name = "Aratu Notes"
 identifier = "dev.aratu.notes"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[[bin]]
+name = "notes"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = ["components", "database", "writing"] }
 serde.workspace = true

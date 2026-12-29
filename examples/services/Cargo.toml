@@ -19,6 +19,10 @@ background-audio = true
 [package.metadata.aratu.android]
 permissions = ["android.permission.INTERNET"]
 
+[[bin]]
+name = "services"
+test = false
+
 [dependencies]
 aratu = { workspace = true, features = [
     "auth",

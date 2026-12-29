@@ -16,6 +16,10 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 [package.metadata.aratu.launch]
 background = "#0f172a"
 
+[[bin]]
+name = "list"
+test = false
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }
