@@ -4,13 +4,14 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use objc2::encode::{Encode, Encoding};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, class, msg_send, sel};
+use objc2::{DefinedClass, Message, class, msg_send, sel};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
 use super::Observer;
+use super::layout::once_laid_out;
 use crate::event::{PageEvent, Scrolled};
 
 const OFFSET: &str = "scrollView.contentOffset";
@@ -24,6 +25,7 @@ const ALSO_UNDER_A_FINGER: &str = "kCFRunLoopCommonModes";
 #[derive(Default)]
 pub(super) struct Told {
     content: Cell<[f32; 2]>,
+    is_observed: Cell<bool>,
     is_page_new: Cell<bool>,
     is_waiting: Cell<bool>,
 }
@@ -42,6 +44,22 @@ unsafe impl Encode for EdgeInsets {
 }
 
 pub(super) fn follow(web_view: &AnyObject, observer: &Observer) {
+    // SAFETY: a public property of `WKWebView`, on the main thread.
+    let loaded: f64 = unsafe { msg_send![web_view, estimatedProgress] };
+    if loaded < 1.0 {
+        return observe(web_view, observer);
+    }
+    let (observer, asked) = (observer.retain(), Weak::new(web_view));
+    once_laid_out(web_view, move || {
+        let is_followed = observer.ivars().follows_scroll.get();
+        if let Some(web_view) = asked.load().filter(|_| is_followed) {
+            observe(&web_view, &observer);
+        }
+    });
+}
+
+fn observe(web_view: &AnyObject, observer: &Observer) {
+    observer.ivars().told.is_observed.set(true);
     for key in OBSERVED_KEYS {
         // SAFETY: a `WKWebView` has a scroll view for as long as it lives, and `leave` ends this.
         unsafe {
@@ -57,8 +75,11 @@ pub(super) fn follow(web_view: &AnyObject, observer: &Observer) {
 }
 
 pub(super) fn leave(web_view: &AnyObject, observer: &Observer) {
+    if !observer.ivars().told.is_observed.get() {
+        return;
+    }
     for key in OBSERVED_KEYS {
-        // SAFETY: `follow` added the observer for this key.
+        // SAFETY: `observe` added the observer for this key.
         unsafe {
             let () = msg_send![
                 web_view,

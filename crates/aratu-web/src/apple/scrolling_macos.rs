@@ -72,6 +72,8 @@ pub(super) fn expect_page(_observer: &Observer) {}
 
 pub(super) fn tell(_observer: &Observer, _key: &NSString, _web_view: &AnyObject) {}
 
+pub(super) fn tell_size(_observer: &Observer, _web_view: &AnyObject) {}
+
 pub(super) fn event_in(message: &AnyObject) -> Option<PageEvent> {
     scrolled_in(&text_of(message, NAME)?).map(PageEvent::Scrolled)
 }

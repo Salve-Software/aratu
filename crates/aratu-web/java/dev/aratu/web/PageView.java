@@ -255,6 +255,10 @@ final class PageView extends FrameLayout {
         webView.measure();
     }
 
+    void tellFinished() {
+        webView.finish(() -> Native.pageFinished(id));
+    }
+
     private void evaluate(String script, long scriptId) {
         webView.evaluateJavascript(script, result -> Native.scriptFinished(id, scriptId, result));
     }

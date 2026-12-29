@@ -97,7 +97,7 @@ final class PageClient extends WebViewClient {
         boolean isStopped = view.getProgress() < 100;
         if (isArriving && !isStopped) {
             isArriving = false;
-            Native.pageFinished(id);
+            page.tellFinished();
         }
         page.reportState();
     }

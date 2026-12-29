@@ -60,6 +60,25 @@ static void testNextPage(void) {
     resultOf([NSString stringWithFormat:@"location.href = '%@/pier'; 0", server.harbor]);
     waitForResult(@"document.title", @"Pier");
     waitForLabel(@"Scroll to the end");
+    resultOf(@"document.title = 'before'; location.reload(); 0");
+    waitForResult(@"document.title", @"Pier");
+    resultOf(@"scrollTo(0, 450); 0");
+    waitForLabel(@"Scroll to the top");
+}
+
+static void testShortPage(void) {
+    NSString *shortPage = [server.harbor stringByAppendingString:@"/check"];
+    visit(shortPage);
+    waitUntil(@"all of a short page is in sight", ^BOOL { return !isShown(@"Scroll to the end"); });
+    __block int seen = 0;
+    for (int time = 0; time < 5; time++) {
+        visit(shortPage);
+        for (int look = 0; look < 300; look++) {
+            dispatch_sync(dispatch_get_main_queue(), ^{ seen += isShown(@"Scroll to the end"); });
+            usleep(1000);
+        }
+    }
+    check(@"and it never had a way to its end", ^BOOL { return seen == 0; });
 }
 
 static void testRequests(void) {
@@ -146,6 +165,7 @@ static void runTests(void) {
     });
     testWords();
     testNextPage();
+    testShortPage();
     testRequests();
     testWayBackToRefusedPage();
     testPrivatePage();

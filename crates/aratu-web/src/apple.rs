@@ -4,6 +4,7 @@ mod delegate;
 mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
+mod layout;
 mod messages;
 #[cfg_attr(target_os = "macos", path = "apple/scrolling_macos.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "apple/scrolling_ios.rs")]
@@ -76,6 +77,7 @@ impl Store {
 struct Heard {
     events: Sender<PageEvent>,
     listeners: RefCell<Vec<Listener>>,
+    follows_scroll: Cell<bool>,
     #[cfg(target_os = "ios")]
     told: scrolling::Told,
 }
@@ -147,7 +149,6 @@ fn state_of(web_view: &AnyObject) -> PageState {
 pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
-    follows_scroll: Cell<bool>,
     rules: Rules,
     delegate: Retained<Delegate>,
 }
@@ -162,6 +163,7 @@ impl WebView {
         let observer = Observer::alloc(main).set_ivars(Heard {
             events: events.clone(),
             listeners: RefCell::default(),
+            follows_scroll: Cell::new(false),
             #[cfg(target_os = "ios")]
             told: scrolling::Told::default(),
         });
@@ -207,7 +209,6 @@ impl WebView {
         Self {
             view,
             observer,
-            follows_scroll: Cell::new(false),
             rules,
             delegate,
         }
@@ -324,7 +325,7 @@ impl Execute for WebView {
             Command::Reload => self.navigate(Navigation::Reload),
             Command::Stop => self.stop(),
             Command::FollowScroll => {
-                if !self.follows_scroll.replace(true) {
+                if !self.observer.ivars().follows_scroll.replace(true) {
                     scrolling::follow(&self.view, &self.observer);
                 }
             }
@@ -350,7 +351,7 @@ impl Drop for WebView {
                 ];
             }
         }
-        if self.follows_scroll.get() {
+        if self.observer.ivars().follows_scroll.replace(false) {
             scrolling::leave(&self.view, &self.observer);
         }
         self.stop();

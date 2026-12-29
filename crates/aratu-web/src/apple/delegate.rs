@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 
 use aratu_ui::Sender;
 use block2::DynBlock;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message, class, define_class, msg_send,
@@ -12,6 +12,7 @@ use objc2::{
 use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
+use super::layout::once_laid_out;
 use super::{Observer, scrolling};
 use crate::LoadError;
 use crate::address::{is_same_page, is_same_site};
@@ -38,6 +39,7 @@ pub(super) struct Told {
     events: Sender<PageEvent>,
     rules: Rules,
     observer: Retained<Observer>,
+    page: Cell<usize>,
     status: Cell<Option<u16>>,
     refused: RefCell<Vec<(String, u16)>>,
     asked_with_headers: RefCell<Option<String>>,
@@ -192,15 +194,22 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn arrived(&self, page: &AnyObject, _load: Option<&AnyObject>) {
-            self.ivars().asked_with_headers.take();
+            let told = self.ivars();
+            told.page.set(told.page.get() + 1);
+            told.asked_with_headers.take();
+            scrolling::expect_page(&told.observer);
             let http_error = self.http_error_of(page);
-            scrolling::expect_page(&self.ivars().observer);
-            self.ivars().events.send(PageEvent::Arrived { http_error });
+            told.events.send(PageEvent::Arrived { http_error });
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
-        fn finished(&self, _page: &AnyObject, _load: Option<&AnyObject>) {
-            self.ivars().events.send(PageEvent::Finished);
+        fn finished(&self, page: &AnyObject, _load: Option<&AnyObject>) {
+            if !self.ivars().observer.ivars().follows_scroll.get() {
+                return self.ivars().events.send(PageEvent::Finished);
+            }
+            let (delegate, number) = (self.retain(), self.ivars().page.get());
+            let web_view = Weak::new(page);
+            once_laid_out(page, move || delegate.tell_finished(number, &web_view));
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -231,12 +240,26 @@ impl Delegate {
             events,
             rules,
             observer,
+            page: Cell::default(),
             status: Cell::default(),
             refused: RefCell::default(),
             asked_with_headers: RefCell::default(),
         });
         // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(delegate), init] }
+    }
+
+    fn tell_finished(&self, number: usize, web_view: &Weak<AnyObject>) {
+        let Told {
+            events,
+            observer,
+            page,
+            ..
+        } = self.ivars();
+        if let Some(web_view) = web_view.load().filter(|_| page.get() == number) {
+            scrolling::tell_size(observer, &web_view);
+            events.send(PageEvent::Finished);
+        }
     }
 
     // WebKit keeps the last pages in memory, and asks no server again for one that somebody goes back to.
