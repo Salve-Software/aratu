@@ -66,6 +66,9 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+#[cfg(target_os = "ios")]
+use apple::ios::{PassForm, pass_form};
+
 #[cfg(all(target_os = "android", feature = "hosted"))]
 #[doc(hidden)]
 pub use android::open_in_activity;
@@ -366,6 +369,8 @@ pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
+    #[cfg(target_os = "ios")]
+    pub(crate) form: Option<(PassForm, Vec<FormEvent>)>,
     pub(crate) shows_keyboard: Option<bool>,
     pub(crate) access_changed: bool,
     pub(crate) screen: bool,
@@ -427,6 +432,18 @@ impl Cx<'_> {
     /// Sets the focused text field, or `None`.
     pub fn set_text_input(&mut self, input: Option<TextInput>) {
         self.requests.text_input = Some(input);
+    }
+
+    /// Tells what happens to the fields that an iPhone may fill in.
+    pub fn follow_form(&mut self, events: Vec<FormEvent>) {
+        #[cfg(target_os = "ios")]
+        {
+            let form = &mut self.requests.form;
+            let (_, all) = form.get_or_insert((pass_form as PassForm, Vec::new()));
+            all.extend(events);
+        }
+        #[cfg(not(target_os = "ios"))]
+        drop(events);
     }
 
     /// Shows the soft keyboard for the focused field again.

@@ -4,13 +4,15 @@ use std::time::Instant;
 
 use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{FieldText, TouchPhase, after_host};
-use aratu_metal::uikit::{self, FieldTraits, StyledField};
+use aratu_metal::uikit::{self, FieldTraits, FormField, StyledField};
 
 use super::{State, waker_of};
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
+use crate::session::Session;
 use crate::stats::Report;
 use crate::{
-    App, Autofill, Capitalize, Config, Error, Keyboard, Pointer, ReturnKey, TextInput, TracePoint,
+    App, Autofill, Capitalize, Config, Error, FillableField, FormEvent, Keyboard, Pointer,
+    ReturnKey, TextInput, TracePoint,
 };
 
 #[derive(Default)]
@@ -115,6 +117,51 @@ fn content_type(autofill: Autofill) -> Option<&'static str> {
     })
 }
 
+fn form_field(field: FillableField) -> FormField {
+    FormField {
+        traits: FieldTraits {
+            number: Some(field.number),
+            content: content_type(field.autofill),
+            keyboard: keyboard_type(field.keyboard),
+            secure: field.autofill.is_password(),
+            multiline: field.is_multiline,
+            ..FieldTraits::default()
+        },
+        frame: field.frame,
+        text: field.text,
+        is_enabled: field.is_enabled,
+    }
+}
+
+pub(crate) type PassForm = fn(Vec<FormEvent>) -> Option<fn()>;
+
+// Returns what is left to do once the keyboard went on to the next field.
+pub(crate) fn pass_form(events: Vec<FormEvent>) -> Option<fn()> {
+    let mut is_any_done = false;
+    for event in events {
+        is_any_done |= matches!(event, FormEvent::Done(_));
+        after_host(move || match event {
+            FormEvent::Shown(fields) => {
+                uikit::show_form(&fields.into_iter().map(form_field).collect::<Vec<_>>());
+            }
+            FormEvent::Moved { .. } => {}
+            FormEvent::Done(numbers) => uikit::end_form(&numbers),
+        });
+    }
+    is_any_done.then_some(uikit::leave_done_fields)
+}
+
+pub(super) fn pass_fields<A: App>(session: &mut Session<A>, mirror: &mut EditorMirror) {
+    let form = session.take_form();
+    let left_to_do = form.and_then(|(pass, events)| pass(events));
+    if let Some(input) = session.take_text_input() {
+        set_text_input(mirror, input);
+    }
+    if let Some(left_to_do) = left_to_do {
+        after_host(left_to_do);
+    }
+}
+
 fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     match edit {
         Some(Some(input)) => {
@@ -124,6 +171,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
                 composing: None,
             };
             let kind = FieldTraits {
+                number: input.number,
                 content: content_type(input.autofill),
                 keyboard: keyboard_type(input.keyboard),
                 capitals: capitalization_type(input.capitalize),
@@ -152,7 +200,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     }
 }
 
-pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
+fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let aids: Vec<EditorOverlay> = mirror.changed_overlays(input.as_ref()).collect();
     let edit = if let Some(input) = input {
         mirror

@@ -3,7 +3,7 @@
 #[cfg(all(target_os = "ios", feature = "hosted"))]
 pub(crate) mod hosted;
 #[cfg(target_os = "ios")]
-mod ios;
+pub(crate) mod ios;
 mod keys;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -177,9 +177,7 @@ impl<A: App> State<A> {
         if let Some(at) = self.session.take_frame_at() {
             schedule_timer(&mut self.wake_at, at);
         }
-        if let Some(input) = self.session.take_text_input() {
-            system::set_text_input(&mut self.mirror, input);
-        }
+        system::pass_fields(&mut self.session, &mut self.mirror);
         #[cfg(target_os = "ios")]
         if let Some(is_shown) = self.session.take_shows_keyboard() {
             system::set_keyboard_shown(is_shown);
@@ -543,6 +541,14 @@ impl<A: App> Host for State<A> {
         let edit = EditState::from_utf16(field.text, field.selection, field.composing);
         self.mirror.heard(&edit);
         self.deliver(Input::Edit(edit));
+    }
+
+    fn field_filled(&mut self, field: u32, text: String) {
+        self.deliver(Input::Fill { field, text });
+    }
+
+    fn field_focused(&mut self, number: u32) {
+        self.deliver(Input::FocusField(number));
     }
 
     fn menu_closed(&mut self) {

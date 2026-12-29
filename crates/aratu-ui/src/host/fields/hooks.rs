@@ -25,9 +25,11 @@ pub(crate) const ALL: &FormHooks = &FormHooks {
     focus: Host::focus_numbered,
 };
 
-fn tell(_cx: &mut Cx) {
+fn tell(cx: &mut Cx) {
     let events = take_form_events();
     if clock::is_overridden() {
         filling::hear(events);
+    } else {
+        cx.follow_form(events);
     }
 }

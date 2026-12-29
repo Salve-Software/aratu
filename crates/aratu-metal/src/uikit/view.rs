@@ -210,12 +210,12 @@ define_class!(
             done
         }
 
-        #[unsafe(method(editingChanged))]
-        fn editing_changed(&self) {
+        #[unsafe(method(editingChanged:))]
+        fn editing_changed(&self, field: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(field);
         }
     }
 
@@ -223,11 +223,11 @@ define_class!(
 
     unsafe impl UITextFieldDelegate for AratuView {
         #[unsafe(method(textFieldDidChangeSelection:))]
-        fn selection_changed(&self, _field: &AnyObject) {
+        fn selection_changed(&self, field: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(field);
         }
 
         #[unsafe(method(textFieldDidEndEditing:))]
@@ -249,11 +249,11 @@ define_class!(
 
     unsafe impl UITextViewDelegate for AratuView {
         #[unsafe(method(textViewDidChange:))]
-        fn page_changed(&self, _page: &AnyObject) {
+        fn page_changed(&self, page: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(page);
         }
 
         #[unsafe(method(textViewDidEndEditing:))]
@@ -265,11 +265,11 @@ define_class!(
         }
 
         #[unsafe(method(textViewDidChangeSelection:))]
-        fn page_selection_changed(&self, _page: &AnyObject) {
+        fn page_selection_changed(&self, page: &AnyObject) {
             let Some(_turn) = app_of(self).begin_turn() else {
                 return;
             };
-            editor::report_changes();
+            editor::report_changes_of(page);
         }
     }
 

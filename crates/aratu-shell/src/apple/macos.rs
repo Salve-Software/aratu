@@ -6,6 +6,7 @@ use aratu_metal::host::{FieldText, after_host};
 
 use super::{State, waker_of};
 use crate::editor_mirror::EditorMirror;
+use crate::session::Session;
 use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
 
@@ -13,7 +14,13 @@ thread_local! {
     static OUTCOME: RefCell<Option<Result<Report, Error>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
+pub(super) fn pass_fields<A: App>(session: &mut Session<A>, mirror: &mut EditorMirror) {
+    if let Some(input) = session.take_text_input() {
+        set_text_input(mirror, input);
+    }
+}
+
+fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>) {
     let field = input.filter(|input| !input.read_only).map(|input| {
         mirror.heard(&input.state);
         EditedField {

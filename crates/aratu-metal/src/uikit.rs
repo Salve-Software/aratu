@@ -43,7 +43,7 @@ pub use access::{
 };
 pub use appearance::update_appearance;
 pub use bars::{set_bars_hidden, set_status_bar};
-pub use editor::{edit, stop_editing};
+pub use editor::{FormField, edit, end_form, leave_done_fields, show_form, stop_editing};
 pub use hidden_keyboard::{hide_keyboard, show_keyboard};
 #[cfg(hosted)]
 pub use hosted::{around, open_view};
@@ -55,9 +55,11 @@ pub use pen::{next_presentation, set_shows_sooner};
 pub use scenes::add_to_delegate;
 pub use scenes::run;
 
-/// How UIKit edits a field: with which `UITextInputTraits`, and in how many lines.
+/// How UIKit edits a field: with which `UITextInputTraits`, in how many lines, and with the number of one
+/// that it may fill in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTraits {
+    pub number: Option<u32>,
     pub content: Option<&'static str>,
     pub keyboard: isize,
     pub capitals: isize,
