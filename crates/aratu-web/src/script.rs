@@ -1,5 +1,6 @@
 //! JavaScript that an app runs in a page, and what it returns.
 
+use aratu_ui::{Written, text_without_secrets};
 use serde::{Deserialize, Serialize};
 
 /// Why a script returned no result.
@@ -10,6 +11,14 @@ pub enum Error {
     #[error("the script failed: {0}")]
     Script(String),
 }
+
+pub(crate) const WRITTEN: Written<Result<String, Error>> = Written {
+    write: |result| {
+        let result = result.as_ref().map(|json| text_without_secrets(json));
+        serde_json::to_vec(&result).unwrap_or_default()
+    },
+    read: |json| serde_json::from_slice(json).ok(),
+};
 
 // Android does not report the errors of a script, so the script returns its own: this prefix and
 // the code points of the message, which need no escaping.
@@ -61,5 +70,16 @@ mod tests {
             .collect();
         let json = format!("{ERROR_PREFIX}{}]}}", code_points.join(","));
         assert_eq!(parse_result(json), Err(Error::Script(message.into())));
+    }
+
+    #[test]
+    fn a_session_has_a_result_without_its_secrets() {
+        let on_a_tape = |result| (WRITTEN.read)(&(WRITTEN.write)(&result));
+        assert_eq!(
+            on_a_tape(Ok(r#"{"token":"abc","boat":7}"#.into())),
+            Some(Ok(r#"{"token":"xxx","boat":7}"#.into()))
+        );
+        let failed = Err(Error::Script("no such boat".into()));
+        assert_eq!(on_a_tape(failed.clone()), Some(failed));
     }
 }

@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Signal, ask_outside, listen_outside, native, now, signal, untrack};
+use aratu_ui::{Element, Signal, ask_outside_as, listen_outside_as, native, now, signal, untrack};
 
 use crate::controller::{Command, Controller, Source};
 use crate::event::{LoadError, PageEvent, PageState};
 use crate::platform;
-use crate::script::{Error, wrap_script};
+use crate::script::{self, Error, wrap_script};
 
 /// A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file
 /// that it cannot show, or to another app, opens there.
@@ -55,7 +55,7 @@ impl Page {
 
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
-        let events = listen_outside("web page", move |event| match event {
+        let events = listen_outside_as("web page", PageEvent::WRITTEN, move |event| match event {
             PageEvent::Changed(state) => self.update(state),
             PageEvent::Failed(error) => self.load_error.set(Some(error)),
             PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
@@ -95,7 +95,7 @@ impl Page {
     /// until the page is on the screen.
     pub fn evaluate(self, script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>> {
         let script = wrap_script(script.as_ref());
-        let result = ask_outside("script of a web page", |sender| {
+        let result = ask_outside_as("script of a web page", script::WRITTEN, |sender| {
             self.execute(Command::Evaluate(script, sender));
         });
         async move { result.await.unwrap_or(Err(Error::NotShown)) }
