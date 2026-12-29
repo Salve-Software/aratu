@@ -178,6 +178,7 @@ impl AndroidSdks {
 
 pub(crate) struct Project {
     pub(crate) id: PackageId,
+    pub(crate) folder: PathBuf,
     pub(crate) package: String,
     pub(crate) name: String,
     pub(crate) languages: Languages,
@@ -221,6 +222,7 @@ impl Project {
         let name = (settings.name.clone()).unwrap_or_else(|| title_of(&app.name).into());
         let mut project = Self {
             id: app.id.clone(),
+            folder: directory_of(app).to_owned(),
             package: app.name.to_string(),
             identifiers: Identifiers::of(&settings, &app.name),
             name: languages.add(NAME, name)?,
@@ -542,6 +544,7 @@ pub(crate) mod tests {
             id: PackageId {
                 repr: package.into(),
             },
+            folder: PathBuf::new(),
             package: package.into(),
             name: title_of(package),
             languages: Languages::default(),

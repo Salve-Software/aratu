@@ -2,6 +2,7 @@
 
 pub(super) mod archive;
 mod gradle;
+mod kept;
 mod merge;
 mod metadata;
 mod pom;
@@ -12,20 +13,24 @@ mod version;
 
 use std::collections::BTreeMap;
 use std::env;
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 
 use super::xml::Element;
-use crate::cache::files_in;
+use crate::cache::{files_in, remake};
 use crate::output::status;
 use crate::project::{AndroidSdks, Project};
 
 use archive::Parts;
+use kept::{Kept, KeptFile};
 use merge::OfSdk;
 use metadata::Dependency;
 use repository::{Repository, place_of};
+use resolve::Found;
 use symbols::Numbers;
 
 #[derive(Default)]
@@ -40,7 +45,7 @@ impl Sdks {
             files.push((name.into_owned(), file.clone()));
         }
         if !wanted.artifacts.is_empty() {
-            files.extend(found(project)?);
+            files.extend(found(project, parts)?);
         }
         let unpack = |(name, file): (String, PathBuf)| {
             let folder = parts.join("sdks").join(name.replace(':', "-"));
@@ -134,25 +139,90 @@ impl Sdks {
     }
 }
 
-fn found(project: &Project) -> Result<Vec<(String, PathBuf)>> {
+fn found(project: &Project, parts: &Path) -> Result<Vec<(String, PathBuf)>> {
     let wanted = &project.android_sdks;
-    status("Finding", "what the SDKs for Android need");
-    let asked_for = wanted.artifacts.iter().map(|it| Dependency::parse(it));
-    let asked_for = asked_for.collect::<Result<Vec<_>>>()?;
+    let asked_for = wanted.artifacts.clone();
     let mut repository = Repository::new(folder_for_all_apps(), wanted.repositories.clone());
-    let found = resolve::resolve(&asked_for, &mut |releases| repository.needs(releases))?;
-    let places = found.iter().map(|it| place_of(&it.release, &it.file));
-    let places: Vec<String> = places.collect();
+    let kept = Kept::read(&project.folder)?.filter(|kept| kept.asked_for == asked_for);
+    let kept = if let Some(kept) = kept {
+        let places: Vec<_> = kept.files.iter().map(place_of_file).collect();
+        repository.bring(&places)?;
+        kept
+    } else {
+        status("Finding", "what the SDKs for Android need");
+        let kept = find(asked_for, &mut repository)?;
+        kept.write(&project.folder)?;
+        kept
+    };
+    let place = |file: &KeptFile| repository.file(&place_of_file(file));
+    let files: Vec<PathBuf> = kept.files.iter().map(place).collect();
+    let mut inputs = files.clone();
+    inputs.push(project.folder.join(kept::FILE));
+    remake(&parts.join("sdks-checked.txt"), &inputs, || {
+        let mut each = kept.files.iter().zip(&files);
+        each.try_for_each(|(kept, file)| check(kept, file))
+    })?;
+    let names = kept.files.iter().map(|file| file.release.to_string());
+    Ok(names.zip(files).collect())
+}
+
+fn place_of_file(file: &KeptFile) -> String {
+    place_of(&file.release, &file.name)
+}
+
+fn find(asked_for: Vec<String>, repository: &mut Repository) -> Result<Kept> {
+    let dependencies = asked_for.iter().map(|it| Dependency::parse(it));
+    let dependencies = dependencies.collect::<Result<Vec<_>>>()?;
+    let found = resolve::resolve(&dependencies, &mut |releases| repository.needs(releases))?;
+    let places: Vec<_> = found
+        .iter()
+        .map(|it| place_of(&it.release, &it.file))
+        .collect();
     repository.bring(&places)?;
     let mut files = Vec::new();
-    for (found, place) in found.iter().zip(places) {
+    for (
+        Found {
+            release,
+            file: name,
+        },
+        place,
+    ) in found.into_iter().zip(places)
+    {
         let file = repository.file(&place);
         if !file.exists() {
-            bail!("no repository has {}, although it tells of it", found.file);
+            bail!("no repository has {name}, although it tells of it");
         }
-        files.push((found.release.to_string(), file));
+        files.push(KeptFile {
+            sha256: sum_of(&file)?,
+            name,
+            release,
+        });
     }
-    Ok(files)
+    Ok(Kept { asked_for, files })
+}
+
+fn check(kept: &KeptFile, file: &Path) -> Result<()> {
+    if !file.exists() {
+        bail!("no repository has {} anymore", kept.release);
+    }
+    if sum_of(file)? != kept.sha256 {
+        fs::remove_file(file)?;
+        let release = &kept.release;
+        bail!(
+            "{release} is not the file that `{}` was made with",
+            kept::FILE
+        );
+    }
+    Ok(())
+}
+
+fn sum_of(file: &Path) -> Result<String> {
+    let content = fs::read(file).with_context(|| file.display().to_string())?;
+    let mut sum = String::new();
+    for byte in Sha256::digest(content) {
+        write!(sum, "{byte:02x}")?;
+    }
+    Ok(sum)
 }
 
 fn folder_for_all_apps() -> PathBuf {
