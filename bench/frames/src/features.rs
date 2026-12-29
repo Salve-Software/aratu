@@ -30,6 +30,14 @@ pub(crate) const FEATURES: &[Case] = &[
             screen.go_on();
         })
     }),
+    case("a line comes in", [100, 1_000], |on, count, name| {
+        let mut screen = Screen::opening(on, move || page(steps(signal(tides(count)))));
+        screen.each(name, [4, 40], |screen, _| screen.go_on())
+    }),
+    case("bars come in", [12, 120], |on, count, name| {
+        let mut screen = Screen::opening(on, move || page(catches(count)));
+        screen.each(name, [4, 40], |screen, _| screen.go_on())
+    }),
     case("a finger over a chart", [100, 1_000], |on, count, name| {
         let read = signal(None);
         let mut screen = Screen::open(on, move || page(steps(signal(tides(count))).selected(read)));
@@ -85,6 +93,13 @@ fn page(chart: Chart<Tide>) -> Element {
 
 fn steps(values: Signal<Vec<Tide>>) -> Chart<Tide> {
     chart(values, |tide: &Tide| tide.0).line("Tide", |tide| tide.1)
+}
+
+// Each day is unlike the one before it.
+fn catches(days: usize) -> Chart<Tide> {
+    let caught = |at: usize| (tide(at).0, (at * 37 % 80) as f32 + 20.0);
+    let caught = signal((0..days).map(caught).collect::<Vec<Tide>>());
+    chart(caught, |day: &Tide| day.0).bars("Catch", |day| day.1)
 }
 
 fn tide(at: usize) -> Tide {

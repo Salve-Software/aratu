@@ -236,12 +236,15 @@ impl Screen {
         screen
     }
 
-    fn opening(on: System, root: impl FnOnce() -> Element + 'static) -> Self {
+    // With what comes in still on its way.
+    pub(crate) fn opening(on: System, root: impl FnOnce() -> Element + 'static) -> Self {
         let [width, height] = SIZE;
-        Self {
+        let mut screen = Self {
             app: Headless::new(width, height, SCALE, root),
             display: on.display(),
-        }
+        };
+        screen.show();
+        screen
     }
 
     fn show(&mut self) {
@@ -307,9 +310,7 @@ pub(crate) fn first_frame(
     let root = std::rc::Rc::new(root);
     let open = |root: &std::rc::Rc<_>| {
         let root: std::rc::Rc<dyn Fn() -> Element> = std::rc::Rc::<_>::clone(root) as _;
-        let mut screen = Screen::opening(on, move || root());
-        screen.show();
-        screen
+        Screen::opening(on, move || root())
     };
     drop(open(&root));
     let mut opened = None;

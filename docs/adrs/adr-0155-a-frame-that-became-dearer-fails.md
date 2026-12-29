@@ -20,7 +20,7 @@ and what a frame gained or lost here was 0.1 to 3 µs.
 
 ### Instructions, counted by Valgrind on Linux
 
-`bench/frames` opens 26 screens without a window, each at two sizes, and goes through their frames. It tells Callgrind
+`bench/frames` opens 28 screens without a window, each at two sizes, and goes through their frames. It tells Callgrind
 where the frames begin and where they end, by the sequences of instructions that Valgrind takes for a request. On a Mac
 the same program asks the system for the count of the process, so that a change can be tried before it is pushed.
 
