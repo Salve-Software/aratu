@@ -21,7 +21,7 @@ use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{
     animation, back, bars, clock, first_frame, language, link, place, root, saved, task, timer,
-    today,
+    today, unseen,
 };
 
 pub(crate) struct ScreenApp<F> {
@@ -158,6 +158,7 @@ fn pass_requests(cx: &mut Cx) {
 
 impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn start(&mut self, cx: &mut Cx) {
+        unseen::set_open(true);
         gate::set_waker(cx.waker());
         recorder::begin_call(cx, |_| Call::Start);
         rest::set_waker(cx.waker());
@@ -325,6 +326,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         timer::run_at_end();
         forget_app();
+        unseen::set_open(false);
         tape::stop();
     }
 

@@ -56,6 +56,7 @@ mod tests;
 mod timer;
 mod today;
 mod transition;
+mod unseen;
 mod work;
 mod written;
 mod zoom;
@@ -215,6 +216,8 @@ pub use template::Template;
 pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
+#[doc(hidden)]
+pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};

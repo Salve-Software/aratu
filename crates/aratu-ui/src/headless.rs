@@ -59,6 +59,7 @@ pub struct Headless {
     finger: [f32; 2],
     tapped: Option<u64>,
     phone: Phone,
+    has_ended: bool,
 }
 
 impl Headless {
@@ -111,6 +112,7 @@ impl Headless {
             finger: [0.0; 2],
             tapped: None,
             phone: Phone::default(),
+            has_ended: false,
         }
     }
 
