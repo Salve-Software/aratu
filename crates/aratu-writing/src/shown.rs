@@ -11,7 +11,7 @@ use crate::RichText;
 use crate::line::{Line, Numbers};
 use crate::looks::{Colors, look_of, styled};
 
-pub(crate) type Composing = Option<(usize, Rc<str>)>;
+pub(crate) type Composing = Option<(usize, RichText)>;
 
 #[derive(Default)]
 struct Shown {
@@ -105,7 +105,7 @@ pub(crate) fn composer(
         let (text, colors) = (text(), Colors::now());
         let mut seen = text.clone();
         if let Some((at, words)) = composing() {
-            seen.replace(at..at, &*words);
+            seen.replace(at..at, words);
         }
         let shown = Rc::clone(&shown);
         Composition {

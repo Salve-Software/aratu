@@ -106,7 +106,8 @@ pub(crate) struct LiftOutcome {
 
 #[derive(Default)]
 pub(super) struct Pointers {
-    pub(super) fingers: Vec<Finger>,
+    #[expect(clippy::vec_box, reason = "each is taken out while it is followed")]
+    pub(super) fingers: Vec<Box<Finger>>,
     pub(super) pinch: Option<ActivePinch>,
     pub(super) last_presses: Cell<PressStreak>,
     pub(super) wheel: Option<WheelRun>,
@@ -176,7 +177,9 @@ pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
         host.pointers.fingers.insert(index, finger);
         Some(events)
     });
-    dispatch(events.unwrap_or_default());
+    if let Some(events) = events {
+        dispatch(events);
+    }
 }
 
 pub(crate) fn finger_traced(
@@ -245,7 +248,7 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
         dispatch(events);
         return LiftOutcome::default();
     }
-    let release = with(|host| host.lift(scene, finger, at, now));
+    let release = with(|host| host.lift(scene, *finger, at, now));
     let lifted = release.lifted;
     release.finish(scene, at);
     lifted
@@ -257,7 +260,7 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
     }
     let pinched = with(Host::pinch_cancelled);
     let mut springs = false;
-    for finger in with(|host| std::mem::take(&mut host.pointers.fingers)) {
+    for mut finger in with(|host| std::mem::take(&mut host.pointers.fingers)) {
         if !finger.is_free() {
             dispatch(read(|host| {
                 host.touched(TouchPhase::Cancelled, &finger, now)
@@ -269,7 +272,7 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
                 host.stop_selecting();
                 host.release_handle();
             }
-            host.drag_cancel(finger.drag, now)
+            host.drag_cancel(finger.drag.take(), now)
         });
         springs |= ended.is_scrolling;
         dispatch(GestureEvents {
@@ -298,7 +301,11 @@ pub(crate) fn count_hold_from(pointer: Pointer, heard: f64) {
 pub(crate) fn fire_long_presses(now: f64) -> bool {
     let is_due = |aimed: &Option<(NodeRef, f64)>| aimed.is_some_and(|(_, due)| now >= due);
     let is_held = |finger: &Finger| is_due(&finger.aim.long_press) || is_due(&finger.aim.text);
-    let Some(index) = read(|host| host.pointers.fingers.iter().position(is_held)) else {
+    let held = |host: &Host| {
+        let mut fingers = host.pointers.fingers.iter();
+        fingers.position(|finger| is_held(finger))
+    };
+    let Some(index) = read(held) else {
         return false;
     };
     let held = with(|host| {
@@ -345,8 +352,8 @@ impl Host {
 
     // Returns whether it goes to a handle of the selected text, which is over the app.
     fn add_finger(&mut self, scene: &Scene, mut finger: Finger) -> bool {
-        let is_another = |other: &Finger| other.pointer != finger.pointer;
-        self.pointers.fingers.retain(is_another);
+        let fingers = &mut self.pointers.fingers;
+        fingers.retain(|other| other.pointer != finger.pointer);
         finger.taps = self.count_of_press(finger.at, finger.down_at);
         finger.selects = finger.pointer != Pointer::Mouse && self.grab_handle(finger.at);
         if !finger.selects {
@@ -355,7 +362,7 @@ impl Host {
             finger.drag = self.stop_scroll_under(&finger);
         }
         let grabs_handle = finger.selects;
-        self.pointers.fingers.push(finger);
+        self.pointers.fingers.push(Box::new(finger));
         grabs_handle
     }
 
@@ -406,7 +413,7 @@ impl Host {
         Some((focuses_field, GestureEvents::default(), pressed))
     }
 
-    fn take_finger(&mut self, pointer: Pointer) -> Option<Finger> {
+    fn take_finger(&mut self, pointer: Pointer) -> Option<Box<Finger>> {
         let mut fingers = self.pointers.fingers.iter();
         let index = fingers.position(|finger| finger.pointer == pointer)?;
         Some(self.pointers.fingers.remove(index))
@@ -526,7 +533,7 @@ impl Host {
         let Some(index) = fingers.position(|finger| finger.pointer == pointer) else {
             return;
         };
-        let Finger { hit, at, .. } = self.pointers.fingers[index];
+        let Finger { hit, at, .. } = *self.pointers.fingers[index];
         self.pointers.fingers[index].drag = self.start_drag(hit, at, true, now);
     }
 }

@@ -200,3 +200,41 @@ fn boxes_in_one_another_that_are_too_tall_make_each_item_a_few_times() {
         assert!(ITEMS.get() <= 3 * parts.len(), "{}", ITEMS.get());
     }
 }
+
+#[test]
+fn boxes_in_one_another_that_change_at_once_make_each_item_a_few_times() {
+    let depth = 40;
+    let boxed = |padding: f32| {
+        let mut style = sized(Axis::Vertical, &[]);
+        style.set_padding([padding; 4]);
+        style
+    };
+    let (page, text) = (
+        sized(Axis::Vertical, &[(Side::Width, 300.0)]),
+        sized(Axis::Vertical, &[]),
+    );
+    let mut parts: Vec<(Option<usize>, Style, &[f32])> = vec![(None, page, &[])];
+    let mut boxes = Vec::new();
+    for _ in 0..depth {
+        boxes.push(parts.len());
+        parts.push((
+            boxes.iter().rev().nth(1).copied().or(Some(0)),
+            boxed(2.0),
+            &[],
+        ));
+        parts.push((boxes.last().copied(), text, &[20.0, 30.0]));
+    }
+    let mut live = tree_of(&parts);
+    compute(&mut live);
+    for padding in [3.0, 2.0] {
+        for node in &boxes {
+            live.tree.restyle(*node, boxed(padding));
+        }
+        boxes.reverse();
+        ITEMS.set(0);
+        compute(&mut live);
+        assert!(ITEMS.get() <= 2 * parts.len(), "{}", ITEMS.get());
+        let innermost = live.tree.rect(2 * depth);
+        assert_eq!(innermost[2], 300.0 - 2.0 * padding * depth as f32);
+    }
+}

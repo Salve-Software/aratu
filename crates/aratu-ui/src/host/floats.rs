@@ -9,6 +9,7 @@ use aratu_scene::{LayerId, Rect, Scene};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Host;
+use super::by_node::take_of;
 use super::panes::Seal;
 use crate::element::content::{Content, Paints};
 use levels::{Floating, levels, overlapping};
@@ -56,7 +57,7 @@ impl Floats {
     }
 
     pub(super) fn remove(&mut self, node: usize) {
-        let Some(float) = self.by_node.remove(&node) else {
+        let Some(float) = take_of(&mut self.by_node, node) else {
             return;
         };
         let Some(listed) = self.by_overlay.get_mut(&float.overlay) else {

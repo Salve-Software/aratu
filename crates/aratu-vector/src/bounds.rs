@@ -28,6 +28,25 @@ pub fn intersection(one: Bounds, other: Bounds) -> Option<Bounds> {
     (low[0] < high[0] && low[1] < high[1]).then_some([low, high])
 }
 
+// The parts of a box that are outside of another.
+pub(crate) fn without(one: Bounds, other: Option<Bounds>) -> impl Iterator<Item = Bounds> {
+    let [low, high] = one;
+    let shared = other.and_then(|other| intersection(one, other));
+    let [near, far] = shared.unwrap_or([[low[0], high[1]], high]);
+    let parts = [
+        [low, [high[0], near[1]]],
+        [[low[0], far[1]], high],
+        [[low[0], near[1]], [near[0], far[1]]],
+        [[far[0], near[1]], [high[0], far[1]]],
+    ];
+    let has_area = |[low, high]: &Bounds| low[0] < high[0] && low[1] < high[1];
+    parts.into_iter().filter(has_area)
+}
+
+pub(crate) fn pixels([low, high]: Bounds) -> f32 {
+    (high[0] - low[0]) * (high[1] - low[1])
+}
+
 /// Whether a box reaches past another by no more than `slack` on any side.
 pub fn contains([low, high]: Bounds, inner: Bounds, slack: f32) -> bool {
     let is_past =

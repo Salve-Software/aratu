@@ -52,9 +52,14 @@ fn is_unspaced(letter: char) -> bool {
     matches!(letter, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}')
 }
 
-pub(crate) fn segments(line: &str, find_breaks: Option<FindBreaks>, mut each: impl FnMut(Segment)) {
+pub(crate) fn segments(
+    line: &str,
+    is_known_as_plain: bool,
+    find_breaks: Option<FindBreaks>,
+    mut each: impl FnMut(Segment),
+) {
     let all = |bytes: &[u8]| bytes.iter().fold(true, |all, byte| all & is_plain(*byte));
-    if line.as_bytes().chunks(32).all(all) {
+    if is_known_as_plain || line.as_bytes().chunks(32).all(all) {
         plain_segments(line, each);
         return;
     }
@@ -204,7 +209,7 @@ mod tests {
 
     fn parts(line: &str, find_breaks: Option<FindBreaks>) -> Vec<&str> {
         let mut parts = Vec::new();
-        segments(line, find_breaks, |part| {
+        segments(line, false, find_breaks, |part| {
             assert!(line[part.blank_start..part.end].trim().is_empty());
             parts.push(&line[part.start..part.end]);
         });

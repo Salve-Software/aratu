@@ -1,6 +1,6 @@
 //! Asks for images: the decoder for those in files and in memory, and servers for the others.
 
-use aratu_image::{Decoder, Form, Request, Source};
+use aratu_image::{Coverage, Decoder, Form, Frame, Request, Source};
 use aratu_scene::{Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
 
@@ -52,18 +52,42 @@ pub(crate) fn placer() -> fn(Image) -> Image {
     read(|host| placer_with(host.waker.as_ref()))
 }
 
+// It comes with what shows an image (ADR-0154).
+#[derive(Clone, Copy)]
+pub(crate) struct ImageReader {
+    make_decoder: fn(Option<&Waker>) -> Decoder,
+    pub(super) cover: fn(&ImageSource, &Frame) -> Option<Coverage>,
+    pub(super) is_quick: fn(&ImageSource) -> bool,
+}
+
+impl ImageReader {
+    pub(crate) const NEW: Self = Self {
+        make_decoder,
+        cover: cover_now,
+        is_quick,
+    };
+}
+
+fn make_decoder(waker: Option<&Waker>) -> Decoder {
+    let (waker, place) = (waker.cloned(), placer_with(waker));
+    let threads =
+        std::thread::available_parallelism().map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
+    Decoder::new(threads, aratu_shell::image_decoder(), place, move || {
+        if let Some(waker) = &waker {
+            waker.wake();
+        }
+    })
+}
+
 impl DecodedImages {
+    fn reader(&self) -> ImageReader {
+        self.reader.expect("it came with the image")
+    }
+
     fn decoder(&mut self, waker: Option<&Waker>) -> &Decoder {
-        self.decoder.get_or_insert_with(|| {
-            let (waker, place) = (waker.cloned(), placer_with(waker));
-            let threads = std::thread::available_parallelism()
-                .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
-            Decoder::new(threads, aratu_shell::image_decoder(), place, move || {
-                if let Some(waker) = &waker {
-                    waker.wake();
-                }
-            })
-        })
+        let reader = self.reader();
+        self.decoder
+            .get_or_insert_with(|| (reader.make_decoder)(waker))
     }
 
     fn track_request(&mut self, key: &ImageKey) -> u64 {
@@ -101,8 +125,7 @@ impl DecodedImages {
         }
     }
 
-    // By another size of the same image.
-    fn asked_for(&self, origin: &Origin) -> Option<&Asked> {
+    fn asked_for_another_size(&self, origin: &Origin) -> Option<&Asked> {
         let mut same = self.requests.values().filter(|key| key.origin == *origin);
         same.find_map(|key| {
             let asked = self.entries.get(key)?.asked.as_ref();
@@ -119,7 +142,7 @@ impl DecodedImages {
             form: key.form.clone(),
             shading: key.shading.clone(),
         };
-        let under_way = self.asked_for(&key.origin).map(Asked::too);
+        let under_way = self.asked_for_another_size(&key.origin).map(Asked::too);
         let asked = under_way.unwrap_or_else(|| Asked::new(url, decoder));
         asked.make(image);
         Loaded {
@@ -181,10 +204,11 @@ impl Host {
         let index = self.pictures.of_node.get(node).expect("a shown image");
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let source = shown.source.clone();
-        let is_quick = is_quick(&source);
+        let reader = self.pictures.decoded.reader();
+        let is_quick = (reader.is_quick)(&source);
         match (source, &key.form) {
             (source, Form::Coverage(frame)) if is_quick => {
-                let covered = cover_now(&source, frame);
+                let covered = (reader.cover)(&source, frame);
                 covered.map_or(LoadState::Failed, LoadState::from).into()
             }
             (ImageSource::Pixels(image), Form::Colors(_)) if is_quick || key.shading.is_none() => {

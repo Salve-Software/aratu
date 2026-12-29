@@ -178,8 +178,8 @@ impl Way {
             }
             (Every::Rows(rows), Unit::Months) => month(at, rows * data.band.unwrap_or(1.0)),
             (_, Unit::Names) => {
-                let name = data.names.get(at as usize);
-                name.map(ToString::to_string).unwrap_or_default()
+                let name = data.names.name(at);
+                name.map(str::to_owned).unwrap_or_default()
             }
             (_, Unit::Numbers) => written_plainly(at),
             (_, Unit::Seconds) => {

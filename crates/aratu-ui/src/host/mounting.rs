@@ -4,6 +4,7 @@ use aratu_reactive::owner;
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, Motion, bind, scaling};
+use super::by_node::take_of;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
@@ -424,7 +425,9 @@ impl Host {
             }
             self.close_shape(scene, node);
             let layer = self.remove_box(scene, node);
-            self.remove_picture(scene, node);
+            if self.pictures.of_node.has(node) {
+                self.remove_picture(scene, node);
+            }
             if std::mem::take(&mut self.nodes.noted[node]) {
                 self.remove_rare(scene, node);
                 pending.extend(self.take_overlays(node));
@@ -481,14 +484,14 @@ impl Host {
 
     pub(super) fn remove_handlers(&mut self, node: usize) {
         self.handlers.forget_gestures(node);
-        self.handlers.presses.remove(&node);
-        self.handlers.presses_outside.remove(&node);
-        self.handlers.links.remove(&node);
-        self.handlers.steps.remove(&node);
-        self.handlers.named_actions.remove(&node);
+        take_of(&mut self.handlers.presses, node);
+        take_of(&mut self.handlers.presses_outside, node);
+        take_of(&mut self.handlers.links, node);
+        take_of(&mut self.handlers.steps, node);
+        take_of(&mut self.handlers.named_actions, node);
         self.handlers.drag_containers.remove(&node);
-        self.handlers.hit_tests.remove(&node);
-        self.nodes.measured.remove(&node);
+        take_of(&mut self.handlers.hit_tests, node);
+        take_of(&mut self.nodes.measured, node);
     }
 
     fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
@@ -499,7 +502,7 @@ impl Host {
         self.accessibility.forget(node);
         self.remove_handlers(node);
         self.end_layout_animation(node);
-        self.exits.transitions.remove(&node);
+        take_of(&mut self.exits.transitions, node);
     }
 }
 

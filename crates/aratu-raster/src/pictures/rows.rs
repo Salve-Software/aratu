@@ -1,7 +1,7 @@
 //! Rows of an image as wide as they are shown. Each one is stretched once, for the row of pixels
 //! that follows is between the same two or the next ones.
 
-use crate::blend::EVEN_BYTES;
+use std::ops::Range;
 
 const STEPS: u32 = 256;
 
@@ -23,47 +23,71 @@ impl Sample {
     }
 }
 
-// The channels of a texel times `STEPS`.
-type Channels = [u16; 4];
+type FourOf16Bits = u64;
+
+fn widened(texel: u32) -> FourOf16Bits {
+    let four = u64::from(texel);
+    let two_and_two = (four | four << 16) & 0x0000_ffff_0000_ffff;
+    (two_and_two | two_and_two << 8) & 0x00ff_00ff_00ff_00ff
+}
+
+#[derive(Clone, Copy, Default)]
+struct Column {
+    texel: u32,
+    steps_to_next: u32,
+}
 
 #[derive(Default)]
 struct Stretched {
     row: Option<u32>,
-    colors: Vec<Channels>,
+    colors: Vec<FourOf16Bits>,
 }
 
 pub(super) struct Rows<'a> {
     texels: &'a [u32],
     width: usize,
-    columns: &'a [Sample],
-    first_as_it_is: Option<usize>,
+    wanted: Range<usize>,
+    columns: Vec<Column>,
+    is_as_it_is: bool,
+    widened: Vec<FourOf16Bits>,
     stretched: [Stretched; 2],
     mixed: Vec<u32>,
 }
 
 impl<'a> Rows<'a> {
-    pub(super) fn new(texels: &'a [u32], width: usize, columns: &'a [Sample]) -> Self {
-        let first = columns.first().map_or(0, |column| column.texels[0]);
-        let mut wanted = (first..).zip(columns);
+    pub(super) fn new(texels: &'a [u32], width: usize, samples: &[Sample]) -> Self {
+        let first = samples.first().map_or(0, |sample| sample.texels[0]);
+        let last = samples.last().map_or(0, |sample| sample.texels[1]);
+        let columns = samples.iter().map(|sample| {
+            let [left, right] = sample.texels.map(|texel| texel - first);
+            Column {
+                texel: left,
+                steps_to_next: if left == right { 0 } else { sample.steps },
+            }
+        });
+        let columns: Vec<Column> = columns.collect();
+        let mut wanted = (0..).zip(&columns);
         let is_as_it_is =
-            wanted.all(|(texel, column)| column.steps == 0 && column.texels[0] == texel);
+            wanted.all(|(at, column)| column.steps_to_next == 0 && column.texel == at);
         Self {
             texels,
             width,
+            wanted: first as usize..last as usize + 1,
             columns,
-            first_as_it_is: is_as_it_is.then_some(first as usize),
+            is_as_it_is,
+            widened: Vec::new(),
             stretched: Default::default(),
             mixed: Vec::new(),
         }
     }
 
     fn texels_of(&self, row: u32) -> &'a [u32] {
-        &self.texels[row as usize * self.width..][..self.width]
+        &self.texels[row as usize * self.width..][self.wanted.clone()]
     }
 
     pub(super) fn at(&mut self, line: Sample) -> &[u32] {
-        if let Some(first) = self.first_as_it_is.filter(|_| line.steps == 0) {
-            return &self.texels_of(line.texels[0])[first..][..self.columns.len()];
+        if self.is_as_it_is && line.steps == 0 {
+            return &self.texels_of(line.texels[0])[..self.columns.len()];
         }
         if self.stretched[0].row != Some(line.texels[0]) {
             self.stretched.swap(0, 1);
@@ -71,45 +95,37 @@ impl<'a> Rows<'a> {
         for (at, row) in line.texels.into_iter().enumerate() {
             if self.stretched[at].row != Some(row) {
                 let texels = self.texels_of(row);
+                self.widened.clear();
+                self.widened.extend(texels.iter().copied().map(widened));
+                self.widened.push(0);
                 let stretched = &mut self.stretched[at];
                 stretched.row = Some(row);
                 stretched.colors.clear();
-                let colors = self.columns.iter().map(|column| stretch(texels, *column));
+                let colors = self.columns.iter().map(|column| {
+                    let [left, right] = self.widened[column.texel as usize..][..2] else {
+                        return 0;
+                    };
+                    let far = u64::from(column.steps_to_next);
+                    left * (u64::from(STEPS) - far) + right * far
+                });
                 stretched.colors.extend(colors);
             }
         }
-        let [above, below] = self
-            .stretched
-            .each_ref()
-            .map(|row| row.colors.as_flattened());
         self.mixed.resize(self.columns.len(), 0);
-        let (near, far) = (STEPS - line.steps, line.steps);
-        let pairs = above
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(below.as_chunks::<4>().0);
-        for (mixed, (above, below)) in self.mixed.iter_mut().zip(pairs) {
-            let [r, b, g, a]: [u32; 4] = std::array::from_fn(|channel| {
-                let sum = u32::from(above[channel]) * near + u32::from(below[channel]) * far;
-                (sum + STEPS * STEPS / 2) >> 16
-            });
-            *mixed = r | g << 8 | b << 16 | a << 24;
-        }
+        let rows = self.stretched.each_ref().map(|row| &row.colors[..]);
+        mix(&mut self.mixed, rows, line.steps as u16);
         &self.mixed
     }
 }
 
-fn stretch(texels: &[u32], column: Sample) -> Channels {
-    let [left, right] = column.texels.map(|at| texels[at as usize]);
-    let (near, far) = (STEPS - column.steps, column.steps);
-    let pair =
-        |shift: u32| ((left >> shift) & EVEN_BYTES) * near + ((right >> shift) & EVEN_BYTES) * far;
-    let (even, odd) = (pair(0), pair(8));
-    [
-        even as u16,
-        (even >> 16) as u16,
-        odd as u16,
-        (odd >> 16) as u16,
-    ]
+// The factors have 16 bits, for which there is an instruction that multiplies four channels at once.
+fn mix(mixed: &mut [u32], rows: [&[FourOf16Bits]; 2], far: u16) {
+    let near = STEPS as u16 - far;
+    let [above, below]: [&[u16]; 2] = rows.map(bytemuck::cast_slice);
+    let mixed: &mut [u8] = bytemuck::cast_slice_mut(mixed);
+    for (mixed, (above, below)) in mixed.iter_mut().zip(above.iter().zip(below)) {
+        let near = u32::from(*above) * u32::from(near);
+        let far = u32::from(*below) * u32::from(far);
+        *mixed = ((near + far + STEPS * STEPS / 2) >> 16) as u8;
+    }
 }

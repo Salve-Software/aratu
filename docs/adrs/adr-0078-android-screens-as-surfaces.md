@@ -1,8 +1,8 @@
 # ADR-0078: Android screens as surfaces that the system moves
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-25
-**Version:** 1.8
+**Date:** 2026-12-23, amended 2026-12-29
+**Version:** 1.9
 
 ---
 
@@ -56,6 +56,11 @@ scroll view moves it, by the lowest layer of its content, as long as there is mo
 The group has the place and the clip of the scroll view, so it stays the same while rows come and
 go, and rows with layers of their own are drawn before they are in sight. One that moves on its own,
 as a row that a finger takes aside, leaves it.
+
+**What an app moves by itself scrolls if it is longer than its clip** (version 1.9), as the tiles of a
+map do. What is shorter and only cut by the clip, as a pin at the edge, goes on with the layers that
+move as it does. Each row of a hundred pins had a group of its own once its first one touched the edge,
+and all were drawn again as that one left.
 
 **A page is drawn once as it opens** (version 1.1). A layer on a track is known to move before it
 does, so its group is there from the first frame. Its content is drawn for the pixels it comes to

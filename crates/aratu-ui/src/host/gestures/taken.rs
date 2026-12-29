@@ -23,7 +23,7 @@ impl Host {
     }
 
     pub(crate) fn takes_drag(&self, scene: &Scene, [x, y]: [f32; 2], travel: [f32; 2]) -> bool {
-        if self.is_pinching() || self.pointers.fingers.iter().any(is_held) {
+        if self.is_pinching() || self.pointers.fingers.iter().any(|finger| is_held(finger)) {
             return true;
         }
         let hit = self.node_at(scene, x, y);

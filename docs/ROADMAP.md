@@ -34,6 +34,8 @@ The goals beyond the phases:
 - [ ] Android: on a cheap device; a Compose arm
 - [x] Every suite again, after the refactoring of 2026-12-22
   (`docs/benchmarks/2026-12-23-phones-xplat.md`, `docs/benchmarks/2026-12-24-macos-suites.md`)
+- [x] The screens of a frame counted against those of 2026-12-24, after 1,100 commits, and the suite on both
+  phones once more (`docs/benchmarks/2026-12-29-five-days-later.md`)
 - [ ] No case behind AppKit on macOS: 180 tiles that all turn, and 1 to 2 MB in lists and feeds
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
@@ -321,19 +323,20 @@ The goals beyond the phases:
 ## Phase 11 — Checks
 
 - [x] One script with every check (`scripts/check.sh`), and one with the rules of the source
-- [ ] CI that runs it on each change (`.github/workflows/check.yml`)
+- [x] CI that runs it on each pull request (`.github/workflows/check.yml`)
 - [x] Unit tests of the web view
 - [ ] Unit tests where there are few beside `aratu-ui`: Android and reloading
 - [x] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
-- [ ] A frame that became dearer fails the CI. The tests count bytes and draw calls, and nothing counts
-  the work of the processor:
-  - [ ] Instructions of a frame, and not its time, which changes with the machine: first find out what
-    counts them the same twice on the machines of the CI, such as Callgrind on Linux
-  - [ ] The screens that matter, without a window: a list that scrolls, a letter that is typed, one
+- [x] A frame that became dearer fails the CI (ADR-0155). The tests count bytes and draw calls, and nothing
+  counted the work of the processor:
+  - [x] Instructions of a frame, and not its time, which changes with the machine. Callgrind counts them the
+    same twice, to 0.2%, in a Linux on ARM
+  - [x] The same on the machines of GitHub, which are x86
+  - [x] The screens that matter, without a window: a list that scrolls, a letter that is typed, one
     element that changes among thousands, the first frame. Each at a small size and at one ten times larger
-  - [ ] Every pull request against the commit it began from, in the same run, with a table of both. Past
+  - [x] Every pull request against the commit it began from, in the same run, with a table of both. Past
     a limit it fails, unless a commit says why the frame has to cost more
-  - [ ] The size of a small app for each phone in the same table
+  - [x] The size of a small app for each phone in the same table
 - [ ] Before each stable version, xplat-benchmarks again beside the native toolkits, as no CI tells how a
   phone draws
 
@@ -343,7 +346,8 @@ The goals beyond the phases:
 - [x] Notifications that open a screen: now, later, and by the clock of the user on a day or on days
   of the week (`aratu-notifications`, ADR-0132)
 - [x] A local database whose queries follow the changes (`aratu-database`)
-- [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
+- [x] The camera: a photo, and a live preview (`aratu-camera`); on an iPhone, only the preview with the
+  back camera is tried yet
 - [x] Sound and film, with the lock screen, calls and headphones (`aratu-media`, ADR-0134); not tried
   on a phone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)

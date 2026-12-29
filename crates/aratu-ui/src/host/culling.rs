@@ -62,7 +62,7 @@ impl From<PackedItem> for CulledItem {
     }
 }
 
-fn is_empty(rect: Rect) -> bool {
+pub(super) fn is_empty(rect: Rect) -> bool {
     rect.w <= 0.0 || rect.h <= 0.0
 }
 
@@ -175,12 +175,12 @@ impl Label {
             self.paragraph.min_width()
         };
         let down = self.paragraph.height();
-        let ([x, y], [above, below]) = (self.origin, self.paragraph.overhang());
+        let [above, below] = self.paragraph.overhang();
         let height = frame.h.max(down) + above + below;
-        Rect::new(x, y - above, frame.w.max(across), height)
+        Rect::new(frame.x, frame.y, frame.w.max(across), height)
     }
 
-    fn visible_rows(&self, bounds: Rect, area: Option<Rect>) -> Range<usize> {
+    fn visible_rows(&self, Spot { bounds, origin, .. }: Spot, area: Option<Rect>) -> Range<usize> {
         let rows = self.paragraph.rows();
         let area = area.unwrap_or(EVERYWHERE);
         if !overlap(bounds, area) {
@@ -190,8 +190,8 @@ impl Label {
             return 0..rows;
         }
         let [above, below] = self.paragraph.overhang();
-        let from = area.y - below - self.origin[1];
-        let to = area.y + area.h + above - self.origin[1];
+        let from = area.y - below - origin[1];
+        let to = area.y + area.h + above - origin[1];
         self.paragraph.rows_between(from, to)
     }
 }
@@ -438,7 +438,9 @@ impl Host {
         let pane = &self.panes[pane];
         match item {
             CulledItem::Text(label) => {
-                let is_drawn = self.labels.spots[label].is_drawn;
+                let Spot {
+                    is_drawn, origin, ..
+                } = self.labels.spots[label];
                 if pane.culls && !is_drawn && !self.is_near(pane, item) {
                     return;
                 }
@@ -451,7 +453,7 @@ impl Host {
                     .detail
                     .min((MAX_PIXELS_PER_EM / (size * scale)).max(1.0));
                 let at = [0, 1].map(|axis| {
-                    let from = [shown.origin[axis], corner[axis]].map(|at| (at * scale).round());
+                    let from = [origin[axis], corner[axis]].map(|at| (at * scale).round());
                     (from[0] - from[1]) / scale
                 });
                 self.cull_text(scene, (label, at), area, scale * detail);
@@ -479,14 +481,13 @@ impl Host {
         };
         let spot = &mut self.labels.spots[label];
         let label = self.labels.all[label].as_mut().expect("mounted label");
-        let Spot { place, bounds, .. } = *spot;
-        let Some(LabelPlace { layer, .. }) = place else {
+        let Some(LabelPlace { layer, .. }) = spot.place else {
             return;
         };
         if label.width > 0.0 {
             text.set_width(&mut label.paragraph, Some(label.width));
         }
-        let rows = label.visible_rows(bounds, area);
+        let rows = label.visible_rows(*spot, area);
         spot.is_drawn = !rows.is_empty();
         let change = label.paragraph.take_change();
         let shape = (label.paragraph.alignment_width(), scale);

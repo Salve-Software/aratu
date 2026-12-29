@@ -3,6 +3,7 @@
 mod affine;
 mod bitmap;
 pub mod bounds;
+mod changes;
 mod drawing;
 mod filter;
 pub mod numbers;

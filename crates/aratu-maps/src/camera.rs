@@ -2,10 +2,11 @@
 
 use aratu_geo::{Bounds, Place};
 use aratu_ui::{
-    Curve, Insets, Signal, animate, batch, effect, prefers_reduced_motion, signal, stop_animation,
-    untrack,
+    Curve, Insets, Memo, Signal, animate, batch, display_scale, effect, memo,
+    prefers_reduced_motion, signal, stop_animation, untrack,
 };
 
+use crate::board::Board;
 use crate::look::Look;
 use crate::mercator::{Point, width_at, zoom_of_width};
 use crate::motion::{Motion, Way};
@@ -19,6 +20,7 @@ const NEAREST_TO_SHOW: f64 = 16.0;
 pub struct MapCamera {
     pub(crate) look: Signal<Look>,
     pub(crate) room: Signal<[f32; 2]>,
+    pub(crate) board: Memo<Board>,
     zooms: Signal<[f64; 2]>,
     motion: Signal<Option<Motion>>,
     part: Signal<f32>,
@@ -34,9 +36,16 @@ impl MapCamera {
             zoom,
             bearing: 0.0,
         };
+        let (now, mut origin) = (signal(look), look.middle);
+        let board = memo(move || {
+            let board = Board::under(now.get(), origin);
+            origin = board.origin;
+            board
+        });
         let camera = Self {
-            look: signal(look),
+            look: now,
             room: signal([0.0, 0.0]),
+            board,
             zooms: signal(ZOOMS),
             motion: signal(None),
             part: signal(0.0),
@@ -59,6 +68,14 @@ impl MapCamera {
             }
         });
         camera
+    }
+
+    pub(crate) fn place_along(self, point: Point) -> [f32; 2] {
+        let (look, board) = (self.look.get(), self.board.get());
+        let (origin, beside) = (look.on_screen(board.origin), board.place_of(point));
+        let scale = f64::from(display_scale());
+        let whole = |side: f64| (side * scale).round() / scale;
+        [0, 1].map(|axis| (whole(origin[axis]) + beside[axis]) as f32)
     }
 
     fn has_room(self) -> bool {

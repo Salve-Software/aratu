@@ -5,6 +5,7 @@ use std::ops::Range;
 use aratu_scene::{PAGE_SLOTS, Placement, QuadKind, QuadStyle, Rect, Rgba, Store};
 
 use crate::Viewport;
+use crate::page_bounds::{self, Bounds};
 
 /// The shaders for boxes. Each one can also draw what the previous ones do, but for `Ramp`, which
 /// samples the image of the gradients, or one that a box shows, and draws nothing else.
@@ -191,6 +192,17 @@ impl BoxPlan {
         Some((last.0, last.2))
     }
 
+    /// Returns the bounds of what the boxes paint, or `None` when they paint nothing.
+    pub fn bounds(&self) -> Option<Rect> {
+        Bounds::of_all(self.pages.iter().map(|page| &page.bounds))
+    }
+
+    /// Iterates over the pages with a box in `sight`, or near it: their slots and their bounds.
+    pub fn pages_in(&self, sight: Rect) -> impl Iterator<Item = (Range<usize>, Rect)> {
+        let pages = self.pages.iter().map(|page| &page.bounds);
+        page_bounds::in_sight(pages, self.slots, sight)
+    }
+
     /// Visits the runs from slot `from` on that are in `sight`, with their shader and the distance
     /// to the box that hides part of each one.
     pub fn runs(
@@ -213,7 +225,7 @@ impl BoxPlan {
         let (mut last, mut run) = ((BoxShader::Plain, 0), 0..0);
         let from = from as usize;
         for (at, page) in self.pages.iter().enumerate().skip(from / PAGE_SLOTS) {
-            if !page.is_in(sight) {
+            if !page.bounds.is_in(sight) {
                 continue;
             }
             let first = at * PAGE_SLOTS;
@@ -296,8 +308,7 @@ struct PagePlan {
     cut: u64,
     ahead: u8,
     has_uneven_corners: bool,
-    low: [f32; 2],
-    high: [f32; 2],
+    bounds: Bounds,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -329,15 +340,13 @@ impl PagePlan {
         cut: 0,
         ahead: 0,
         has_uneven_corners: false,
-        low: [f32::INFINITY; 2],
-        high: [f32::NEG_INFINITY; 2],
+        bounds: Bounds::NOTHING,
     };
 
     fn new(sketch: &PageSummary, rects: &[Rect], styles: &[QuadStyle], viewport: Viewport) -> Self {
         let density = viewport.scale * viewport.scale;
         let page = Self {
-            low: sketch.low,
-            high: sketch.high,
+            bounds: sketch.bounds,
             ..Self::EMPTY
         };
         let is_simple = !sketch.has_others && sketch.largest * density <= SWITCH_COST;
@@ -355,14 +364,11 @@ impl PagePlan {
             if rect.w.max(rect.h) <= 0.0 || style.is_transparent() {
                 continue;
             }
-            let [low, high] = painted_bounds(rect, style);
+            let painted = painted_by(rect, style);
             let shader = BoxShader::for_box(rect, style);
             self.has_uneven_corners |= style.radii().alike().is_none();
-            for side in 0..2 {
-                self.low[side] = self.low[side].min(low[side]);
-                self.high[side] = self.high[side].max(high[side]);
-            }
-            let pixels = (high[0] - low[0]) * (high[1] - low[1]) * density;
+            self.bounds.add(painted, true);
+            let pixels = painted.w * painted.h * density;
             boxes[slot] = BoxCost {
                 shader,
                 pixels,
@@ -410,18 +416,10 @@ impl PagePlan {
         let length = (alike[0] & alike[1] & alike[2]).trailing_ones();
         (shader, is_cut, length as usize)
     }
-
-    fn is_in(&self, sight: Rect) -> bool {
-        self.low[0] < sight.x + sight.w
-            && self.high[0] > sight.x
-            && self.low[1] < sight.y + sight.h
-            && self.high[1] > sight.y
-    }
 }
 
 struct PageSummary {
-    low: [f32; 2],
-    high: [f32; 2],
+    bounds: Bounds,
     widest: f32,
     tallest: f32,
     largest: f32,
@@ -430,24 +428,20 @@ struct PageSummary {
 
 impl PageSummary {
     fn new(rects: &[Rect], styles: &[QuadStyle]) -> Self {
-        let mut ends = [f32::INFINITY; 4];
+        let mut bounds = Bounds::NOTHING;
         let (mut sizes, mut has_others) = ([0.0_f32; 4], false);
-        for (Rect { x, y, w, h }, style) in rects.iter().zip(styles) {
-            let is_seen = (*w > 0.0) || (*h > 0.0) & !style.is_transparent();
-            let own = [*x, *y, -(x + w), -(y + h)];
-            for (end, own) in ends.iter_mut().zip(own) {
-                *end = end.min(if is_seen { own } else { f32::INFINITY });
-            }
-            for (size, own) in sizes.iter_mut().zip([*w, *h, w * h, 0.0]) {
+        for (rect, style) in rects.iter().zip(styles) {
+            let Rect { w, h, .. } = *rect;
+            let is_seen = (w > 0.0 || h > 0.0) & !style.is_transparent();
+            bounds.add(*rect, is_seen);
+            for (size, own) in sizes.iter_mut().zip([w, h, w * h, 0.0]) {
                 *size = size.max(if is_seen { own } else { 0.0 });
             }
             has_others |= is_seen & !style.is_plain();
         }
-        let [low_x, low_y, high_x, high_y] = ends;
         let [widest, tallest, largest, _] = sizes;
         Self {
-            low: [low_x, low_y],
-            high: [-high_x, -high_y],
+            bounds,
             widest,
             tallest,
             largest,
@@ -456,10 +450,10 @@ impl PageSummary {
     }
 }
 
-fn painted_bounds(rect: &Rect, style: &QuadStyle) -> [[f32; 2]; 2] {
-    let reach = style.shadow_margin();
-    let low = [rect.x - reach, rect.y - reach];
-    [low, [rect.x + rect.w + reach, rect.y + rect.h + reach]]
+fn painted_by(rect: &Rect, style: &QuadStyle) -> Rect {
+    let past = style.shadow_margin();
+    let [w, h] = [rect.w, rect.h].map(|side| side + 2.0 * past);
+    Rect::new(rect.x - past, rect.y - past, w, h)
 }
 
 fn find_occluders(
@@ -476,9 +470,9 @@ fn find_occluders(
         let Some(Rect { x, y, w, h }) = parts.get(by).copied().flatten() else {
             return 0.0;
         };
-        let [low, high] = painted_bounds(&rects[slot], &styles[slot]);
-        let across = high[0].min(x + w) - low[0].max(x);
-        let down = high[1].min(y + h) - low[1].max(y);
+        let seen = painted_by(&rects[slot], &styles[slot]);
+        let across = (seen.x + seen.w).min(x + w) - seen.x.max(x);
+        let down = (seen.y + seen.h).min(y + h) - seen.y.max(y);
         across.max(0.0) * down.max(0.0) * density
     };
     let mut saved = [0.0_f32; MAX_LOOKAHEAD + 1];

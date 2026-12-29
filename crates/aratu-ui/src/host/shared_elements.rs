@@ -1,7 +1,6 @@
 //! `shared_element`: of the elements with a key only the one in front shows. It sets off from the
 //! place of the one that showed before, and goes back to the one behind it as its screen leaves.
 
-use std::cmp::Ordering;
 use std::rc::Rc;
 
 use aratu_reactive::{Scope, Signal, signal, untrack};
@@ -9,6 +8,7 @@ use aratu_scene::{Rect, Scene};
 use rustc_hash::FxHashMap;
 
 use super::bindings::{Binding, Motion};
+use super::few::sort_few;
 use super::flights::{Flight, Origin};
 use super::less_motion::is_asked;
 use super::nodes::{NodeRef, ROOT};
@@ -69,6 +69,10 @@ struct Course {
 impl SharedElements {
     pub(super) fn is_empty(&self) -> bool {
         self.elements.is_empty()
+    }
+
+    pub(super) fn may_fly(&self) -> bool {
+        self.are_moved || !self.changed.is_empty()
     }
 
     pub(super) fn nodes(&self) -> impl Iterator<Item = usize> + '_ {
@@ -219,13 +223,7 @@ impl Host {
             };
             let mut elements = std::mem::take(&mut sharing.elements);
             let front = elements.last().copied();
-            elements.sort_by(|one, other| {
-                if self.is_behind(*one, *other) {
-                    Ordering::Less
-                } else {
-                    Ordering::Greater
-                }
-            });
+            sort_few(&mut elements, |one, other| self.is_behind(*one, *other));
             if elements.last().copied() != front {
                 self.shared.changed.push(key);
             }

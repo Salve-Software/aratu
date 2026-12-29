@@ -7,6 +7,7 @@ use aratu_scene::{Clip, Corners, Placement, Rect, Transform};
 use crate::motion::{is_same_edge, is_whole, position};
 use crate::view::View;
 
+pub(crate) const UNSCALED: [f32; 2] = [1.0; 2];
 const PIXEL_PARTS: f32 = 256.0;
 const FAR: f32 = 1e6;
 
@@ -62,7 +63,7 @@ pub(crate) fn as_large_as_both(now: &Placement, end: &Placement) -> Placement {
 
 pub(crate) fn growth_between(from: [f32; 4], to: [f32; 4]) -> [f32; 2] {
     if from == to {
-        [1.0; 2]
+        UNSCALED
     } else {
         [to[0] / from[0], to[3] / from[3]]
     }
@@ -140,10 +141,10 @@ impl Space {
     pub(crate) fn fit(&self, lead: &Placement, bounds: Rect, view: &View<'_>) -> Fit {
         let at = position(lead).map(|side| side * view.scale());
         let (growth, from) = (self.growth(lead), self.leader_at);
-        if growth == [1.0; 2] {
+        if growth == UNSCALED {
             return Fit {
                 position: [0, 1].map(|axis| (at[axis] - from[axis]).round() as i32),
-                scale: [1.0; 2],
+                scale: UNSCALED,
             };
         }
         let own = self.place_beside(lead, lead, view.scale());

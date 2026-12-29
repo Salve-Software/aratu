@@ -6,6 +6,7 @@ use smallvec::{Array, SmallVec};
 
 use super::{Lines, Row, Rows};
 use crate::Change;
+use crate::glance::Glance;
 use crate::words::Shaper;
 
 #[derive(Clone, Copy)]
@@ -50,7 +51,9 @@ impl Lines {
             is_mirrored: self.is_mirrored,
             ..Self::default()
         };
-        fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);
+        let changed = bytes.start..grown.apply(bytes.end);
+        let seen = Glance::at(&text[changed.clone()]);
+        fresh.add_lines(changed, seen, shaper);
         if shaper.misses_glyphs {
             return None;
         }

@@ -234,6 +234,7 @@ version = "0.0.0-dev"
 dependencies = [
  "aratu-components",
  "aratu-ui",
+ "rustc-hash 2.1.5",
 ]
 
 [[package]]
@@ -434,6 +435,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
  "raw-window-metal",
+ "rustc-hash 2.1.5",
  "thiserror 2.0.21",
 ]
 
@@ -647,6 +649,9 @@ dependencies = [
 [[package]]
 name = "aratu-vector"
 version = "0.0.0-dev"
+dependencies = [
+ "smallvec",
+]
 
 [[package]]
 name = "aratu-vulkan"
@@ -1306,6 +1311,21 @@ version = "0.0.0-dev"
 dependencies = [
  "aratu",
  "support",
+]
+
+[[package]]
+name = "frame-cost"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-charts",
+ "aratu-maps",
+ "aratu-metal",
+ "aratu-raster",
+ "aratu-render",
+ "aratu-scene",
+ "aratu-surfaces",
+ "aratu-ui",
+ "aratu-writing",
 ]
 
 [[package]]

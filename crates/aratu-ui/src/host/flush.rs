@@ -165,6 +165,15 @@ impl Host {
         }
     }
 
+    fn may_start_something(&self) -> bool {
+        let has_new_rows = !(self.lists.without_key.is_empty() && self.lists.rekeyed.is_empty());
+        has_new_rows
+            || self.pending.lifted
+            || self.exits.may_animate()
+            || self.shared.may_fly()
+            || self.motions.may_retry
+    }
+
     fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
         let resized = self.view != (width, height, scale);
         resized
@@ -224,9 +233,9 @@ impl Host {
             let around = parent.map_or(Reach::Itself, |parent| self.nodes.reach[parent]);
             let is_new = self.nodes.reach[node] == Reach::Unplaced;
             let is_reached = is_new || around != Reach::Itself;
-            let is_touched = |host: &Host| host.nodes.touched[node] != Touched::No;
+            let is_touched = self.nodes.touched[node] != Touched::No;
             let is_due = looks_closer && (everything || self.nodes.tree.take_rearranged(node));
-            if !(is_due || is_reached || is_touched(self) || frame != before) {
+            if !(is_due || is_reached || is_touched || frame != before) {
                 continue;
             }
             placed += 1;
@@ -248,8 +257,10 @@ impl Host {
                 Reach::Itself
             } else if is_new || is_due {
                 Reach::Children
+            } else if (frame.x, frame.y, frame.w) == (before.x, before.y, before.w) && !is_touched {
+                self.reach_of_taller(node)
             } else {
-                self.reach_of_resized(node, before)
+                Reach::Children
             };
             self.nodes.reach[node] = reach;
             self.nodes.touched[node] = Touched::No;
@@ -267,12 +278,11 @@ impl Host {
                 self.turn_looks(scene, node);
             }
             if let Some(label) = self.labels.of_node.get(node) {
-                let [left, top, w, h] = self.nodes.tree.content_rect(node);
-                let mut content = Rect::new(frame.x + left, frame.y + top, w, h);
-                if MAY_BE_MIRRORED {
-                    content = self.placed_in(Some(node), content);
+                let is_new_in_it = MAY_BE_MIRRORED || is_new || is_due || is_touched;
+                let only_moves = !is_new_in_it && !is_resized();
+                if !(only_moves && self.take_label_along(label, frame, scale)) {
+                    self.place_label_of::<MAY_BE_MIRRORED>(node, label, scale);
                 }
-                self.place_label(label, content, scale);
                 self.place_item(scene, CulledItem::Text(label), scale);
             }
             if self.pictures.of_node.get(node).is_some() {
@@ -286,12 +296,24 @@ impl Host {
         placed
     }
 
+    fn place_label_of<const MAY_BE_MIRRORED: bool>(
+        &mut self,
+        node: usize,
+        label: usize,
+        scale: f32,
+    ) {
+        let [left, top, w, h] = self.nodes.tree.content_rect(node);
+        let element = self.nodes.frames[node];
+        let mut content = Rect::new(element.x + left, element.y + top, w, h);
+        if MAY_BE_MIRRORED {
+            content = self.placed_in(Some(node), content);
+        }
+        self.place_label(label, (element, content), scale);
+    }
+
     #[inline(never)]
-    fn reach_of_resized(&self, node: usize, before: Rect) -> Reach {
-        let now = self.nodes.frames[node];
-        let is_there = (now.x, now.y, now.w) == (before.x, before.y, before.w);
-        let is_untouched = self.nodes.touched[node] == Touched::No;
-        if is_there && is_untouched && self.nodes.tree.is_the_same_at_any_height(node) {
+    fn reach_of_taller(&self, node: usize) -> Reach {
+        if self.nodes.tree.is_the_same_at_any_height(node) {
             Reach::Outside
         } else {
             Reach::Children
@@ -399,18 +421,21 @@ fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
 }
 
 fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-    take_anchors();
-    with(|host| host.flush(scene, width, height, scale))
+    let mut flush = |host: &mut Host| host.flush(scene, width, height, scale);
+    let placed = with(|host| host.lists.anchored.is_empty().then(|| flush(host)));
+    placed.unwrap_or_else(|| {
+        take_anchors();
+        with(flush)
+    })
 }
 
 // What the new places start or tell, which may move them again.
 fn changes_late(scene: &mut Scene) -> bool {
-    refresh_keys();
-    start_animations()
-        || start_flights(scene)
-        || retry_tracks()
-        || publish_signals()
-        || tell_sight(scene)
+    let has_started = read(Host::may_start_something) && {
+        refresh_keys();
+        start_animations() || start_flights(scene) || retry_tracks()
+    };
+    has_started || publish_signals() || tell_sight(scene)
 }
 
 // Returns whether something is not where it was placed.

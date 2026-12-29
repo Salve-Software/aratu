@@ -18,7 +18,7 @@ use aratu_ui::{
 };
 
 use crate::camera::MapCamera;
-use crate::ground::{around_the_middle, in_whole_pixels};
+use crate::ground::around_the_middle;
 use crate::look::Look;
 use crate::mercator::Point;
 use cells::{Cells, Order, Part, paint};
@@ -158,11 +158,11 @@ fn parts_of(number: u32, last: Last) -> Memo<Vec<Part>> {
     })
 }
 
-fn sheet(number: u32, last: Last, now: Signal<Look>) -> Element {
+fn sheet(number: u32, last: Last, camera: MapCamera) -> Element {
     let Some(of) = last.with_untracked(|last| last.as_ref().map(|last| last.look)) else {
         return around_the_middle();
     };
-    let parts = parts_of(number, last);
+    let (parts, now) = (parts_of(number, last), camera.look);
     let part = |part: Signal<Part>| {
         let Part {
             image: shown,
@@ -176,11 +176,7 @@ fn sheet(number: u32, last: Last, now: Signal<Look>) -> Element {
             .size(frame.w, frame.h)
     };
     around_the_middle()
-        .offset(move || {
-            let now = now.get();
-            let place = now.on_screen(of.middle);
-            in_whole_pixels(place, is_upright(of, now))
-        })
+        .offset(move || camera.place_along(of.middle))
         .scale(move || (now.get().zoom - of.zoom).exp2() as f32)
         .rotation(move || (of.bearing - now.get().bearing) as f32)
         .each(move || parts.get(), Part::key, part)
@@ -209,6 +205,6 @@ pub(crate) fn layer(camera: MapCamera, shapes: impl Fn() -> Vec<Shape> + 'static
         });
     });
     let number = memo(move || last.with(|last| last.as_ref().map_or(0, |last| last.number)));
-    let drawing = one_of(number, move |number| sheet(number, last, camera.look));
+    let drawing = one_of(number, move |number| sheet(number, last, camera));
     drawing.absolute().inset(0.0).hit_test(HitTest::Nothing)
 }

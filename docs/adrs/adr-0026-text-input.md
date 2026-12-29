@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.11
+**Version:** 1.12
 
 ---
 
@@ -91,14 +91,15 @@ if it fits: a label above, an error or a button below. It is found in the tree, 
 its label and its error is one whoever made it. An error that comes later makes room for itself.
 Typing only follows the caret, so that a page moved by hand stays.
 
-### Steps back (version 1.11)
+### Steps back (version 1.12)
 
 Command and Z take back what was written, and with shift it comes again, as with command and Y. A step is the part of
 the text that was replaced, and not a copy of it: the letters of a word, what several presses of Backspace erase, a
 paste, or a word that the keyboard corrected. What was selected is selected again. A field keeps 200 of them, of a
 megabyte together. A text that the app sets has nothing before it, and a password has no steps. On iOS the hidden field
-of UIKit does this, also with a shake and with three fingers, so that ours has none there. A letter costs the same
-number of instructions as before.
+of UIKit does this, also with a shake and with three fingers, so that ours has none there. On Android the field takes
+these keys ahead of the input method: Gboard would take back what was typed by itself, without the styles, and once in
+a while all of it. A letter costs the same number of instructions as before.
 
 ### iOS (version 1.3)
 

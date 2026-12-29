@@ -48,10 +48,11 @@ impl FreeSlots {
         word.is_some_and(|word| word & 1 << (slot % BITS) != 0)
     }
 
+    #[inline]
     pub fn add(&mut self, slot: usize) {
         let word = slot / BITS;
         if word >= self.words.len() {
-            self.words.resize(word + 1, 0);
+            self.reach(word + 1);
         }
         self.words[word] |= 1 << (slot % BITS);
         self.count += 1;
@@ -61,6 +62,11 @@ impl FreeSlots {
         for Searched { count, until } in &mut self.searched {
             *until = (*until).min((slot + 1).saturating_sub(*count));
         }
+    }
+
+    #[cold]
+    fn reach(&mut self, words: usize) {
+        self.words.resize(words, 0);
     }
 
     /// Takes the first free slot from `from` on.

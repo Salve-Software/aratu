@@ -1,8 +1,8 @@
 # ADR-0077: A scene drawn by the processor
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-27
-**Version:** 2.4
+**Date:** 2026-12-23, amended 2026-12-29
+**Version:** 2.5
 
 ---
 
@@ -43,6 +43,9 @@ What makes it quick is that a row of a box has one color but at its ends:
   pixels, which mixes the same two or the next ones, with 256 steps between two texels. Only the
   ends of a row are looked at for round corners.
 - What the box above hides is skipped, by the same plan as on a GPU (ADR-0056).
+- A look at a layer goes by pages of 64 boxes, pictures or letters, whose bounds are known (version
+  2.5). A page out of sight is passed over, and so is one inside of what is painted already, as it
+  tells nothing new.
 
 **What is large is drawn by several threads** (version 2.2). The parts of a frame are cut in bands
 of 128 rows, which up to four threads take one by one. There is one more for each 300,000 pixels, so
@@ -106,6 +109,17 @@ the fast cores of an M4 and on its slow ones (`taskpolicy -b`), which are nearer
   | `cards` | 50.0 | 16.3 |
   | `feed` | 32.7 | 21.0 |
   | `shopping` | 9.8 | 9.2 |
+- **Each box and each letter of a layer** was looked at in every frame before version 2.5, for what
+  a tile shows and for where the layer ends. In thousands of instructions for a frame of the
+  surfaces (ADR-0078):
+
+  | What changes | Each one | By pages |
+  | --- | ---: | ---: |
+  | A text beside 1,000 boxes | 185 | 70 |
+  | A text beside 10,000 | 506 | 78 |
+  | A color beside 1,000 | 228 | 102 |
+  | A color beside 10,000 | 548 | 110 |
+  | A letter in a field over 100 cards | 294 | 120 |
 - **What a box can look like is written twice**, in WGSL and in Rust. A conformance case for each
   new look is what keeps them alike.
 - A cheap phone was not measured. A whole screen takes the slow cores up to a third of a frame at

@@ -21,6 +21,7 @@ ADB = str(SDK / "platform-tools/adb")
 TARGET = "aarch64-linux-android"
 SECONDS = 13
 START = ("mail", "--auto --fling 3000")
+SMALL = "starter"
 OTHERS = [
     ("mail", "--auto"),
     ("form", "--auto"),
@@ -145,12 +146,22 @@ def crates_of(library):
     return set(re.findall(r"(?<![\w:])([a-z_]\w*)::", names))
 
 
-def write(starts, others, crates):
+def how_many_are_in_order_in_a_small_app():
+    """What `scripts/cost.py` compares later apps with, to tell when the list got old."""
+    directory = WORK / "small"
+    environment = {**os.environ, "CARGO_TARGET_DIR": str(directory)}
+    run(ROOT / "target/debug/aratu", "build", "android", "--package", SMALL, "--profile", "ship", env=environment)
+    order = directory / TARGET / f"ship/deps/lib{SMALL}.order"
+    return len(order.read_text().splitlines())
+
+
+def write(starts, others, crates, in_small_app=0):
     apps = sorted({package for package, _ in [START, *OTHERS]} | {"support"})
     is_named = lambda name: not name.startswith("OUTLINED_FUNCTION_")
     lines = [
         "apps " + " ".join(apps),
         "crates " + " ".join(sorted(name for name in crates if name not in apps)),
+        f"{SMALL} {in_small_app}",
         *filter(is_named, starts),
         "the app",
         *(name for name in others if is_named(name) and name not in set(starts)),
@@ -173,6 +184,7 @@ def main():
         print("missed", len(missed), flush=True)
         starts += missed
         write(starts, others, crates)
+    write(starts, others, crates, how_many_are_in_order_in_a_small_app())
 
 
 if __name__ == "__main__":

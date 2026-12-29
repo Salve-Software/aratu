@@ -152,9 +152,13 @@ impl Node {
     }
 
     pub(crate) fn forget_places(&mut self) {
-        (self.place, self.answers) = ([0.0; 4], MeasureCache::NONE);
+        self.forget_answers();
+        (self.place, self.fresh) = ([0.0; 4], true);
         (self.laid_in, self.laid) = (Self::NO_SIZE, Laid::Never);
-        (self.fresh, self.looks) = (true, false);
+    }
+
+    fn forget_answers(&mut self) {
+        (self.answers, self.looks) = (MeasureCache::NONE, false);
     }
 }
 
@@ -556,6 +560,7 @@ impl Tree {
     }
 
     /// Clears the slot of a detached node.
+    #[inline]
     pub fn remove(&mut self, node: usize) {
         self.drop_node_from_rules(node);
         self.nodes[node] = Node::NEW;
@@ -673,7 +678,11 @@ impl Tree {
                 continue;
             }
             it.laid_in = Node::NO_SIZE;
-            let parent = it.parent;
+            let (parent, has_rules) = (it.parent, it.has_rules());
+            if !has_rules && flow.is_about_to_ask(parent) {
+                flow.nodes[node as usize].forget_answers();
+                continue;
+            }
             if flow.is_same_size(node as usize) || parent == NONE {
                 flow.found.to_check.push(node);
                 continue;

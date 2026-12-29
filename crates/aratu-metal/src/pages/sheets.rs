@@ -13,6 +13,8 @@ use super::{MARGIN, NewText, RunContent, RunPlace, padded_texels};
 use crate::stills::{Order, image_of};
 
 const MAX_ROWS: u32 = 8192;
+// Core Animation shows an image as it is if each row is a multiple of 64 bytes, and copies any other.
+const TEXELS_TO_SHOW_AS_IT_IS: u32 = 16;
 
 struct Sheet {
     image: Option<CFRetained<CGImage>>,
@@ -149,6 +151,7 @@ impl Pages {
         } else {
             new.page_width()
         };
+        let across = across.next_multiple_of(TEXELS_TO_SHOW_AS_IT_IS);
         let vacant = self.sheets.iter().position(Option::is_none);
         let sheet = vacant.unwrap_or(self.sheets.len());
         if sheet == self.sheets.len() {
@@ -248,13 +251,13 @@ mod tests {
         let some = letters(&mut atlas, [20, 30, 25]);
         let first = show(&mut pages, &atlas, &some);
         let screen = pages.open_texels();
-        assert_eq!(screen, (17 * 31 + 2) * (1 + 30 + 1 + 20 + 1));
+        assert_eq!(screen, 34 * 16 * (1 + 30 + 1 + 20 + 1));
 
         let alone = letters(&mut atlas, [40]);
         let last = show(&mut pages, &atlas, &alone);
-        assert_eq!(pages.open_texels(), screen + 42 * 42);
+        assert_eq!(pages.open_texels(), screen + 48 * 42);
         assert_eq!(show(&mut pages, &atlas, &some), first, "known already");
-        assert_eq!(pages.open_texels(), screen + 42 * 42);
+        assert_eq!(pages.open_texels(), screen + 48 * 42);
 
         pages.release(last[0]);
         pages.end_sync(&atlas);
@@ -269,7 +272,7 @@ mod tests {
         show(&mut pages, &atlas, &wide);
         let images: Vec<_> = pages.sheets.iter().flatten().collect();
         assert_eq!(images.len(), 1);
-        assert_eq!(images[0].size[0], 1_503);
+        assert_eq!(images[0].size[0], 1_504);
         assert!(images[0].image.is_some());
     }
 }

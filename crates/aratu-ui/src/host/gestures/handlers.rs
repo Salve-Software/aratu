@@ -9,6 +9,7 @@ use super::pans::{Pan, PanHandler, PanSpec, PanTarget};
 use super::targets::TapPosition;
 use super::touched::HitTest;
 use super::touches::{Touch, TouchHandler};
+use crate::host::by_node::take_of;
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
 use crate::host::pinches::{Pinch, PinchHandler};
@@ -76,15 +77,15 @@ pub(crate) struct GestureHandlers {
 
 impl GestureHandlers {
     pub(crate) fn forget_gestures(&mut self, node: usize) {
-        self.taps.remove(&node);
-        self.long_presses.remove(&node);
-        self.double_taps.remove(&node);
-        self.pans.remove(&node);
-        self.held_pans.remove(&node);
-        self.inner_drags.remove(&node);
-        self.pinches.remove(&node);
-        self.touches.remove(&node);
-        self.listeners.remove(&node);
+        take_of(&mut self.taps, node);
+        take_of(&mut self.long_presses, node);
+        take_of(&mut self.double_taps, node);
+        take_of(&mut self.pans, node);
+        take_of(&mut self.held_pans, node);
+        take_of(&mut self.inner_drags, node);
+        take_of(&mut self.pinches, node);
+        take_of(&mut self.touches, node);
+        take_of(&mut self.listeners, node);
     }
 
     pub(super) fn takes_gestures(&self, node: usize) -> bool {

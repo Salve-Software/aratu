@@ -1,8 +1,8 @@
 # ADR-0140: A Map of Tiles
 
 **Status:** Accepted
-**Date:** 2026-12-28
-**Version:** 1.0
+**Date:** 2026-12-28, amended 2026-12-29
+**Version:** 1.1
 
 ---
 
@@ -33,8 +33,13 @@ frame of a map that is dragged sets a transform and describes no element. With s
 with each tile at its own place, there were lines between them. The origin changes after 16 tiles, as places
 from the corner of the earth are rough in 32 bits.
 
-A sheet that is neither scaled nor turned is put on whole pixels, so that a map at rest is as sharp as its
-images.
+### All of a map goes by the same whole pixels
+
+Tiles, lines and pins have their places from one point near the middle, and that point is put on a whole pixel
+(version 1.1). So a map at rest is as sharp as its images, and what lies on it does not tremble. Each was
+rounded by itself before: a pin was a pixel off its place in every third frame of a map that was dragged, and
+the painter of Android took it for something that goes its own way. A frame with a hundred pins took it 2.66
+million instructions, and takes 0.43.
 
 ### Two pictures side by side leave no pixel to nobody
 

@@ -186,7 +186,9 @@ fn values_go_to_their_new_places_and_rest_there() {
     assert!(after != on_its_way);
     days.update(|days| days[3].1 = 9_430.0);
     app.settle();
-    assert!(pixels(&mut app) == before, "as it was");
+    let now = pixels(&mut app);
+    let differences = now.iter().zip(&before).map(|(now, was)| now.abs_diff(*was));
+    assert!(differences.max() <= Some(1), "as it was, but for rounding");
 }
 
 #[test]

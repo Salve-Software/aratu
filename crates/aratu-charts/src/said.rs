@@ -12,11 +12,7 @@ pub(crate) fn place(data: &Data, row: usize) -> String {
     let [first, last] = data.reach();
     let length = last - first;
     match data.unit {
-        Unit::Names => data
-            .names
-            .get(at as usize)
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+        Unit::Names => data.names.name(at).map(str::to_owned).unwrap_or_default(),
         Unit::Numbers => written_plainly(at),
         Unit::Months => first_day_of(at).written("MMMM y"),
         Unit::Days if length > DAYS_WITHOUT_A_YEAR => day_of(at).written("d MMM y"),

@@ -23,6 +23,7 @@ aratu-net.workspace = true
 aratu-render.workspace = true
 aratu-scene.workspace = true
 bytemuck.workspace = true
+rustc-hash.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

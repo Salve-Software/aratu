@@ -48,6 +48,10 @@ public final class StylesTest extends AppTest {
         expect("a key takes it back", "Tide\n");
         press(KeyEvent.KEYCODE_Z, CONTROL | KeyEvent.META_SHIFT_ON);
         expect("and another does it again", "Tide\nTide");
+        expectOn("in its style", "Bold", true);
+        press(KeyEvent.KEYCODE_Z, CONTROL);
+        press(KeyEvent.KEYCODE_Y, CONTROL);
+        expect("as a third one does", "Tide\nTide");
 
         select(0, 0);
         type("# ");

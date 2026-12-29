@@ -13,7 +13,8 @@ use aratu_image::Fit;
 use aratu_reactive::{owner, signal, untrack};
 use aratu_scene::{Gradient, Image, Rect, Rgba};
 use aratu_vector::{
-    Affine, Color, ColorStops, Drawing, Group, Item, Shader, Shape, Spread, Stencil, StencilKind,
+    Affine, Color, ColorStops, Drawing, Group, Item, Painted, Rasterizer, Shader, Shape, Spread,
+    Stencil, StencilKind,
 };
 
 use crate::display_scale;
@@ -253,6 +254,14 @@ pub struct Sketch {
     pub(crate) id: u64,
     pub(crate) drawing: Arc<Drawing>,
     pub(crate) density: Option<Density>,
+    pub(crate) painter: Painter,
+}
+
+// It comes with what was drawn, so that an app without a canvas does not have it (ADR-0154).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Painter {
+    pub(crate) paint: fn(&Drawing, f32, &mut Rasterizer) -> Option<Painted>,
+    pub(crate) repaint: fn(Painted, &Drawing, &Drawing, &mut Rasterizer) -> Option<Painted>,
 }
 
 impl PartialEq for Sketch {
@@ -303,6 +312,10 @@ impl Sketch {
                 gradients: canvas.gradients,
             }),
             density,
+            painter: Painter {
+                paint: Painted::new,
+                repaint: Painted::update,
+            },
         }
     }
 }
