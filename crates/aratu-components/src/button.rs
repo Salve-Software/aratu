@@ -28,7 +28,7 @@ pub enum ButtonKind {
 }
 
 impl ButtonKind {
-    fn colors(self) -> [Rgba; 2] {
+    pub(crate) fn colors(self) -> [Rgba; 2] {
         let colors = theme::colors();
         match self {
             Self::Primary => [colors.accent, colors.on_accent],

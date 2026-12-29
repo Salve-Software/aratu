@@ -1306,6 +1306,7 @@ or a `button`, has its padding.
 - `button(label: ~text) -> Button`
 - `icon_button(image: ~Icon, label: impl IntoText, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button that plays and pauses.
 - `round_button(image: Icon, label: ~text) -> Button`: A button with an icon in a circle in place of words, over the end of a list to add to it or beside a field to send that. The label is for screen readers. An `icon_button` has no color behind it.
+- `paste_button(on_paste: impl FnMut(String)) -> PasteButton`: A button that hands over the text that was copied last, if there is one. An iPhone draws it by itself, in the colors of its `kind`, and asks nobody then whether the app may paste.
 - `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`
@@ -1314,6 +1315,10 @@ or a `button`, has its padding.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
 - `enum ButtonKind { Primary, Secondary, Plain, Danger, PlainDanger }`: What a button is for, which gives it its colors.
+- `struct PasteButton`
+- `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
+- `.small()`
+- `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`

@@ -1,5 +1,6 @@
 use aratu::net::{Response, respond_with};
 use aratu::prelude::*;
+use aratu::system::copy;
 
 use super::{in_light_and_dark, open, save};
 
@@ -31,6 +32,18 @@ fn the_phone_fills_in_the_account_and_the_code() {
     app.settle();
     assert!(app.find("The tide turns at six.").is_some());
     assert!(!app.is_keyboard_shown());
+}
+
+#[test]
+fn a_code_from_a_mail_is_pasted() {
+    answer_with(200);
+    let mut app = open("Sign in");
+    app.tap("Sign in");
+    app.settle();
+    copy("271828\n");
+    app.tap("Paste");
+    let code = app.find("The code in the message").expect("the field");
+    assert_eq!(code.value, "271828");
 }
 
 #[test]

@@ -77,6 +77,7 @@ impl Account {
         let field = field.autofill(Autofill::OneTimeCode);
         page("Is it you?")
             .child(field.error(self.error))
+            .child(paste_button(move |text| code.set(text.trim().to_owned())))
             .footer(self.button("Go on", ("code", code), Step::Inside))
             .into()
     }
