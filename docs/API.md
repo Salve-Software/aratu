@@ -1886,8 +1886,8 @@ as a gauge, is drawn on a `canvas`.
 ## lottie: Animations of Lottie files, in `aratu::lottie`, with the feature `lottie`
 
 `lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
-Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space that
-it is given:
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space
+that it is given:
 
 ```rust
 lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
@@ -1900,13 +1900,14 @@ follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0
 `.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
 fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
 
-The compositor plays what only moves, turns or fades, and the app sleeps. A shape that changes is painted again in each
-frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for less
-motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
+plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
+less motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
 
-Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect, is
-printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie` file is
-an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect,
+is printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie`
+file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
 
 - `lottie(source: ~LottieSource) -> Lottie`: Plays a Lottie file once, when it comes into view. It has the size that the file says, but is never wider than the space that it is given.
 - `struct Lottie`: An animation of a Lottie file. It becomes an element when it is added to a parent.
@@ -1921,7 +1922,7 @@ an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
 - `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
 - `.height(points: f32)`: Sets the height in points. Without a `width`, the aspect ratio of the file sets that.
 - `.label(label: ~text)`: Describes it for screen readers, which skip it without a label.
-- `.on_end(over: impl FnMut())`: Calls `over` whenever it reaches its end, which a `looping` one never does.
+- `.on_end(over: impl FnMut())`: Calls `over` whenever it has played to its end. With `looping` or `progress` that never happens.
 - `enum Error { NoJson, Archive, Missing(&'static str), TooLarge, Unreachable(String) }`: Why a file cannot be shown.
 - `struct LottieFile`: A Lottie file that has been read, to look into it before it is shown, or in a test.
 - `LottieFile::read(file: impl AsRef<[u8]>) -> Result<Self, Error>`: Reads a file, which is JSON. A large one takes a millisecond or more, so read it in `background`.

@@ -48,8 +48,8 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   keyed rows that animate when they are inserted, moved or removed. A conversation starts at its
   end, and follows it.
 - **Gestures.** Tap, press, long press, pan and pinch, combined with scrolling, and zoomable views.
-- **Animation.** Springs and easing for any property, layout animations, and enter and exit
-  transitions. Animations of position, scale and opacity run without the app thread.
+- **Animation.** Springs and easing for any property, layout animations, enter and exit transitions,
+  and Lottie files. Animations of position, scale and opacity run without the app thread.
 - **Navigation.** A stack of screens with the back gesture of each platform.
 - **Images.** The formats that the system decodes, from memory, files or URLs, decoded at the size
   they are shown.

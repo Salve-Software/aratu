@@ -144,7 +144,7 @@ impl Lottie {
         self
     }
 
-    /// Calls `over` whenever it reaches its end, which a `looping` one never does.
+    /// Calls `over` whenever it has played to its end. With `looping` or `progress` that never happens.
     pub fn on_end<R: Ignorable>(self, mut over: impl FnMut() -> R + 'static) -> Self {
         self.how.on_end.set(Some(Box::new(move || {
             over();
