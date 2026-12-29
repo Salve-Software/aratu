@@ -425,6 +425,29 @@ fn a_page_of_text_has_the_address_that_it_is_given() {
 }
 
 #[test]
+fn a_page_that_is_shown_again_has_to_load() {
+    serve();
+    let is_open = signal(true);
+    let made = signal(None);
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let page = Page::from_url(TERMS);
+        made.set(Some(page));
+        column().child(show(is_open, move || page.element()))
+    });
+    app.settle();
+    let page = made.get_untracked().expect("a page");
+    assert!(page.has_loaded());
+    is_open.set(false);
+    app.settle();
+    respond_after(Duration::from_secs(1), |_| Ok(page_of(200, "Terms")));
+    is_open.set(true);
+    app.advance(0.1);
+    assert!(!page.has_loaded(), "a new view has nothing yet");
+    app.settle();
+    assert!(page.has_loaded());
+}
+
+#[test]
 fn a_test_answers_the_scripts_of_an_app() {
     serve();
     let count = signal(None);

@@ -55,6 +55,7 @@ pub(crate) struct Controller {
     asked: Vec<Source>,
     restored_at: Option<Instant>,
     is_lost: bool,
+    pub(crate) awaits_page: bool,
     follows_scroll: bool,
     listeners: Vec<(Listener, Handler)>,
     stop_handlers: Vec<Handler>,

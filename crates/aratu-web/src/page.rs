@@ -82,6 +82,7 @@ impl Page {
 
     /// Returns the element that shows the page. Set its size, and mount only one at a time.
     pub fn element(self) -> Element {
+        self.await_page();
         let events = self.hear();
         let view = events.map(|events| view::show(self.controller(), events));
         native(view.unwrap_or_default())
@@ -116,7 +117,7 @@ impl Page {
     }
 
     pub fn reload(self) {
-        self.has_loaded.set(false);
+        self.await_page();
         self.execute(Command::Reload);
     }
 
@@ -258,10 +259,15 @@ impl Page {
         if let Some(address) = source.address() {
             self.url.set(address.to_owned());
         }
-        self.has_loaded.set(false);
+        self.await_page();
         self.http_error.set(None);
         self.load_error.set(None);
         self.execute(Command::Load(source));
+    }
+
+    fn await_page(self) {
+        self.controller().borrow_mut().awaits_page = true;
+        self.has_loaded.set(false);
     }
 
     fn followed(self) -> Self {
@@ -279,13 +285,17 @@ impl Page {
         match event {
             PageEvent::Changed(state) => self.update(state),
             PageEvent::Arrived { http_error } => {
+                self.controller().borrow_mut().awaits_page = false;
                 self.has_loaded.set(false);
                 self.http_error.set(http_error);
                 self.seen.set(Seen::default());
             }
-            PageEvent::Finished => self.has_loaded.set(true),
+            PageEvent::Finished => {
+                let is_of_last_page = self.controller().borrow().awaits_page;
+                self.has_loaded.set(!is_of_last_page);
+            }
             PageEvent::Failed(error) => {
-                self.has_loaded.set(false);
+                self.await_page();
                 self.load_error.set(Some(error));
             }
             PageEvent::Scrolled(scrolled) => {
@@ -298,7 +308,7 @@ impl Page {
                 tell(handler, &text);
             }
             PageEvent::ProcessEnded => {
-                self.has_loaded.set(false);
+                self.await_page();
                 self.controller().borrow_mut().restore(now());
             }
         }
@@ -391,6 +401,19 @@ mod tests {
         assert_eq!(page.load_error(), Some(error));
         page.update(is_loading(true));
         assert_eq!(page.load_error(), None);
+    }
+
+    #[test]
+    fn the_end_of_the_last_page_is_not_that_of_the_next_one() {
+        let page = Page::from_url("https://a.example");
+        let arrive = || page.take(PageEvent::Arrived { http_error: None });
+        arrive();
+        page.load("https://b.example");
+        page.take(PageEvent::Finished);
+        assert!(!page.has_loaded());
+        arrive();
+        page.take(PageEvent::Finished);
+        assert!(page.has_loaded());
     }
 
     #[test]
