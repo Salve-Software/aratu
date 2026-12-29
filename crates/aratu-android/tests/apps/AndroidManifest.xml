@@ -86,6 +86,9 @@
         android:name=".StylesTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".LettersTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".LifeTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
