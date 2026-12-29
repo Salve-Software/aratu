@@ -46,13 +46,15 @@ pub struct Map {
 
 enum Over {
     Element(Element),
+    Some(Vec<Element>),
     Pins(MakePins, Option<ClusterView>),
 }
 
 impl Over {
-    fn element(self) -> Element {
+    fn element(self, pins: Pins) -> Element {
         match self {
             Self::Element(element) => element,
+            Self::Some(some) => pins.layer().children(some),
             Self::Pins(make, cluster) => make(cluster),
         }
     }
@@ -78,7 +80,11 @@ impl Map {
     pub fn pin<Kind>(mut self, place: impl IntoProp<Place, Kind>, pin: Element) -> Self {
         let place = place.into_reader();
         let pin = self.pins.at(move || place().into(), pin);
-        self.over.push(Over::Element(self.pins.layer().child(pin)));
+        if let Some(Over::Some(pins)) = self.over.last_mut() {
+            pins.push(pin);
+        } else {
+            self.over.push(Over::Some(vec![pin]));
+        }
         self
     }
 
@@ -102,7 +108,7 @@ impl Map {
         let mut pins = self.over.iter_mut().rev();
         let pins = pins.find_map(|over| match over {
             Over::Pins(_, cluster) => Some(cluster),
-            Over::Element(_) => None,
+            Over::Element(_) | Over::Some(_) => None,
         });
         if let Some(pins) = pins {
             *pins = Some(Rc::new(cluster));
@@ -171,6 +177,7 @@ impl From<Map> for Element {
         let Map {
             tiles,
             camera,
+            pins,
             shapes,
             over,
             on_tap,
@@ -183,7 +190,7 @@ impl From<Map> for Element {
         });
         let over = shapes
             .into_iter()
-            .chain(over.into_iter().map(Over::element));
+            .chain(over.into_iter().map(|over| over.element(pins)));
         let farthest = f64::from(*tiles.zooms.end()) + ZOOMS_WITHOUT_TILES;
         camera.limit([0.0, farthest]);
         let credit = tiles.credit.clone().map(credit);
