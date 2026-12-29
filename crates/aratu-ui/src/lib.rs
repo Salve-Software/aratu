@@ -136,7 +136,7 @@ pub use headless::device::{
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]
-pub use headless::live::{Lived, tape_live};
+pub use headless::live::{Lived, tape_live, tape_live_until};
 pub use headless::replay::{Difference, Replay};
 pub use headless::story::SessionEvent;
 #[doc(hidden)]
