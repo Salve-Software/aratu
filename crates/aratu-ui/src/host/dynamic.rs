@@ -361,12 +361,16 @@ pub(super) fn run_deferred(
     scene: &mut Scene,
     find: impl FnOnce(&mut Host, &mut Scene, &mut Vec<DeferredWork>),
 ) -> bool {
-    let mut work = with(|host| {
+    let found = with(|host| {
         let mut work = std::mem::take(&mut host.lists.scratch.deferred);
         find(host, scene, &mut work);
-        work
+        if work.is_empty() {
+            host.lists.scratch.deferred = work;
+            return None;
+        }
+        Some(work)
     });
-    let changed = !work.is_empty();
+    let Some(mut work) = found else { return false };
     for work in work.drain(..) {
         match work {
             DeferredWork::Index(index, shows) => index.set(shows),
@@ -447,7 +451,7 @@ pub(super) fn run_deferred(
             host.lists.scratch.deferred = work;
         }
     });
-    changed
+    true
 }
 
 fn mount_entering(transition: Option<TransitionState>, mount: impl FnOnce()) {

@@ -165,6 +165,15 @@ impl Host {
         }
     }
 
+    fn may_start_something(&self) -> bool {
+        let has_new_rows = !(self.lists.without_key.is_empty() && self.lists.rekeyed.is_empty());
+        has_new_rows
+            || self.pending.lifted
+            || self.exits.may_animate()
+            || self.shared.may_fly()
+            || self.motions.may_retry
+    }
+
     fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
         let resized = self.view != (width, height, scale);
         resized
@@ -399,18 +408,21 @@ fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
 }
 
 fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-    take_anchors();
-    with(|host| host.flush(scene, width, height, scale))
+    let mut flush = |host: &mut Host| host.flush(scene, width, height, scale);
+    let placed = with(|host| host.lists.anchored.is_empty().then(|| flush(host)));
+    placed.unwrap_or_else(|| {
+        take_anchors();
+        with(flush)
+    })
 }
 
 // What the new places start or tell, which may move them again.
 fn changes_late(scene: &mut Scene) -> bool {
-    refresh_keys();
-    start_animations()
-        || start_flights(scene)
-        || retry_tracks()
-        || publish_signals()
-        || tell_sight(scene)
+    let has_started = read(Host::may_start_something) && {
+        refresh_keys();
+        start_animations() || start_flights(scene) || retry_tracks()
+    };
+    has_started || publish_signals() || tell_sight(scene)
 }
 
 // Returns whether something is not where it was placed.

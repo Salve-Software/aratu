@@ -71,6 +71,10 @@ impl SharedElements {
         self.elements.is_empty()
     }
 
+    pub(super) fn may_fly(&self) -> bool {
+        self.are_moved || !self.changed.is_empty()
+    }
+
     pub(super) fn nodes(&self) -> impl Iterator<Item = usize> + '_ {
         self.elements.keys().copied()
     }
