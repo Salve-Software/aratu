@@ -143,3 +143,31 @@ fn aligned_lines_take_the_room_left_in_the_width() {
     );
     assert!((end - start - room).abs() <= 1.0, "{start} {end}");
 }
+
+#[test]
+fn a_style_comes_out_the_same_after_many_others_and_at_another_scale() {
+    let rows = |system: &mut TextSystem, at: u8| {
+        let size = 10.0 + f32::from(at / 2);
+        let style = TextStyle {
+            weight: [Weight::REGULAR, Weight::BOLD][usize::from(at % 2)],
+            line_height: at.is_multiple_of(3).then_some(20.3 + size),
+            letter_spacing: f32::from(at % 4),
+            ..TextStyle::new(size, Rgba::BLACK)
+        };
+        let paragraph = system.paragraph("Low tide", style);
+        (paragraph.extent(), paragraph.baseline())
+    };
+    let whole = Platform {
+        has_whole_pixel_rows: true,
+        ..with_every_font().typesetter.get_mut().fonts.platform
+    };
+    let mut system = with_every_font().with_platform(whole);
+    for scale in [1.0, 2.625] {
+        system.set_scale(scale);
+        for at in (0..20).chain((0..20).rev()) {
+            let mut own = with_every_font().with_platform(whole);
+            own.set_scale(scale);
+            assert_eq!(rows(&mut system, at), rows(&mut own, at), "{at}");
+        }
+    }
+}

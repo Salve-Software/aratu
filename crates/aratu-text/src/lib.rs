@@ -9,6 +9,7 @@ mod fonts;
 mod glyph_cache;
 mod grounds;
 mod icons;
+mod known_styles;
 mod lines;
 mod paragraph;
 mod pixel_grid;
