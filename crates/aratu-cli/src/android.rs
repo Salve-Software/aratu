@@ -10,6 +10,7 @@ mod languages;
 mod launch;
 mod manifest;
 mod package;
+mod passwords;
 mod resources;
 pub(crate) mod sdk;
 mod sdks;

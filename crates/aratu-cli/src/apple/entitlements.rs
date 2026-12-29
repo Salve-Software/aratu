@@ -20,8 +20,9 @@ pub(super) fn of_app(project: &Project, prefix: &str) -> Result<Dictionary> {
     let files = project.embedded.entitlements.iter();
     let identifier = &project.identifiers.apple;
     let mut entitlements = of(files, prefix, identifier)?;
-    if !project.web_links.is_empty() {
-        entitlements.insert(DOMAINS.into(), domains(project));
+    let domains = domains(project);
+    if !domains.is_empty() {
+        entitlements.insert(DOMAINS.into(), Value::Array(domains));
     }
     Ok(entitlements)
 }
@@ -69,8 +70,11 @@ pub(super) fn link_arguments(directory: &Path, entitlements: Dictionary) -> Resu
     Ok(section.into_iter().chain([file]).collect())
 }
 
-fn domains(project: &Project) -> Value {
-    let hosts = project.web_links.iter().map(|link| &link.host);
-    let hosts: BTreeSet<_> = hosts.map(|host| format!("applinks:{host}")).collect();
-    Value::Array(hosts.into_iter().map(Value::String).collect())
+fn domains(project: &Project) -> Vec<Value> {
+    let links = project.web_links.iter();
+    let links = links.map(|link| format!("applinks:{}", link.host));
+    let passwords = project.sites_with_passwords.iter();
+    let passwords = passwords.map(|site| format!("webcredentials:{site}"));
+    let all: BTreeSet<_> = links.chain(passwords).collect();
+    all.into_iter().map(Value::String).collect()
 }

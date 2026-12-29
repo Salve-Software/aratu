@@ -145,7 +145,7 @@ enum Command {
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
     },
-    #[command(about = "Writes what a site needs so that its addresses open the app")]
+    #[command(about = "Writes what a site needs to open the app and to share its passwords")]
     Links {
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
