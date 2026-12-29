@@ -107,6 +107,11 @@ fn is_only_repainted(before: &QuadStyle, style: &QuadStyle) -> bool {
     repainted == *style && style.kind() == QuadKind::Box && style.radii().alike().is_some()
 }
 
+// The system has the fill and the border of a layer go as far as its bounds.
+pub(crate) fn follows_its_bounds(style: &QuadStyle) -> bool {
+    style.kind() == QuadKind::Box && style.radii().are_none()
+}
+
 pub(crate) fn show(
     node: &CALayer,
     was: Option<(QuadStyle, Rect)>,

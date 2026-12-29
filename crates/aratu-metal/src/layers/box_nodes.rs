@@ -113,6 +113,7 @@ impl Node<QuadStyle> {
     fn follow_size(&self, before: Rect, paints: &mut Paints<'_>) {
         if let Some(style) = &self.content
             && [before.w, before.h] != [self.rect.w, self.rect.h]
+            && !boxes::follows_its_bounds(style)
         {
             boxes::show(
                 &self.layer,
