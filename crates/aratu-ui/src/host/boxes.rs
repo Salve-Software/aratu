@@ -353,10 +353,10 @@ impl Host {
         self.boxes.decorations.insert(node, trim);
     }
 
+    #[inline]
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
-        let trim = self.boxes.decorations.get(node).map(|trim| trim.layer);
         let Some((layer, quad)) = self.boxes.quads[node].take() else {
-            return trim;
+            return self.boxes.decorations.get(node).map(|trim| trim.layer);
         };
         scene[layer].quads.remove(quad);
         self.boxes.by_quad.remove((layer, quad));

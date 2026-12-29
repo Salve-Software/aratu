@@ -5,6 +5,7 @@ use aratu_reactive::{Scope, Signal};
 use aratu_scene::{Rect, Scene};
 
 use super::Host;
+use super::by_node::take_of;
 use super::flush::intersection;
 use super::mirror::turned;
 use super::nodes::NodeRef;
@@ -58,7 +59,7 @@ impl Host {
     }
 
     pub(super) fn end_layout_animation(&mut self, node: usize) {
-        if let Some(animated) = self.exits.layout_animations.remove(&node) {
+        if let Some(animated) = take_of(&mut self.exits.layout_animations, node) {
             self.end_scope(animated.scope);
         }
     }

@@ -560,6 +560,7 @@ impl Tree {
     }
 
     /// Clears the slot of a detached node.
+    #[inline]
     pub fn remove(&mut self, node: usize) {
         self.drop_node_from_rules(node);
         self.nodes[node] = Node::NEW;

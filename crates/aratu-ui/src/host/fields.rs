@@ -17,6 +17,7 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::{Binding, ColorOf, first_color};
+use super::by_node::take_of;
 use super::edits::describing::Words;
 use super::environment::has_more_contrast;
 use super::handles::Handles;
@@ -225,7 +226,7 @@ impl Host {
     }
 
     pub(super) fn remove_field(&mut self, scene: &mut Scene, node: usize) {
-        let Some(field) = self.fields.by_node.remove(&node) else {
+        let Some(field) = take_of(&mut self.fields.by_node, node) else {
             return;
         };
         self.fields.ties.remove(&node);
