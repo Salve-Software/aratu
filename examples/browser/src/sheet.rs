@@ -5,8 +5,18 @@ use aratu::{
     text,
 };
 
-use crate::Browser;
-use crate::look::{filled_button, muted_color, text_color};
+use crate::look::{filled_button, muted_color, quiet_button, text_color};
+use crate::{Browser, HOME, Way};
+
+fn way_button(browser: Browser) -> Element {
+    let Browser { page, way, .. } = browser;
+    if way.get_untracked() == Way::Usual {
+        let open_apart = move || way.set(Way::Apart(page.url()));
+        quiet_button("Open apart", open_apart).disabled(move || page.url().starts_with(HOME))
+    } else {
+        quiet_button("Back to the usual page", move || way.set(Way::Usual))
+    }
+}
 
 fn sheet(browser: Browser) -> Element {
     let title = text(move || {
@@ -52,6 +62,7 @@ fn sheet(browser: Browser) -> Element {
         .child(title.font_size(22.0).bold().color(text_color()))
         .child(word_count.font_size(15.0).color(muted_color()))
         .child(row().height(8.0))
+        .child(way_button(browser))
         .child(done)
 }
 

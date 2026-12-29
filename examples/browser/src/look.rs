@@ -17,6 +17,19 @@ pub(crate) fn field_color() -> impl Fn() -> Rgba + Copy {
     light_dark(Rgba::hex(0xe2e8f0), Rgba::hex(0x1e293b))
 }
 
+pub(crate) fn quiet_button(label: &'static str, on_tap: impl Fn() + 'static) -> Element {
+    let label = text(label).font_size(17.0).weight(Weight::SEMIBOLD);
+    row()
+        .height(48.0)
+        .shrink(0.0)
+        .center()
+        .justify(Justify::Center)
+        .radius(12.0)
+        .background(field_color())
+        .on_tap(on_tap)
+        .child(label.color(text_color()))
+}
+
 pub(crate) fn filled_button(label: &'static str, on_tap: impl Fn() + 'static) -> Element {
     let label = text(label).font_size(17.0).weight(Weight::SEMIBOLD);
     row()

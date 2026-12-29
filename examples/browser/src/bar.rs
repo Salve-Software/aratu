@@ -2,10 +2,12 @@
 
 use aratu::components::icon_button;
 use aratu::web::Page;
-use aratu::{Element, Icon, Insets, Keyboard, row, safe_area, signal, text_input};
+use aratu::{
+    Element, Icon, Insets, Keyboard, Weight, row, safe_area, show, signal, text, text_input,
+};
 
 use crate::look::{ACCENT, field_color, text_color};
-use crate::{Browser, with_scheme};
+use crate::{Browser, Way, request_of};
 
 const BACK: Icon = Icon::new(include_str!("../icons/back.svg"));
 const FORWARD: Icon = Icon::new(include_str!("../icons/forward.svg"));
@@ -17,7 +19,7 @@ fn address_field(page: Page) -> Element {
     let address = text_input(signal(String::new()))
         .placeholder("Search the web by address")
         .keyboard(Keyboard::Url)
-        .on_submit(move |address| page.load(with_scheme(address)))
+        .on_submit(move |address| page.load(request_of(address)))
         .font_size(16.0)
         .color(text_color())
         .grow(1.0);
@@ -51,6 +53,7 @@ pub(crate) fn toolbar(browser: Browser) -> Element {
         }
     });
     let more = icon_button(MORE, "More", move || browser.open_sheet());
+    let is_apart = move || browser.way.get() != Way::Usual;
     row()
         .center()
         .shrink(0.0)
@@ -63,6 +66,13 @@ pub(crate) fn toolbar(browser: Browser) -> Element {
         })
         .child(back.disabled(move || !page.can_go_back()))
         .child(forward.disabled(move || !page.can_go_forward()))
+        .child(show(is_apart, || {
+            text("Apart")
+                .font_size(13.0)
+                .weight(Weight::SEMIBOLD)
+                .color(ACCENT)
+                .margin_edges(Insets::horizontal(6.0))
+        }))
         .child(address_field(page))
         .child(reload)
         .child(more)
@@ -78,4 +88,21 @@ pub(crate) fn progress_bar(page: Page) -> Element {
         .shrink(0.0)
         .background(field_color())
         .child(loaded)
+}
+
+pub(crate) fn notice(browser: Browser) -> Element {
+    let told = move || match browser.page.http_error() {
+        Some(number) if browser.notice.with(String::is_empty) => {
+            format!("The server answered with error {number}")
+        }
+        _ => browser.notice.get(),
+    };
+    let line = move || {
+        row()
+            .shrink(0.0)
+            .padding_edges(Insets::horizontal(16.0) + Insets::vertical(8.0))
+            .background(field_color())
+            .child(text(told).font_size(14.0).color(text_color()).max_lines(2))
+    };
+    show(move || !told().is_empty(), line)
 }

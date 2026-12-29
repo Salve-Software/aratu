@@ -1,14 +1,21 @@
-//! A small web browser. The page is a native view, and the app draws the bar and the sheet.
+//! A small web browser. The page is a native view, and the app draws the bar and the sheet. A page can be
+//! opened apart: it knows nothing of the others, leaves nothing behind and stays within its site.
 
 mod bar;
 mod look;
 mod over;
 mod sheet;
+#[cfg(test)]
+mod tests;
 
+use std::cell::RefCell;
 use std::time::Duration;
 
+use aratu::net::Request;
 use aratu::web::Page;
-use aratu::{Config, Element, Error, Rgba, Signal, column, on_back, show, signal, spawn};
+use aratu::{
+    Config, Element, Error, Rgba, Signal, after, column, on_back, one_of, show, signal, spawn,
+};
 use support::{Arguments, script};
 
 use look::DARK_BACKGROUND;
@@ -16,10 +23,12 @@ use look::DARK_BACKGROUND;
 const USAGE: &str = "\
   --url URL        page to open first";
 
+const HOME: &str = "https://mangrove.example/";
 const HOME_PAGE: &str = include_str!("../pages/home.html");
 const COUNT_WORDS: &str = "document.body.innerText.trim().split(/\\s+/).length";
 
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(1_200);
+const NOTICE_TIME: Duration = Duration::from_secs(3);
 
 /// Runs the example with the options of a command line.
 pub fn run(mut arguments: Arguments) -> Result<(), Error> {
@@ -33,31 +42,54 @@ pub fn run(mut arguments: Arguments) -> Result<(), Error> {
         dark_background: Some(DARK_BACKGROUND),
         ..Config::default()
     };
+    let url = RefCell::new(url);
     options.run(config, move || {
-        let browser = Browser::new();
-        if let Some(url) = url {
-            browser.page.load(url);
-        }
-        if is_scripted {
-            script::every(SCRIPT_INTERVAL, move |_| browser.toggle_sheet());
-        }
+        browsing(move |browser| {
+            if let Some(url) = url.take() {
+                browser.page.load(request_of(&url));
+            }
+            if is_scripted {
+                script::every(SCRIPT_INTERVAL, move |_| browser.toggle_sheet());
+            }
+        })
+    })
+}
+
+fn browsing(prepare: impl Fn(Browser) + 'static) -> Element {
+    let way = signal(Way::Usual);
+    one_of(way, move |_| {
+        let browser = Browser::new(way);
+        prepare(browser);
         screen(browser)
     })
+}
+
+#[derive(Clone, PartialEq)]
+enum Way {
+    Usual,
+    Apart(String),
 }
 
 #[derive(Clone, Copy)]
 struct Browser {
     page: Page,
+    way: Signal<Way>,
+    notice: Signal<String>,
     has_sheet: Signal<bool>,
     word_count: Signal<Option<String>>,
 }
 
 impl Browser {
-    fn new() -> Self {
-        let page = Page::new();
-        page.load_html(HOME_PAGE);
+    fn new(way: Signal<Way>) -> Self {
+        let notice = signal(String::new());
+        let page = match way.get_untracked() {
+            Way::Usual => usual_page(notice),
+            Way::Apart(address) => page_apart(&address, notice),
+        };
         Self {
             page,
+            way,
+            notice,
             has_sheet: signal(false),
             word_count: signal(None),
         }
@@ -82,8 +114,55 @@ impl Browser {
     }
 }
 
+fn usual_page(notice: Signal<String>) -> Page {
+    let page = Page::new();
+    page.on_message("app", [HOME], move |name| {
+        tell(notice, format!("{name} signed the visitors' book"));
+    });
+    page.stop_at(["mangrove:"], move |address| {
+        tell(notice, format!("Stopped before {address}"));
+    });
+    page.load_html_at(HOME_PAGE, HOME);
+    page
+}
+
+fn page_apart(address: &str, notice: Signal<String>) -> Page {
+    let page = Page::private();
+    page.stay_within([site_of(address)], move |address| {
+        tell(notice, format!("Stopped before {address}"));
+    });
+    page.load(request_of(address));
+    page
+}
+
+fn tell(notice: Signal<String>, text: String) {
+    notice.set(text.clone());
+    after(NOTICE_TIME, move || {
+        if notice.get_untracked() == text {
+            notice.set(String::new());
+        }
+    });
+}
+
+fn site_of(address: &str) -> &str {
+    let host = address.find("://").map_or(0, |colon| colon + 3);
+    let end = address[host..].find(['/', '?', '#']);
+    &address[..end.map_or(address.len(), |end| host + end)]
+}
+
+// `localhost:8000/check card=7` sends a form, and an address alone is asked not to track its reader.
+fn request_of(typed: &str) -> Request {
+    let mut words = typed.split_whitespace();
+    let address = with_scheme(words.next().unwrap_or_default());
+    let fields: Vec<_> = words.filter_map(|word| word.split_once('=')).collect();
+    if fields.is_empty() {
+        Request::get(address).header("DNT", "1")
+    } else {
+        Request::post(address, "").form(fields)
+    }
+}
+
 fn with_scheme(address: &str) -> String {
-    let address = address.trim();
     if address.contains("://") {
         address.to_owned()
     } else {
@@ -105,40 +184,9 @@ fn screen(browser: Browser) -> Element {
         .fill()
         .child(bar::toolbar(browser))
         .child(bar::progress_bar(page))
+        .child(bar::notice(browser))
         .child(over::page_with_what_is_over_it(page))
         .child(sheet.absolute().inset(0.0))
 }
 
 aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
-
-#[cfg(test)]
-mod tests {
-    use aratu::Headless;
-
-    use super::*;
-
-    #[test]
-    fn an_address_gets_a_scheme_if_it_has_none() {
-        assert_eq!(with_scheme(" aratu.dev "), "https://aratu.dev");
-        assert_eq!(
-            with_scheme("http://localhost:8000"),
-            "http://localhost:8000"
-        );
-    }
-
-    #[test]
-    fn the_sheet_opens_over_the_page_and_closes() {
-        let mut app = Headless::new(400.0, 800.0, 1.0, || screen(Browser::new()));
-        app.tap("More");
-        app.settle();
-        assert!(app.find("Counting its words").is_some());
-        app.tap("Done");
-        app.settle();
-        assert!(app.find("Done").is_none());
-        app.tap("More");
-        app.settle();
-        assert!(app.go_back());
-        app.settle();
-        assert!(app.find("Done").is_none());
-    }
-}
