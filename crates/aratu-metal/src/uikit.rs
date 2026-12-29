@@ -51,7 +51,7 @@ pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
 pub use pen::{next_presentation, set_shows_sooner};
-pub use scenes::run;
+pub use scenes::{app_delegate, run};
 
 /// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`, its
 /// `UIReturnKeyType`, autocorrection, secure entry and lines.

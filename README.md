@@ -24,10 +24,11 @@ physical phone, and the API still changes.
 | Native views, web pages | yes | yes | yes | no |
 | HTTP and WebSockets | yes | yes | yes | no |
 | Camera, notifications, sign-in | yes | yes | yes | no |
+| Notifications from a server | yes | yes | no | no |
 | Sound and film | yes | yes | yes | no |
 
-The versions are the oldest that are supported. Purchases and notifications that a server sends are
-missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
+The versions are the oldest that are supported. Purchases inside the app are missing.
+[`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
 
 ## Features
 
@@ -298,6 +299,7 @@ small scenes and in the list.
 | `aratu-database` | SQLite, with live queries |
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
+| `aratu-push` | notifications that a server sends, through Apple and Firebase |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |

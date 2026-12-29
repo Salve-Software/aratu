@@ -1,0 +1,43 @@
+[package]
+name = "aratu-push"
+description = "Notifications that a server sends to an app, through Apple and Firebase."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+application = "application.xml"
+sdks = ["com.google.firebase:firebase-messaging:26.0.3"]
+
+[package.metadata.aratu.ios]
+entitlements = "ios/Push.entitlements"
+
+[features]
+# Leaves the delegate of the app around alone.
+hosted = ["aratu-notifications/hosted"]
+
+[dependencies]
+aratu-notifications.workspace = true
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+aratu-metal.workspace = true
+block2 = "0.6"
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[dev-dependencies]
+aratu-system.workspace = true
+
+[lints]
+workspace = true

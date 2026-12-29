@@ -26,6 +26,8 @@ pub use aratu_maps as maps;
 pub use aratu_media as media;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
+#[cfg(feature = "push")]
+pub use aratu_push as push;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
 #[cfg(feature = "transfers")]
@@ -62,6 +64,8 @@ pub fn run_with(
 fn prepare() {
     #[cfg(feature = "notifications")]
     notifications::prepare();
+    #[cfg(feature = "push")]
+    push::prepare();
     #[cfg(feature = "transfers")]
     transfers::prepare();
 }

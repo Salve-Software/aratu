@@ -29,6 +29,8 @@ use aratu_maps as _;
 use aratu_media as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
+#[cfg(feature = "push")]
+use aratu_push as _;
 #[cfg(feature = "system")]
 use aratu_system as _;
 #[cfg(feature = "transfers")]

@@ -1590,7 +1590,8 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
 is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them.
+and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+server sends is in `push`.
 
 - `struct Notification`: A notification that is being described. Nothing happens until one of the `show` methods.
 - `Notification::new(title: impl Into<String>)`
@@ -1611,6 +1612,33 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 - `badge() -> u32`: Returns the number on the icon of a headless app, for tests.
 - `notified() -> Vec<Notified>`: Returns the notifications of a headless app, shown or waiting for their time, for tests. As on a phone there are none without the permission: the app requests it, and `answer_requests_with` answers.
 - `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration, weekdays: Vec<u8> }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is. One that comes back does so on its `weekdays`.
+
+## push: Notifications that a server sends, in `aratu::push`, with the feature `push`
+
+The phone asks for nothing and tells nobody until `token()` is read, so read it once somebody signed in:
+
+`effect(move || if let Some(token) = push::token() { spawn(keep_token(token)); });`
+
+`keep_token` sends it to your server, as JSON. `None` stays on a computer, and on an Android phone without
+Google. The user has to allow notifications as well, by `request_permission` of `notifications`. A tap on one
+calls `on_link` with the `link` that the server put beside it, also as it starts the app, so an app needs
+nothing more to open the right screen.
+
+While the app is open, `on_message(move |message| …)` hears of each message, and the user sees it if it
+returns `true`, as they do without any. In the function of a chat, one that returns `false` for messages of
+that chat ends with its screen. One without a `title` is only for the app, as to load something again.
+
+`aratu push "Ana" --body "On my way" --link my-chat://chats/7` sends one to the app on a simulator or an
+emulator, with no server. In a test `receive(message)` does, and `set_token` gives a token.
+`aratu docs push-server` tells what Apple and Firebase need, and what a server sends.
+
+- `struct Message { id: String, title: String, body: String, link: Option<String>, data: BTreeMap<String, String> }`: What a server sent while the app was open. One without a `title` is only for the app.
+- `on_message(handler: impl FnMut(&Message) -> bool)`: Calls `handler` with each message that comes while the app is open, until its scope ends. The user sees the notification if it returns `true`, and always if the app is out of sight.
+- `token() -> Option<Token>`: Returns where the server of the app sends to reach it on this phone, once the system has told it. The first call asks for it. It is a signal: give it to the server in an effect, as it changes at times.
+- `receive(message: Message)`: Sends a message to a headless app, as its server does, for tests. What the user sees of it is in `notified()`, of `notifications`, if they allowed that.
+- `set_token(token: Option<Token>)`: Sets what `token` returns in a headless app, for tests. It is `None` at first.
+- `enum Service { Apple, AppleSandbox, Firebase }`: Who brings what the server of an app sends to a phone.
+- `struct Token { service: Service, value: String }`: The address of the app on this phone, for its server to send to.
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 

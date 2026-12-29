@@ -263,6 +263,11 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+/// Returns the class of the delegate, to which a crate adds what else it is told, before `run`.
+pub fn app_delegate() -> &'static AnyClass {
+    AppDelegate::class()
+}
+
 /// Runs the app with a full-screen view that reports to `host`.
 pub fn run(host: Box<dyn Host>) -> ! {
     set_host(Some(host));

@@ -496,7 +496,27 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
 is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them.
+and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+server sends is in `push`.
+
+## push
+
+The phone asks for nothing and tells nobody until `token()` is read, so read it once somebody signed in:
+
+`effect(move || if let Some(token) = push::token() { spawn(keep_token(token)); });`
+
+`keep_token` sends it to your server, as JSON. `None` stays on a computer, and on an Android phone without
+Google. The user has to allow notifications as well, by `request_permission` of `notifications`. A tap on one
+calls `on_link` with the `link` that the server put beside it, also as it starts the app, so an app needs
+nothing more to open the right screen.
+
+While the app is open, `on_message(move |message| …)` hears of each message, and the user sees it if it
+returns `true`, as they do without any. In the function of a chat, one that returns `false` for messages of
+that chat ends with its screen. One without a `title` is only for the app, as to load something again.
+
+`aratu push "Ana" --body "On my way" --link my-chat://chats/7` sends one to the app on a simulator or an
+emulator, with no server. In a test `receive(message)` does, and `set_token` gives a token.
+`aratu docs push-server` tells what Apple and Firebase need, and what a server sends.
 
 ## camera
 
