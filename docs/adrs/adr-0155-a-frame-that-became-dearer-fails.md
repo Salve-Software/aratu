@@ -88,6 +88,8 @@ Some work is worth what it costs. Then a commit of the branch says so, and the c
 
 - **An instruction is not a nanosecond.** Work that waits for memory costs more than it counts, and what the GPU or the
   system does is not there. Before each stable version the suites on the phones have to run (`docs/ROADMAP.md`).
+  `scripts/cost.py cold` tells the cycles of frames that find nothing in the caches, on a Mac. They move by up to 10%
+  by themselves, which is too much for a limit.
 - **2% in one screen pass**, and are only seen in the table.
 - A frame of Core Animation is only counted on a Mac, and not in the CI.
 - Three more machines for each pull request, which run beside the others.

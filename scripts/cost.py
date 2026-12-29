@@ -1,6 +1,7 @@
 """What a branch costs the apps: the instructions of a frame, and the bytes of a small app.
 
     python3 -B scripts/cost.py frames <commit> [<word>…]  this working copy, against where it left the commit
+    python3 -B scripts/cost.py cold <commit> [<word>…]    cycles of frames that find nothing in the caches, on a Mac
     python3 -B scripts/cost.py android|ios <commit>       the same for `examples/starter`, as it ships
     python3 -B scripts/cost.py twice [<word>…]            one program two times, which tells what is noise
     python3 -B scripts/cost.py table <commit> <file>…     one table of what `--to <file>` wrote on several machines
@@ -30,8 +31,9 @@ TREE = PLACE / "tree"
 COUNTER, APP = pathlib.Path("bench/frames"), "starter"
 # The functions that run first, some of which get other names with time (ADR-0079).
 ORDER = pathlib.Path("crates/aratu-cli/src/order/android.txt")
-# In per cent. A build with other code in it moves a screen by up to 2.6, and all of them by 0.7.
-LIMITS = {"screen": 3.0, "all": 1.0, "app": 0.5, "order": -10.0}
+# In per cent. A build with other code in it moves a screen by up to 2.6, and all of them by 0.7. The cycles of a cold
+# frame move by up to 10.
+LIMITS = {"screen": 3.0, "cold": 10.0, "all": 1.0, "app": 0.5, "order": -10.0}
 WHY = re.compile(r"^Costs: *(\S.*)$", re.MULTILINE)
 DUMP = re.compile(r"^desc: Trigger: Client Request: (.*)$", re.MULTILINE)
 # Not `summary`, which also has what other threads did since they began.
@@ -140,6 +142,14 @@ def frames(before, now, words):
     return [Row("screen", *name, was.get(name), count) for name, count in sorted(counted(now, words).items())]
 
 
+def cold_frames(before, now, words):
+    """In turns, and the least of three for each: the rest is what else runs on the machine."""
+    runs = [[counted(program, ["--cold", *words]) for program in (before, now) if program] for _ in range(3)]
+    least = [{name: min(run[of][name] for run in runs) for name in runs[0][of]} for of in range(len(runs[0]))]
+    was, count = least if before else ({}, *least)
+    return [Row("cold", *name, was.get(name), found) for name, found in sorted(count.items())]
+
+
 def bytes_of_app(system):
     target = PLACE / "build"
     build = ["cargo", "aratu", "build", system, "--package", APP, "--profile", "ship"]
@@ -171,7 +181,7 @@ def functions_in_order():
 
 def means(rows):
     """How the screens of each kind changed together, in the geometric mean."""
-    known = [row for row in rows if row.of == "screen" and row.before]
+    known = [row for row in rows if row.of in ("screen", "cold") and row.before]
     for where in sorted({row.where for row in known}):
         parts = [float(row.now) / float(row.before) for row in known if row.where == where]
         yield Row("all", where, "All screens, in the mean", None, 1.0, statistics.geometric_mean(parts))
@@ -203,7 +213,7 @@ def judged(rows, base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("what", choices=["frames", "android", "ios", "twice", "table"])
+    parser.add_argument("what", choices=["frames", "cold", "android", "ios", "twice", "table"])
     parser.add_argument("words", nargs="*", help=argparse.SUPPRESS)
     parser.add_argument("--to", type=pathlib.Path, metavar="FILE", help="writes the numbers there, and judges nothing")
     options = parser.parse_args()
@@ -220,6 +230,9 @@ def main():
     if options.what == "table":
         lines = (line for file in words for line in pathlib.Path(file).read_text().splitlines())
         return judged([Row(*line.split("\t")) for line in lines], base)
+    if options.what == "cold":
+        print(table(cold_frames(counter_before(base), counter_now(), words))[0])
+        return 0
     if options.what == "frames":
         rows = frames(counter_before(base), counter_now(), words)
     else:

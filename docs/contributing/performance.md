@@ -41,6 +41,10 @@ Each pull request is compared with the commit that it began from: the instructio
 
 - **Before a push:** `python3 -B scripts/cost.py frames develop`, two minutes on a Mac. With a part of a name, as in
   `frames develop scrolls`, only those screens are counted.
+- **With nothing in the caches**, as after a rest: `python3 -B scripts/cost.py cold develop`, on a Mac. It tells cycles,
+  which move by up to 10% by themselves, so nobody has to pass it. On the day it was written a text that went along
+  with its element read six parts of the memory. No instruction told that, and it was 28% of the cycles of 100 tiles
+  that come among 2,500.
 - **It fails** past 3% for one screen, 1% for the mean of all, and 0.5% for the app. A build with other code in it moves
   a screen by up to 2.6% by itself.
 - **If the work is worth it**, a commit says so in its body: `Costs: a text looks for links`. The time that somebody

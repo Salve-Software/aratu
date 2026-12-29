@@ -5,7 +5,7 @@ use aratu_ui::{
     signal, spring, text, text_area, text_input,
 };
 
-use crate::counter::counted;
+use crate::counter::Count;
 use crate::system::{Display, SCALE, SIZE, System};
 
 const FRAME: f64 = 1.0 / 120.0;
@@ -282,7 +282,9 @@ impl Screen {
     }
 
     fn once(&mut self, label: &str, frame: impl FnOnce(&mut Self)) -> Option<f64> {
-        let all = counted(&format!("{label}\t1"), || frame(self));
+        let mut count = Count::of(&format!("{label}\t1"));
+        count.frame(|| frame(self));
+        let all = count.end();
         all.map(|all| all as f64)
     }
 
@@ -295,10 +297,11 @@ impl Screen {
     ) -> Option<f64> {
         (0..ahead).for_each(|step| frame(self, step));
         let label = format!("{label}\t{count}");
-        let all = counted(&label, || {
-            (ahead..ahead + count).for_each(|step| frame(self, step));
-        });
-        all.map(|all| all as f64 / count as f64)
+        let mut counting = Count::of(&label);
+        for step in ahead..ahead + count {
+            counting.frame(|| frame(self, step));
+        }
+        counting.end().map(|all| all as f64 / count as f64)
     }
 }
 
@@ -314,7 +317,9 @@ pub(crate) fn first_frame(
     };
     drop(open(&root));
     let mut opened = None;
-    let all = counted(&format!("{label}\t1"), || opened = Some(open(&root)));
+    let mut count = Count::of(&format!("{label}\t1"));
+    count.frame(|| opened = Some(open(&root)));
+    let all = count.end();
     drop(opened);
     all.map(|all| all as f64)
 }

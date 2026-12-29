@@ -1,7 +1,9 @@
 //! Counts the instructions that a frame takes, which are the same on each run and on any machine of a
 //! kind, as its time is not. `scripts/cost.py` compares two commits with it.
 //!
-//!     cargo run --release -p frame-cost -- [--on nothing|surfaces|layers] [<part of a name>…]
+//!     cargo run --release -p frame-cost -- [--on nothing|surfaces|layers] [--cold] [<part of a name>…]
+//!
+//! With `--cold`, on a Mac, it counts cycles, and each frame finds nothing in the caches, as after a rest.
 
 mod cases;
 mod counter;
@@ -10,6 +12,7 @@ mod painter;
 mod system;
 
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
 
 use cases::CASES;
 use features::FEATURES;
@@ -21,6 +24,9 @@ fn main() -> ExitCode {
         let words: Vec<String> = wanted.drain(at..wanted.len().min(at + 2)).collect();
         words.get(1).and_then(|name| System::named(name))
     });
+    let is_cold = wanted.iter().any(|word| word == "--cold");
+    wanted.retain(|word| word != "--cold");
+    counter::IS_COLD.store(is_cold, Ordering::Relaxed);
     let systems = match system {
         Some(Some(system)) => vec![system],
         Some(None) => {
