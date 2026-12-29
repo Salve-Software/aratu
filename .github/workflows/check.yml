@@ -103,7 +103,7 @@ jobs:
         include:
           - { name: a frame, of: frames, runner: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
           - { name: an app for Android, of: android, runner: ubuntu-latest, targets: aarch64-linux-android }
-          - { name: an app for iPhones, of: ios, runner: macos-latest, targets: aarch64-apple-ios }
+          - { name: an app for iPhones, of: ios, runner: macos-latest, targets: aarch64-apple-ios-sim }
     env:
       INTO: ${{ github.base_ref }}
     steps:

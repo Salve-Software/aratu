@@ -154,9 +154,10 @@ def bytes_of_app(system):
     target = PLACE / "build"
     build = ["cargo", "aratu", "build", system, "--package", APP, "--profile", "ship"]
     run(*build, cwd=TREE, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, stdout=subprocess.DEVNULL)
+    # That of a simulator, as one for a phone has to be signed by somebody.
     found = {
         "android": f"aarch64-linux-android/ship/{APP}-apk/lib/lib{APP}.so",
-        "ios": f"aarch64-apple-ios/ship/{APP}.app/{APP}",
+        "ios": f"aarch64-apple-ios-sim/ship/{APP}.app/{APP}",
     }
     return (target / found[system]).stat().st_size
 

@@ -63,7 +63,7 @@ Some work is worth what it costs. Then a commit of the branch says so, and the c
 ### The size of a small app in the same table
 
 `examples/starter` is what `aratu new` makes. It is built for each phone as it ships, before and after, and may grow by
-0.5%, which is some 20 KB.
+0.5%, which is some 20 KB. For iPhones that is the build of the simulator, as one for a phone has to be signed.
 
 ## Alternatives Considered
 
