@@ -184,12 +184,13 @@ pub(crate) fn bounds_of(items: &[Item], map: &Affine) -> Option<Bounds> {
 
 pub(crate) fn outline_items(
     items: &[Item],
+    gradients: &[Gradient],
     map: &Affine,
     area: Bounds,
     rasterizer: &mut Rasterizer,
 ) -> bool {
     items.iter().all(|item| match item {
-        Item::Shape(shape) => {
+        Item::Shape(shape) if shape.paint.is_opaque(gradients) => {
             rasterizer.set_area(area);
             shape.outline(map, rasterizer);
             true
@@ -197,10 +198,22 @@ pub(crate) fn outline_items(
         Item::Group(group) if group.is_layer() => false,
         Item::Group(group) => {
             let area = group.area_in(map, area);
-            area.is_none_or(|area| outline_items(&group.items, map, area, rasterizer))
+            area.is_none_or(|area| outline_items(&group.items, gradients, map, area, rasterizer))
         }
-        Item::Bitmap(_) => false,
+        Item::Shape(_) | Item::Bitmap(_) => false,
     })
+}
+
+impl Paint {
+    fn is_opaque(self, gradients: &[Gradient]) -> bool {
+        match self {
+            Self::Ink | Self::Color(_) => true,
+            Self::Gradient(at) => {
+                let gradient = gradients.get(usize::from(at));
+                gradient.is_some_and(|gradient| gradient.shader.is_opaque())
+            }
+        }
+    }
 }
 
 impl Group {

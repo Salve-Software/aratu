@@ -216,6 +216,25 @@ fn a_mask_may_fade_and_be_in_the_units_of_a_box() {
 }
 
 #[test]
+fn a_mask_of_what_covers_fades_with_its_gradient() {
+    let texels = |end: &str| {
+        painted(&format!(
+            "<linearGradient id='g'><stop/><stop offset='1' {end}/></linearGradient>
+             <mask id='a' style='mask-type:alpha'><rect width='4' height='4' fill='url(#g)'/></mask>
+             <rect width='4' height='4' fill='#ff0000' mask='url(#a)'/>"
+        ))
+    };
+    let faded = texels("stop-opacity='0'");
+    let alphas = [0, 3, 7].map(|x| at(&faded, x, 0)[3]);
+    assert!(
+        alphas[0] > 220 && (110..150).contains(&alphas[1]) && alphas[2] < 35,
+        "{alphas:?}"
+    );
+    let whole = texels("stop-color='#ffffff'");
+    assert!(whole.iter().all(|texel| *texel == [255, 0, 0, 255]));
+}
+
+#[test]
 fn a_mask_makes_a_hole_in_an_icon() {
     let svg = format!(
         "<svg viewBox='0 0 4 4'><mask id='a'><rect width='4' height='4' fill='#fff'/>

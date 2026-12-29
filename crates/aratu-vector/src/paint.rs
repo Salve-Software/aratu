@@ -91,7 +91,7 @@ impl Drawing {
         rasterizer: &'a mut Rasterizer,
     ) -> Option<Mask<'a>> {
         rasterizer.begin(*map);
-        if outline_items(&self.items, map, area, rasterizer) {
+        if outline_items(&self.items, &self.gradients, map, area, rasterizer) {
             return rasterizer.mask(longest);
         }
         let shown = intersection(bounds_of(&self.items, map)?, self.view(map))?;
@@ -223,9 +223,9 @@ impl<'a> Painter<'a> {
     }
 
     fn cover(&mut self, stencil: &Stencil, area: Bounds) -> Option<Mask<'_>> {
-        let is_alpha = stencil.kind == StencilKind::Alpha;
+        let (is_alpha, items) = (stencil.kind == StencilKind::Alpha, &stencil.items);
         self.rasterizer.begin(self.map);
-        if is_alpha && outline_items(&stencil.items, &self.map, area, self.rasterizer) {
+        if is_alpha && outline_items(items, self.gradients, &self.map, area, self.rasterizer) {
             return self.rasterizer.mask(u32::MAX);
         }
         let mut canvas = Canvas::new(area);
