@@ -346,25 +346,34 @@ impl Images {
         true
     }
 
-    /// Takes the pixels out of an image to change them in place, copied if something else has them
-    /// too. The image is without any until `put_pixels`. Returns `None` if the system shares them.
+    /// Takes the pixels out of an image to change them, or a copy if something else has them too. It
+    /// may be without any until `put_pixels`. Returns `None` if they are shared with the system.
     pub fn take_pixels(&mut self, id: ImageId) -> Option<Vec<u8>> {
         self.get(id)?;
         match &mut self.slots[id.slot as usize].as_mut()?.pixels {
-            Pixels::Own(pixels) => Some(Arc::unwrap_or_clone(std::mem::take(pixels))),
+            Pixels::Own(pixels) => Some(match Arc::get_mut(pixels) {
+                Some(own) => std::mem::take(own),
+                None => pixels.to_vec(),
+            }),
             Pixels::Shared(_) => None,
         }
     }
 
-    /// Puts back what `take_pixels` took, and has the backends get the regions that changed again.
-    /// Returns whether it could: not if there are more or fewer pixels than before.
+    /// Puts back what `take_pixels` took. The backends get the changed regions again. Returns whether
+    /// it could: not if there are more or fewer pixels than before.
     pub fn put_pixels(&mut self, id: ImageId, pixels: Vec<u8>, changed: &[TexelRegion]) -> bool {
         let is_as_long = |image: &Image| image.byte_len() == pixels.len();
         if !self.get(id).is_some_and(is_as_long) {
             return false;
         }
         if let Some(image) = &mut self.slots[id.slot as usize] {
-            image.pixels = Pixels::Own(Arc::new(pixels));
+            if let Pixels::Own(own) = &mut image.pixels
+                && let Some(own) = Arc::get_mut(own)
+            {
+                *own = pixels;
+            } else {
+                image.pixels = Pixels::Own(Arc::new(pixels));
+            }
         }
         for region in changed {
             self.note_update(id.slot, *region);
