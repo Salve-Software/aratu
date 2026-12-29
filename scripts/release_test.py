@@ -1,13 +1,17 @@
 """Makes versions in a repository of its own, to see which ones they are:  python3 -B scripts/release_test.py"""
 
+import io
 import os
 import pathlib
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "release.py"
+INSTALL = SCRIPT.with_name("install.sh")
+TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
 API = "# The public API\n\n## elements: What a screen is made of\n\n- `.gap(gap: ~f32)`: The room between two.\n"
 NOBODY = {f"GIT_{who}_{what}": "a@b.c" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
 
@@ -180,6 +184,42 @@ class Versions(unittest.TestCase):
         self.assertEqual((self.folder / "Cargo.lock").read_text().count('version = "0.1.0"'), 2)
         self.assertNotEqual(self.ask("set", "0.1.1").returncode, 0, "it is no working copy of a branch anymore")
         self.assertNotEqual(self.ask("set", "next").returncode, 0)
+
+
+class Installed(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        (self.folder / "cargo/bin").mkdir(parents=True)
+        self.publish("latest/download", "0.1.0")
+        self.publish("download/v0.2.0-beta.1", "0.2.0-beta.1")
+
+    def publish(self, place, version):
+        for target in TARGETS:
+            file = self.folder / "versions" / place / f"aratu-{target}.tar.gz"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            tool = f"#!/bin/sh\necho aratu {version}\n".encode()
+            with tarfile.open(file, "w:gz") as packed:
+                of = tarfile.TarInfo("aratu")
+                of.size, of.mode = len(tool), 0o755
+                packed.addfile(of, io.BytesIO(tool))
+
+    def install(self, *arguments, cargo="cargo"):
+        environment = {**os.environ, "ARATU_VERSIONS": f"file://{self.folder}/versions", "CARGO_HOME": str(self.folder / cargo)}
+        return subprocess.run(["sh", "-s", "--", *arguments], input=INSTALL.read_text(), env=environment, capture_output=True, text=True)
+
+    def test_the_tool_is_put_beside_cargo_also_over_an_older_one(self):
+        for arguments, version in [((), "0.1.0"), (("0.2.0-beta.1",), "0.2.0-beta.1"), (("v0.2.0-beta.1",), "0.2.0-beta.1"), ((), "0.1.0")]:
+            told = self.install(*arguments)
+            self.assertEqual((told.returncode, told.stderr), (0, ""))
+            self.assertIn(f"aratu {version} is in", told.stdout)
+            tool = self.folder / "cargo/bin/aratu"
+            self.assertEqual(subprocess.run([tool], capture_output=True, text=True).stdout, f"aratu {version}\n")
+
+    def test_what_is_missing_is_told(self):
+        self.assertIn("Cannot get", self.install("9.9.9").stderr)
+        self.assertIn("Aratu needs Rust", self.install(cargo="nothing").stderr)
 
 
 if __name__ == "__main__":
