@@ -17,13 +17,13 @@ static BOOL hasElementWith(NSString *text) {
     return NO;
 }
 
-static UNNotification *shown(NSString *title) {
+static UNNotification *shown(NSString *start) {
     __block UNNotification *found = nil;
     dispatch_semaphore_t isKnown = dispatch_semaphore_create(0);
     [UNUserNotificationCenter.currentNotificationCenter
         getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *all) {
             for (UNNotification *one in all) {
-                if ([one.request.content.title isEqualToString:title]) {
+                if ([one.request.content.title hasPrefix:start]) {
                     found = one;
                 }
             }
@@ -61,6 +61,13 @@ static void tapOn(NSString *title) {
 
 static void runTests(void) {
     waitUntil(@"the app is open", ^BOOL { return elementLabeled(@"No news yet") != nil; });
+    if (getenv("NEXT_LAUNCH")) {
+        check(@"the app has worked without a screen", ^BOOL {
+            return shown(@"The tide is ") != nil;
+        });
+        [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
+        return;
+    }
     __block BOOL isAllowed = NO;
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionBadge
@@ -82,6 +89,13 @@ static void runTests(void) {
         return hasElementWith(@"Token, ") && !hasElementWith(@"None yet");
     });
 
+    ask(@"--data tide=high");
+    waitUntil(@"one for the app alone is in it", ^BOOL {
+        return hasElementWith(@"The tide is high");
+    });
+    check(@"it is no notification while the app is open", ^BOOL {
+        return !shown(@"The tide is ");
+    });
     ask(@"--badge 3");
     waitUntil(@"the number is on the icon", ^BOOL {
         id count = [UIApplication.sharedApplication valueForKey:@"applicationIconBadgeNumber"];

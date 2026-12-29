@@ -1,7 +1,10 @@
-use aratu::Headless;
+use std::collections::BTreeMap;
+
 use aratu::notifications::notified;
 use aratu::push::{Service, Token, receive, set_token};
+use aratu::refresh::{refreshes_every, wake};
 use aratu::system::answer_requests_with;
+use aratu::{AppState, Headless};
 
 use super::*;
 
@@ -53,6 +56,40 @@ fn a_tap_opens_the_boat_and_whoever_looks_at_it_is_not_told_again() {
     receive(arrival("Aurora"));
     assert_eq!(titles(), ["Boreas is in", "Aurora is in"]);
     assert!(app.find("News").is_some());
+}
+
+#[test]
+fn a_closed_app_tells_of_the_tide() {
+    let mut app = open_harbor();
+    assert_eq!(refreshes_every(), Some(TIDES));
+    let run = || run(Arguments::from_script(None));
+    wake(&mut app, run, [("tide", "high")]);
+    assert_eq!(titles(), ["The tide is high"]);
+    wake(&mut app, run, []);
+    assert!(titles()[0].starts_with("The tide is "), "by the clock");
+    app.relaunch(run);
+    assert!(app.find("No news yet").is_some());
+}
+
+#[test]
+fn what_is_for_the_app_alone_is_news_only_while_somebody_looks() {
+    let mut app = open_harbor();
+    let data = BTreeMap::from([("tide".into(), "high".into())]);
+    let tide = Message {
+        data,
+        ..Message::default()
+    };
+    receive(tide.clone());
+    receive(tide.clone());
+    app.settle();
+    let read = app.read();
+    let told = read.iter().filter(|text| *text == "The tide is high");
+    assert_eq!(told.count(), 1, "{read:?}");
+    assert!(titles().is_empty());
+    app.set_app_state(AppState::Hidden);
+    receive(tide);
+    app.settle();
+    assert_eq!(titles(), ["The tide is high"]);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "push"
-description = "What a server tells an app: messages while it is open, and what a tap on a notification opens."
+description = "What a server tells an app: messages, what a tap on one opens, and work that nobody sees."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,7 +24,7 @@ name = "push"
 test = false
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "push", "system"] }
+aratu = { workspace = true, features = ["components", "push", "refresh", "system"] }
 support = { path = "../support" }
 
 [lints]

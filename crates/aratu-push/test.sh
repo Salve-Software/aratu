@@ -1,6 +1,6 @@
 #!/bin/sh
-# Sends the `push` example messages as its server would: on the booted iOS simulator from inside its process,
-# or on an Android emulator, where it is open, away and ended.
+# Sends the `push` example messages as its server would, and wakes it as the system does: on the booted iOS
+# simulator, looking from inside its process, or on an Android emulator, where it is open, away and ended.
 #   sh crates/aratu-push/test.sh ios
 #   sh crates/aratu-push/test.sh android
 set -eu
@@ -19,6 +19,17 @@ on_iphone() {
     xcrun simctl uninstall "$phone" dev.aratu.push
     xcrun simctl install "$phone" "$app"
     export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$out/push.dylib"
+    launch
+    export SIMCTL_CHILD_NEXT_LAUNCH=1
+    for how in "push --data tide=high" refresh; do
+        xcrun simctl terminate "$phone" dev.aratu.push
+        # shellcheck disable=SC2086
+        cargo aratu $how --package push --device "${ARATU_SIMULATOR:-ios}"
+        sleep 2
+        launch
+    done
+}
+launch() {
     xcrun simctl launch --console --terminate-running-process "$phone" dev.aratu.push |
         while read -r line; do
             echo "$line"
@@ -41,6 +52,7 @@ on_android() {
     tests="$(sh scripts/apk.sh "$out/Tests.apk" crates/aratu-android/tests/apps/AndroidManifest.xml \
         crates/aratu-android/tests/apps)"
     "$adb" install -r "$tests" >/dev/null
+    "$adb" uninstall dev.aratu.push >/dev/null || true
     cargo aratu run --once --package push android &
     log=$!
     trap 'kill "$log" 2>/dev/null || true' EXIT
