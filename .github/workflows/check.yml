@@ -1,9 +1,9 @@
 name: Check
 
+# What is merged is checked once more by release.yml, before it becomes a version.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -21,6 +21,20 @@ env:
 # GitHub ends a job that gets no machine for 15 minutes, and has few with macOS. So one is asked for at a
 # time.
 jobs:
+  version:
+    name: What it makes of the version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      INTO: ${{ github.base_ref }}
+      BETA: ${{ github.base_ref != 'main' && '--beta' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 -B scripts/release.py check "origin/$INTO"
+      - run: python3 -B scripts/release.py next $BETA 2>> "$GITHUB_STEP_SUMMARY" || true
+
   check:
     name: Lints and tests
     runs-on: macos-latest
