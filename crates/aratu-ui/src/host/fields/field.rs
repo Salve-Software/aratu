@@ -2,14 +2,15 @@ use std::ops::Range;
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, Rgba, Scene};
-use aratu_shell::{Capitalize, EditState, Keyboard, ReturnKey};
+use aratu_shell::{Autofill, EditState, ReturnKey};
 use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::caret::TextMarks;
+use super::purpose::{Typing, typing_in};
 use super::typing::Write;
 use crate::editing::Editing;
-use crate::element::fields::{FieldSpec, Submit, Target};
+use crate::element::fields::{FieldSpec, Submit, Target, TypingSpec};
 use crate::host::quad_owners::QuadOwners;
 use crate::system::{System, system};
 
@@ -45,14 +46,6 @@ impl FieldColors {
     }
 }
 
-fn usual_capitals(is_plain: bool) -> Capitalize {
-    if is_plain {
-        Capitalize::Sentences
-    } else {
-        Capitalize::Never
-    }
-}
-
 pub(crate) struct Field {
     pub(crate) value: Option<Target>,
     pub(crate) focused: Option<Signal<bool>>,
@@ -65,10 +58,8 @@ pub(crate) struct Field {
     placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) on_blur: Option<Submit>,
-    pub(crate) keyboard: Keyboard,
-    pub(crate) capitalize: Capitalize,
+    pub(crate) typing: TypingSpec,
     pub(crate) return_key: Option<ReturnKey>,
-    pub(crate) autocorrect: bool,
     pub(crate) secure: bool,
     pub(crate) revealed: bool,
     pub(crate) multiline: bool,
@@ -96,7 +87,6 @@ impl Field {
         words: usize,
         layer: LayerId,
     ) -> Self {
-        let is_plain = spec.keyboard == Keyboard::Text && !spec.secure;
         let is_handled = spec.on_submit.is_some() || spec.multiline;
         let is_undone_by_the_system = system() == System::Iphone;
         let writes = matches!(spec.target, Some(Target::Plain(_)));
@@ -117,9 +107,7 @@ impl Field {
             return_key: spec.return_key.or(is_handled.then_some(ReturnKey::Return)),
             on_submit: spec.on_submit,
             on_blur: spec.on_blur,
-            keyboard: spec.keyboard,
-            capitalize: spec.capitalize.unwrap_or(usual_capitals(is_plain)),
-            autocorrect: spec.autocorrect.unwrap_or(is_plain) && !spec.secure,
+            typing: spec.typing,
             secure: spec.secure,
             revealed: false,
             multiline: spec.multiline,
@@ -192,6 +180,10 @@ impl Field {
 
     pub(crate) fn placeholder(&self) -> &str {
         &self.placeholder
+    }
+
+    pub(super) fn typing_for(&self, purpose: Autofill) -> Typing {
+        typing_in(self.into(), purpose)
     }
 
     pub(crate) fn is_masked(&self) -> bool {

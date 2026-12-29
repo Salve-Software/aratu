@@ -141,6 +141,7 @@ mod tests {
 
     fn field(keyboard: Keyboard) -> TextInput {
         TextInput {
+            autofill: crate::Autofill::Off,
             caret: [0.0; 4],
             frame: [0.0; 4],
             size: 16.0,

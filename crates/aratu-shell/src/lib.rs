@@ -87,8 +87,8 @@ pub use aratu_metal::locale as written;
 pub use bars::{BarIcons, set_bar_icons, set_bars_hidden};
 pub use haptic::{Haptic, haptic};
 pub use input::{
-    BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
-    ReturnKey, StyledInput, TextInput, TracePoint,
+    Autofill, BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers,
+    Pointer, ReturnKey, StyledInput, TextInput, TracePoint,
 };
 pub use insets::Insets;
 pub use locale::{

@@ -133,6 +133,35 @@ pub enum Keyboard {
     Url,
 }
 
+/// What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the
+/// code of a message, their name or their address.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Autofill {
+    #[default]
+    Off,
+    Username,
+    Password,
+    NewPassword,
+    OneTimeCode,
+    Email,
+    Phone,
+    Name,
+    GivenName,
+    FamilyName,
+    StreetAddress,
+    City,
+    Region,
+    PostalCode,
+    Country,
+}
+
+impl Autofill {
+    #[doc(hidden)]
+    pub fn is_password(self) -> bool {
+        matches!(self, Self::Password | Self::NewPassword)
+    }
+}
+
 /// The letters that a soft keyboard starts in capitals.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Capitalize {
@@ -166,6 +195,7 @@ pub struct StyledInput {
 /// The focused text field, as given to the platform's text input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
+    pub autofill: Autofill,
     pub caret: [f32; 4],
     pub frame: [f32; 4],
     pub size: f32,

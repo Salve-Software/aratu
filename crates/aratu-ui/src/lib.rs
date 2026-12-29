@@ -80,9 +80,10 @@ pub use aratu_reactive::{
 pub use aratu_reactive::{Mistake, Warning, owner, reading, signal_per_app, take_warnings};
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
-    Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,
-    BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers,
-    NativeView, Preferences, Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
+    Access, AccessScroll, AccessState, AppState, Appearance, Autofill, BackEdge, BackPreview,
+    Backend, BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
+    Modifiers, NativeView, Preferences, Report, ReturnKey, Role, Tick, android_main, haptic,
+    set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 

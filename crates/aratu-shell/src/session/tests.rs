@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    AccessScroll, AccessState, Appearance, Capitalize, EditState, Keyboard, ReturnKey, Role,
-    scroller_around,
+    AccessScroll, AccessState, Appearance, Autofill, Capitalize, EditState, Keyboard, ReturnKey,
+    Role, scroller_around,
 };
 use aratu_render::SyncStats;
 use aratu_scene::Rgba;
@@ -397,6 +397,7 @@ fn the_earliest_frame_asked_for_and_the_last_text_input_are_taken_once() {
             cx.request_frame_at(self.0 + Duration::from_millis(500));
             cx.request_frame_at(self.0 + Duration::from_millis(200));
             cx.set_text_input(Some(TextInput {
+                autofill: Autofill::Off,
                 caret: [1.0, 2.0, 1.0, 16.0],
                 frame: [1.0, 2.0, 100.0, 16.0],
                 size: 16.0,

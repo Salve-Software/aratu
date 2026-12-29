@@ -19,7 +19,7 @@ mod mac {
     use std::rc::Rc;
 
     use aratu_shell::{
-        App, Capitalize, Config, Cx, EditState, Input, Key, Keyboard, Pointer, ReturnKey,
+        App, Autofill, Capitalize, Config, Cx, EditState, Input, Key, Keyboard, Pointer, ReturnKey,
         TextInput, Tick,
     };
     use objc2::MainThreadMarker;
@@ -79,6 +79,7 @@ mod mac {
 
     fn field(text: &str) -> TextInput {
         TextInput {
+            autofill: Autofill::Off,
             caret: [10.0, 20.0, 1.0, 16.0],
             frame: [10.0, 20.0, 100.0, 16.0],
             size: 16.0,

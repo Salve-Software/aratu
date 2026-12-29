@@ -333,15 +333,18 @@ impl Host {
             None => (self.panes.of_layer.get(field.layer)?, field.words),
         };
         let text = self.to_window_rect(outer, self.nodes.frames[around]);
+        let autofill = self.fields.purpose;
+        let typing = field.typing_for(autofill);
         Some(TextInput {
+            autofill,
             caret: self.caret_area()?,
             frame: [text.x, text.y, text.w, text.h],
             size: label.paragraph.font_size(),
             state: field.edit_state(),
-            keyboard: field.keyboard,
-            capitalize: field.capitalize,
+            keyboard: typing.keyboard,
+            capitalize: typing.capitalize,
             return_key: self.return_key(field),
-            autocorrect: field.autocorrect,
+            autocorrect: typing.autocorrect,
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),

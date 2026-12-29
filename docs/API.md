@@ -351,7 +351,8 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.focused(focused: Signal<bool>)`: Binds the focus of the field to a signal, both ways.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected in the field to a signal, both ways. A place that the text does not have becomes the nearest one.
 - `.selection_color(color: ~Rgba)`: Sets the color behind what is selected in a field, or in a text that is `selectable`. If not set, it is the `tint` at a quarter of its opacity.
-- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field.
+- `.autofill(autofill: Autofill)`: Says what the field is for, so that the phone offers what it knows, and saves a password. If not set, a `secure` field takes a password, two of them a new one, and the field before them the user name.
+- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field. If not set, it is the one for what the field is for.
 - `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals. If not set, they are those of sentences in a field of plain text, and none in the others.
 - `.return_key(key: ReturnKey)`: Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the next field or ends the last one, which it does unless there is an `on_submit`.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
@@ -359,6 +360,7 @@ is parsed by hand. What is changed by a few is a `stepper`, and an amount a `sli
 - `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
+- `enum Autofill { Off, Username, Password, NewPassword, OneTimeCode, Email, Phone, Name, GivenName, FamilyName, StreetAddress, City, Region, PostalCode, Country }`: What a field is for, by which a phone offers what it knows of its user: a password that it keeps, the code of a message, their name or their address.
 - `enum Keyboard { Text, Number, Decimal, SignedNumber, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
 - `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.

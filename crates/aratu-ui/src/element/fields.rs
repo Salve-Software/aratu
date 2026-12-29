@@ -6,7 +6,7 @@ use std::rc::Rc;
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Ignorable, Signal, untrack};
 use aratu_scene::Rgba;
-use aratu_shell::{Capitalize, Keyboard, ReturnKey};
+use aratu_shell::{Autofill, Capitalize, Keyboard, ReturnKey};
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::{IntoProp, Prop};
@@ -14,6 +14,7 @@ use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
 use crate::host::fields::field::mask;
+use crate::host::fields::hooks::{self, FormHooks};
 use crate::host::kept::Written;
 use crate::host::labels::height_of_rows;
 use crate::kept_text::Keeper;
@@ -28,6 +29,14 @@ pub(crate) enum Target {
     Kept(Rc<dyn Keeper>, Written),
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TypingSpec {
+    pub(crate) autofill: Option<Autofill>,
+    pub(crate) keyboard: Option<Keyboard>,
+    pub(crate) capitalize: Option<Capitalize>,
+    pub(crate) autocorrect: Option<bool>,
+}
+
 pub(crate) struct FieldSpec {
     pub(crate) value: Prop<String>,
     pub(crate) target: Option<Target>,
@@ -37,10 +46,9 @@ pub(crate) struct FieldSpec {
     pub(crate) placeholder_color: Option<Prop<Rgba>>,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) on_blur: Option<Submit>,
-    pub(crate) keyboard: Keyboard,
-    pub(crate) capitalize: Option<Capitalize>,
+    pub(crate) typing: TypingSpec,
+    pub(crate) hooks: Option<&'static FormHooks>,
     pub(crate) return_key: Option<ReturnKey>,
-    pub(crate) autocorrect: Option<bool>,
     pub(crate) secure: bool,
     pub(crate) revealed: Option<Prop<bool>>,
     pub(crate) multiline: bool,
@@ -63,10 +71,9 @@ impl FieldSpec {
             placeholder_color: None,
             on_submit: None,
             on_blur: None,
-            keyboard: Keyboard::Text,
-            capitalize: None,
+            typing: TypingSpec::default(),
+            hooks: None,
             return_key: None,
-            autocorrect: None,
             secure: false,
             revealed: None,
             multiline: false,
@@ -224,15 +231,30 @@ impl Element {
         self.with_typeface("selection_color", |face| face.selection_color = color)
     }
 
-    /// Sets the kind of soft keyboard shown for the field.
+    /// Says what the field is for, so that the phone offers what it knows, and saves a password. If not set,
+    /// a `secure` field takes a password, two of them a new one, and the field before them the user name.
+    pub fn autofill(self, autofill: Autofill) -> Self {
+        self.with_field("autofill", |field| {
+            field.typing.autofill = Some(autofill);
+            field.secure |= autofill.is_password();
+            field.hooks = Some(hooks::ALL);
+        })
+    }
+
+    /// Sets the kind of soft keyboard shown for the field. If not set, it is the one for what the field is for.
     pub fn keyboard(self, keyboard: Keyboard) -> Self {
-        self.with_field("keyboard", |field| field.keyboard = keyboard)
+        self.with_field("keyboard", |field| {
+            field.typing.keyboard = Some(keyboard);
+            field.hooks = Some(hooks::ALL);
+        })
     }
 
     /// Sets which letters the soft keyboard starts in capitals. If not set, they are those of
     /// sentences in a field of plain text, and none in the others.
     pub fn capitalize(self, capitalize: Capitalize) -> Self {
-        self.with_field("capitalize", |field| field.capitalize = Some(capitalize))
+        self.with_field("capitalize", |field| {
+            field.typing.capitalize = Some(capitalize);
+        })
     }
 
     /// Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the
@@ -244,12 +266,17 @@ impl Element {
     /// Sets whether the system corrects what is typed. If not set, it does in a field of plain text,
     /// and not in the others. What is typed in a `secure` field is never corrected.
     pub fn autocorrect(self, autocorrect: bool) -> Self {
-        self.with_field("autocorrect", |field| field.autocorrect = Some(autocorrect))
+        self.with_field("autocorrect", |field| {
+            field.typing.autocorrect = Some(autocorrect);
+        })
     }
 
     /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.
     pub fn secure(self) -> Self {
-        self.with_field("secure", |field| field.secure = true)
+        self.with_field("secure", |field| {
+            field.secure = true;
+            field.hooks = Some(hooks::ALL);
+        })
     }
 
     /// Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen
