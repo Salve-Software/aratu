@@ -28,6 +28,8 @@ pub use aratu_media as media;
 pub use aratu_notifications as notifications;
 #[cfg(feature = "push")]
 pub use aratu_push as push;
+#[cfg(feature = "refresh")]
+pub use aratu_refresh as refresh;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
 #[cfg(feature = "transfers")]
@@ -66,6 +68,8 @@ fn prepare() {
     notifications::prepare();
     #[cfg(feature = "push")]
     push::prepare();
+    #[cfg(feature = "refresh")]
+    refresh::prepare();
     #[cfg(feature = "transfers")]
     transfers::prepare();
 }

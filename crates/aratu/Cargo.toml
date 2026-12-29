@@ -33,11 +33,14 @@ hosted = [
     "aratu-database?/hosted",
     "aratu-notifications?/hosted",
     "aratu-push?/hosted",
+    "aratu-refresh?/hosted",
     "aratu-system?/hosted",
 ]
 notifications = ["dep:aratu-notifications", "aratu-dylib?/notifications"]
 # Those from a server, which the user has to allow as well.
 push = ["notifications", "dep:aratu-push", "aratu-dylib?/push"]
+# What the app does while nobody sees it.
+refresh = ["dep:aratu-refresh", "aratu-dylib?/refresh"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 transfers = ["dep:aratu-transfers", "aratu-dylib?/transfers"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
@@ -57,6 +60,7 @@ aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-push = { workspace = true, optional = true }
+aratu-refresh = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true

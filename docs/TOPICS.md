@@ -518,6 +518,35 @@ that chat ends with its screen. One without a `title` is only for the app, as to
 emulator, with no server. In a test `receive(message)` does, and `set_token` gives a token.
 `aratu docs push-server` tells what Apple and Firebase need, and what a server sends.
 
+## refresh
+
+The system starts a closed app now and then, for work of less than 25 seconds that
+nobody sees. It belongs in `run`, as nothing after `aratu::run` is done then:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_refresh(look_for_messages);
+    aratu::run(Config::default(), app)
+}
+
+async fn look_for_messages(wake: Wake) {
+    let chat = wake.data.get("chat");
+    // Ask the server, keep what is new, and tell the user of it.
+}
+```
+
+There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+screen does nothing. If the app is open behind another one, its own thread does it.
+
+`refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
+nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. An iPhone
+starts no app that its user closed in the list of open apps, until they open it again.
+
+In a test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was
+told, and `app.relaunch(run)` opens the app after it.
+
+A list that is pulled to load it again is another thing: `aratu docs refreshable`.
+
 ## camera
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen

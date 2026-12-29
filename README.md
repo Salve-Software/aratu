@@ -301,6 +301,7 @@ small scenes and in the list.
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-push` | notifications that a server sends, through Apple and Firebase |
+| `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |

@@ -21,6 +21,7 @@ mod other_commands;
 mod output;
 mod project;
 mod push;
+mod refresh;
 mod rough_location;
 mod run;
 mod session;

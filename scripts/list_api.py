@@ -70,6 +70,7 @@ FEATURES = [
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
     ("push", "Notifications that a server sends"),
+    ("refresh", "What the app does while nobody sees it"),
     ("camera", "Photos and a live preview"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),

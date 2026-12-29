@@ -1640,6 +1640,42 @@ emulator, with no server. In a test `receive(message)` does, and `set_token` giv
 - `enum Service { Apple, AppleSandbox, Firebase }`: Who brings what the server of an app sends to a phone.
 - `struct Token { service: Service, value: String }`: The address of the app on this phone, for its server to send to.
 
+## refresh: What the app does while nobody sees it, in `aratu::refresh`, with the feature `refresh`
+
+The system starts a closed app now and then, for work of less than 25 seconds that
+nobody sees. It belongs in `run`, as nothing after `aratu::run` is done then:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_refresh(look_for_messages);
+    aratu::run(Config::default(), app)
+}
+
+async fn look_for_messages(wake: Wake) {
+    let chat = wake.data.get("chat");
+    // Ask the server, keep what is new, and tell the user of it.
+}
+```
+
+There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+screen does nothing. If the app is open behind another one, its own thread does it.
+
+`refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
+nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. An iPhone
+starts no app that its user closed in the list of open apps, until they open it again.
+
+In a test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was
+told, and `app.relaunch(run)` opens the app after it.
+
+A list that is pulled to load it again is another thing: `aratu docs refreshable`.
+
+- `struct Wake { data: BTreeMap<String, String> }`: Why the system woke the app. `data` is what a server put into a message without a title, and empty when the time had come.
+- `on_refresh<F: Future<Output = ()>>(work: impl Fn(Wake) -> F)`: Sets what the app does when the system wakes it, with no screen and in less than 25 seconds. It belongs in `run`, before `aratu::run`: nothing after that is done then.
+- `refresh_every(interval: Duration)`: Has the system wake the app about this often, a quarter of an hour at least, until `stop_refreshing`. It decides when, by the battery and by how often the app is used.
+- `stop_refreshing()`: Has the system no longer wake the app now and then. A server still can.
+- `refreshes_every() -> Option<Duration>`: Returns how often a headless app asked to be woken, for tests.
+- `wake<const N: usize>(app: &mut Headless, run: impl FnOnce() -> Result<(), Error>, data: [(&str, &str); N])`: Closes a headless app and wakes it by its `run`, for tests: `wake(&mut app, run, [("chat", "7")])`, or with `[]` as its time had come. It returns when the work is done, and `app.relaunch(run)` opens the app again.
+
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen

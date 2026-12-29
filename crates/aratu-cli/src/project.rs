@@ -17,7 +17,7 @@ use crate::languages::{Languages, Said};
 use crate::launch::{self, Launch};
 use crate::output::warn;
 use crate::web_links::{self, WebLink};
-use crate::{Platform, background_audio, push, rough_location};
+use crate::{Platform, background_audio, push, refresh, rough_location};
 
 const FRAMEWORK: &str = "aratu";
 const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
@@ -271,6 +271,7 @@ impl Project {
             rough_location::ask_for_no_more(&mut project)?;
         }
         push::allow(&mut project);
+        refresh::allow(&mut project);
         project.languages.add_all(&mut project.ios_info)?;
         project.launch = Launch::new(settings.launch, directory_of(app), &project.dependencies);
         Ok(project)

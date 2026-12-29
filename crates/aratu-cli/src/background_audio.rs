@@ -1,7 +1,7 @@
 //! What the phones want to know of an app that is heard while nobody sees it.
 
 use anyhow::{Result, ensure};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::project::Project;
 
@@ -23,12 +23,12 @@ pub(crate) fn allow(project: &mut Project) -> Result<()> {
     );
     project.permissions.extend(PERMISSIONS.map(Into::into));
     project.application_elements.push_str(SERVICE);
-    add_background_mode(project, AUDIO);
+    add_background_mode(&mut project.ios_info, AUDIO);
     Ok(())
 }
 
-pub(crate) fn add_background_mode(project: &mut Project, added: &str) {
-    let modes = project.ios_info.entry(BACKGROUND_MODES);
+pub(crate) fn add_background_mode(ios_info: &mut Map<String, Value>, added: &str) {
+    let modes = ios_info.entry(BACKGROUND_MODES);
     let modes = modes.or_insert_with(|| Value::Array(Vec::new()));
     if let Some(modes) = modes.as_array_mut()
         && !modes.iter().any(|mode| mode == added)

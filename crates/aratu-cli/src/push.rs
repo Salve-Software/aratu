@@ -26,7 +26,7 @@ pub(crate) struct Message {
 
 pub(crate) fn allow(project: &mut Project) {
     if project.dependencies.contains(PUSH) {
-        add_background_mode(project, REMOTE_NOTIFICATION);
+        add_background_mode(&mut project.ios_info, REMOTE_NOTIFICATION);
     }
 }
 
