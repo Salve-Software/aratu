@@ -135,15 +135,16 @@ fn fit_segments<const N: usize>(
 }
 
 pub(crate) fn fit_between<P: AsRef<[f64]>>(path: &[P], cuts: &[u32]) -> Vec<Segment> {
-    let mut found = Vec::new();
-    let mut from = 0;
-    for cut in cuts.iter().map(|cut| *cut as usize) {
-        fit_stretch(path, from..cut, &mut found);
-        found.push(Segment::straight(cut + 1, cut));
-        found.push(Segment::straight(cut + 1, cut + 1));
-        from = cut + 1;
+    let (mut found, mut from, last) = (Vec::new(), 0, path.len() - 1);
+    let cuts = cuts.iter().map(|cut| *cut as usize);
+    for to in cuts.chain([last]) {
+        fit_stretch(path, from..to, &mut found);
+        if to < last {
+            found.push(Segment::straight(to + 1, to));
+            found.push(Segment::straight(to + 1, to + 1));
+        }
+        from = to + 1;
     }
-    fit_stretch(path, from..path.len() - 1, &mut found);
     found
 }
 
