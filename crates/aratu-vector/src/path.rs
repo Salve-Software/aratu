@@ -2,9 +2,9 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::Point;
 use crate::numbers::Reader;
 use crate::raster::{flatten_cubic, flatten_quad};
+use crate::{Affine, Point};
 
 /// A command of a path, starting where the previous one ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +17,18 @@ pub enum PathCommand {
 }
 
 impl PathCommand {
+    /// Returns it with its points where a map takes them.
+    #[must_use]
+    pub fn through(self, map: &Affine) -> Self {
+        match self {
+            Self::Move(to) => Self::Move(map.apply(to)),
+            Self::Line(to) => Self::Line(map.apply(to)),
+            Self::Quad(points) => Self::Quad(points.map(|point| map.apply(point))),
+            Self::Cubic(points) => Self::Cubic(points.map(|point| map.apply(point))),
+            Self::Close => Self::Close,
+        }
+    }
+
     pub(crate) fn points(&self) -> &[Point] {
         match self {
             Self::Move(to) | Self::Line(to) => std::slice::from_ref(to),
