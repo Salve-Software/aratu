@@ -542,7 +542,7 @@ screen does nothing. If the app is open behind another one, its own thread does 
 nothing in `wake.data`. It looks at the battery and at how much the app is used, so it may be much later. An iPhone
 starts no app that its user closed in the list of open apps, until they open it again.
 
-In a test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was
+`aratu refresh` does it now, in a simulator or an emulator. In a test, `wake(&mut app, run, [("chat", "7")])` closes the app and does it, `notified()` has what the user was
 told, and `app.relaunch(run)` opens the app after it.
 
 A list that is pulled to load it again is another thing: `aratu docs refreshable`.

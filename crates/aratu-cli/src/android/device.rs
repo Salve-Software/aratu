@@ -124,6 +124,15 @@ impl AndroidDevice {
         })
     }
 
+    pub(crate) fn run_job(&self, project: &Project, job: u32) -> Result<()> {
+        let app = &project.identifiers.android;
+        let command = format!("cmd jobscheduler run -f {app} {job}");
+        let ran = run(self.adb(&Sdk::find()?).args(["shell", &command]));
+        ran.map(drop).with_context(|| {
+            format!("{app} has to call `refresh_every`, and to be opened once, for this")
+        })
+    }
+
     pub(crate) fn target(&self) -> Result<&'static str> {
         match &*self.property(&Sdk::find()?, "ro.product.cpu.abi")? {
             "arm64-v8a" => Ok(ARM),

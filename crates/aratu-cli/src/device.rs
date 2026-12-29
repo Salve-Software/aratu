@@ -123,7 +123,11 @@ pub(crate) fn all() -> Vec<Device> {
     devices
 }
 
-pub(crate) fn running_phone() -> Result<Device> {
+pub(crate) fn phone(name: Option<&str>) -> Result<Device> {
+    name.map_or_else(running_phone, find)
+}
+
+fn running_phone() -> Result<Device> {
     let is_phone = |device: &Device| !matches!(device, Device::Desktop) && device.is_running();
     match all().into_iter().find(is_phone) {
         Some(phone) => Ok(phone),

@@ -132,6 +132,19 @@ enum Command {
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
     },
+    #[command(
+        about = "Wakes the app on a simulator or an emulator for its work without a screen, as the system does"
+    )]
+    Refresh {
+        #[arg(
+            short,
+            long,
+            help = "`ios`, `android`, or the name of a device [default: the one that runs]"
+        )]
+        device: Option<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+    },
     #[command(about = "Writes what a site needs so that its addresses open the app")]
     Links {
         #[arg(short, long, help = "The package of the app, in a workspace")]
@@ -249,6 +262,9 @@ fn execute(command: Command) -> Result<()> {
                 data,
             };
             push::send(&project, device.as_deref(), &message)
+        }
+        Command::Refresh { device, package } => {
+            refresh::wake(&Project::load(package.as_deref())?, device.as_deref())
         }
         Command::Links { package, check } => {
             let project = Project::load(package.as_deref())?;

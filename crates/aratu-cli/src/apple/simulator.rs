@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{System, bundle};
 use crate::cargo::Built;
@@ -99,6 +99,10 @@ impl Simulator {
             Err(error) if !is_told(&error.to_string()) => Err(error),
             _ => Ok(()),
         }
+    }
+
+    pub(crate) fn wake(&self, project: &Project) -> Result<()> {
+        self.push(project, &json!({ "aps": { "content-available": 1 } }))
     }
 
     pub(crate) fn launch(

@@ -1,13 +1,18 @@
-//! What an iPhone wants to know of an app that it wakes now and then.
+//! An app that the system wakes now and then: what an iPhone wants to know of it, and one time of it by hand.
 
+use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 
 use crate::background_audio::add_background_mode;
+use crate::device::{self, Device};
+use crate::output::status;
 use crate::project::Project;
 
 const REFRESH: &str = "aratu-refresh";
 const FETCH: &str = "fetch";
 const NAMES: &str = "BGTaskSchedulerPermittedIdentifiers";
+// The one of `RefreshJob` that comes every so often.
+const JOB: u32 = 0x4172_0100;
 
 // `aratu-refresh` asks for the task by the same name.
 pub(crate) fn allow(project: &mut Project) {
@@ -21,6 +26,22 @@ pub(crate) fn allow(project: &mut Project) {
     if let Some(names) = names.as_array_mut() {
         names.push(name.into());
     }
+}
+
+pub(crate) fn wake(project: &Project, device: Option<&str>) -> Result<()> {
+    ensure!(
+        project.dependencies.contains(REFRESH),
+        "the app does nothing while nobody sees it: add `\"refresh\"` to the `features` of `aratu` in \
+         `Cargo.toml`"
+    );
+    let device = device::phone(device)?;
+    match &device {
+        Device::Desktop => bail!("no computer wakes an app: name a simulator or an emulator"),
+        Device::Simulator(simulator) => simulator.wake(project)?,
+        Device::Android(phone) => phone.run_job(project, JOB)?,
+    }
+    status("Woken", format!("on {device}"));
+    Ok(())
 }
 
 #[cfg(test)]

@@ -35,10 +35,7 @@ pub(crate) fn send(project: &Project, device: Option<&str>, message: &Message) -
         project.dependencies.contains(PUSH),
         "the app does not hear from a server: add `\"push\"` to the `features` of `aratu` in `Cargo.toml`"
     );
-    let device = match device {
-        Some(name) => device::find(name)?,
-        None => device::running_phone()?,
-    };
+    let device = device::phone(device)?;
     match &device {
         Device::Desktop => bail!("no server sends to a computer: name a simulator or an emulator"),
         Device::Simulator(simulator) => simulator.push(project, &message.for_apple())?,
