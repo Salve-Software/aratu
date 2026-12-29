@@ -1360,9 +1360,10 @@ or a `button`, has its padding.
 - `struct TextField`
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`
+- `.autofill(autofill: Autofill)`: Says what the field is for, such as `Autofill::OneTimeCode`, so that the phone offers what it knows, and saves a password. A `secure` field needs no word, nor the field for the user name before it.
 - `.keyboard(keyboard: Keyboard)`
-- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
-- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set, or what suits what the field is for.
+- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one or the phone fills in the field.
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
 - `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
