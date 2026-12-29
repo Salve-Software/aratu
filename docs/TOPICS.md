@@ -210,7 +210,9 @@ What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct t
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
 now, and `Moment::at(day, time)` for a meeting that the user planned.
 
-A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
+`time_zone()` is the name of where that clock is, `America/Sao_Paulo`: for a server that writes to the user at
+seven in the morning, and for the crate `jiff`, which knows what the clocks show in all the other places. A
+test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it on a journey.
 
 `calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
 `aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at

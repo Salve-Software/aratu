@@ -256,14 +256,14 @@ mod tests {
         let sent = moment("2026-03-10T01:30:00Z");
         let shown = || (sent.date().to_string(), sent.time().to_string());
         assert_eq!(shown(), ("2026-03-10".into(), "01:30".into()));
-        app.set_utc_offset(-3.0);
+        app.set_time_zone("America/Sao_Paulo", -3.0);
         assert_eq!(
             shown(),
             ("2026-03-09".into(), "22:30".into()),
             "in São Paulo"
         );
         assert_eq!(Moment::at(sent.date(), sent.time()), sent);
-        app.set_utc_offset(5.5);
+        app.set_time_zone("Asia/Kolkata", 5.5);
         assert_eq!(shown(), ("2026-03-10".into(), "07:00".into()), "in Mumbai");
         assert_eq!(Moment::at(sent.date(), sent.time()), sent);
     }
@@ -273,7 +273,7 @@ mod tests {
         let mut app = Headless::new(100.0, 100.0, 1.0, column);
         let begin = Moment::now();
         assert_eq!(begin.to_string(), "2026-01-15T10:00:00.000Z");
-        app.set_utc_offset(-3.0);
+        app.set_time_zone("America/Sao_Paulo", -3.0);
         assert_eq!((Moment::now(), Time::now()), (begin, begin.time()));
         assert_eq!(Time::now().to_string(), "07:00");
         app.advance(90.5);
@@ -293,7 +293,7 @@ mod tests {
             column().child(text(move || sent.time().to_string()))
         });
         assert_eq!(app.read(), ["01:30"]);
-        app.set_utc_offset(-3.0);
+        app.set_time_zone("America/Sao_Paulo", -3.0);
         assert_eq!(app.read(), ["22:30"]);
     }
 

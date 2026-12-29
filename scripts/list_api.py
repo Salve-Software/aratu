@@ -45,7 +45,7 @@ CORE = [
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
     ("languages", "The words of an app in several languages", "words languages direction.rs is_right_to_left"),
-    ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime locale Locale"),
+    ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime time_zone locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch is_online net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState on_resume appearance Appearance set_appearance safe_area system_bars hide_system_bars window_safe_area provide_safe_area window_size display_scale text_scale prefers_reduced_motion prefers_bold_text prefers_more_contrast prefers_reduced_transparency Preferences"),
     ("links", "Addresses that open the app", "on_link"),

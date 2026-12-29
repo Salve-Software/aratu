@@ -180,7 +180,7 @@ pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
 #[doc(hidden)]
 pub use listen::{Written, ask_outside, ask_outside_as, listen_outside, listen_outside_as};
-pub use locale::{LocalTime, Locale, local_time, locale};
+pub use locale::{LocalTime, Locale, local_time, locale, time_zone};
 pub use native::native;
 pub use net::fetch;
 pub use net::network::is_online;

@@ -629,7 +629,9 @@ What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct t
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
 now, and `Moment::at(day, time)` for a meeting that the user planned.
 
-A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
+`time_zone()` is the name of where that clock is, `America/Sao_Paulo`: for a server that writes to the user at
+seven in the morning, and for the crate `jiff`, which knows what the clocks show in all the other places. A
+test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it on a journey.
 
 `calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
 `aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at
@@ -674,6 +676,7 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `money(amount: impl Into<Amount>, currency: &str) -> String`: Writes an amount of money by the three letters of its currency, with as many decimals as that has: "€9.90" or "9,90 €", and "¥1,200". It changes nothing into another currency.
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
+- `time_zone() -> String`: Returns the name of the time zone of the user, as `America/Sao_Paulo`, for a server or for a crate that has all zones. What reads it follows the phone to another one.
 - `locale() -> Locale`: Returns how dates and times are written for the user, in the language of the app if it told which it has. In a test it is English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user, or in those of a tag, as `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 
@@ -903,7 +906,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `Headless::set_right_to_left(is_mirrored: bool)`: Mirrors the apps that this thread opens from then on, or not, whatever their language is: to see one that has no words in Arabic yet as it will be.
 - `Headless::set_preferences(preferences: Preferences)`: Sets what the user asked of all apps, as `Preferences { reduced_motion: true, ..Preferences::NONE }`, for the apps that this thread opens from then on.
 - `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
-- `.set_utc_offset(hours: f32)`: Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is 0 at first.
+- `.set_time_zone(name: &str, hours: f32)`: Takes the phone to another time zone, whose clocks are so many hours ahead of UTC, as `("America/Sao_Paulo", -3.0)`. It is in `UTC` at first.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.

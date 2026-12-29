@@ -46,10 +46,10 @@ impl Headless {
         self.flush();
     }
 
-    /// Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is
-    /// 0 at first.
-    pub fn set_utc_offset(&mut self, hours: f32) {
-        locale::set_utc_offset_of_test((hours * 3_600.0).round() as i32);
+    /// Takes the phone to another time zone, whose clocks are so many hours ahead of UTC, as
+    /// `("America/Sao_Paulo", -3.0)`. It is in `UTC` at first.
+    pub fn set_time_zone(&mut self, name: &str, hours: f32) {
+        locale::set_time_zone_of_test(name, (hours * 3_600.0).round() as i32);
         today::look_at_the_clock();
         place::tell_if_it_is_another();
         self.flush();
