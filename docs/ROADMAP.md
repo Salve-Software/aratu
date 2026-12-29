@@ -325,6 +325,17 @@ The goals beyond the phases:
 - [x] Unit tests of the web view
 - [ ] Unit tests where there are few beside `aratu-ui`: Android and reloading
 - [x] Random and damaged input for what reads data from outside: SVG, PNG, JPEG, fonts, messages
+- [ ] A frame that became dearer fails the CI. The tests count bytes and draw calls, and nothing counts
+  the work of the processor:
+  - [ ] Instructions of a frame, and not its time, which changes with the machine: first find out what
+    counts them the same twice on the machines of the CI, such as Callgrind on Linux
+  - [ ] The screens that matter, without a window: a list that scrolls, a letter that is typed, one
+    element that changes among thousands, the first frame. Each at a small size and at one ten times larger
+  - [ ] Every pull request against the commit it began from, in the same run, with a table of both. Past
+    a limit it fails, unless a commit says why the frame has to cost more
+  - [ ] The size of a small app for each phone in the same table
+- [ ] Before each stable version, xplat-benchmarks again beside the native toolkits, as no CI tells how a
+  phone draws
 
 ## Phase 12 — Services of the system
 
