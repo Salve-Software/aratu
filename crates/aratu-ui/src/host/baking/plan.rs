@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use aratu_reactive::untrack;
 use aratu_scene::{Placement, Track};
 
 use super::{BAKE_STEP, Course, MAX_BAKED_STEPS};
@@ -70,6 +71,19 @@ impl Plan {
         }
     }
 
+    pub(super) fn look_ahead(self, courses: &[Course], mut goes_on: impl FnMut(u32) -> bool) {
+        let mut steps = 0..=self.last_step;
+        keeping_values(courses, || {
+            steps.all(|step| {
+                let later = self.seconds_until(step);
+                for (signal, trajectory, elapsed) in courses {
+                    signal.set_untracked(trajectory.sample(elapsed + later).value);
+                }
+                untrack(|| goes_on(step))
+            })
+        });
+    }
+
     pub(super) fn track(self, now: Instant, places: &[Placement]) -> Track {
         let Some(next_turn) = self.next_turn else {
             return Track::new(now, BAKE_STEP, places);
@@ -80,6 +94,16 @@ impl Plan {
         let start = now.checked_sub(gone).unwrap_or(now);
         Track::repeating(start, step, places)
     }
+}
+
+pub(super) fn keeping_values<R>(courses: &[Course], look_ahead: impl FnOnce() -> R) -> R {
+    let values = courses.iter().map(|(signal, ..)| signal.get_untracked());
+    let values: Vec<f32> = values.collect();
+    let seen = look_ahead();
+    for ((signal, ..), value) in courses.iter().zip(values) {
+        signal.set_untracked(value);
+    }
+    seen
 }
 
 pub(super) fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {

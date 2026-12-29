@@ -262,15 +262,6 @@ impl Element {
         self.with_picture("keep_loaded", |picture| picture.is_kept_loaded = true)
     }
 
-    /// Tells whether the source would give the image that is shown if it were read now. While it would, the
-    /// compositor may play what reads the same signals and only moves.
-    #[doc(hidden)]
-    pub fn alike_while(self, is_alike: impl Fn() -> bool + 'static) -> Self {
-        self.with_picture("alike_while", |picture| {
-            picture.is_alike = Some(Rc::new(is_alike));
-        })
-    }
-
     /// Tells a signal whether the image is there, for what to show in its place: a child of the image
     /// is over it. Setting `Loading` after it failed asks for it again.
     pub fn image_state(self, state: Signal<ImageState>) -> Self {

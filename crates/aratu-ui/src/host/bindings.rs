@@ -1,5 +1,6 @@
 //! The effects that update nodes when the signals of their properties change.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use aratu_layout::Axis;
@@ -18,6 +19,7 @@ use crate::Insets;
 use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{Anchor, KeyedList, Keys};
+use crate::element::live_drawing::LiveDrawing;
 use crate::element::media::{ImageSource, ImageState};
 use crate::element::motion::{LayoutShift, ScaleProp};
 use crate::element::props::Prop;
@@ -395,16 +397,24 @@ fn bind_image(
     source: Box<dyn Fn() -> ImageSource>,
     is_alike: Option<Rc<dyn Fn() -> bool>>,
 ) -> Effect {
-    let watched = is_alike.as_ref().map(Rc::downgrade);
+    let Some(is_alike) = is_alike.filter(|_| LiveDrawing::are_any()) else {
+        return effect(move || {
+            let source = source();
+            with(|host| host.set_image(node, source));
+        });
+    };
+    let drawing = Rc::new(LiveDrawing {
+        source,
+        is_alike,
+        is_for_frames: Cell::new(false),
+    });
+    let watched = Rc::downgrade(&drawing);
     let shown = effect(move || {
-        let _kept_as_long = &is_alike;
-        let source = source();
+        let source = (drawing.source)();
         with(|host| host.set_image(node, source));
     });
-    if let Some(is_alike) = watched {
-        shown.set_mark(DRAWS);
-        with(|host| host.watch_drawing(shown, is_alike));
-    }
+    shown.set_mark(DRAWS);
+    with(|host| host.motions.drawings.watch(shown, node, watched));
     shown
 }
 

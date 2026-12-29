@@ -28,6 +28,7 @@ use super::fields::field::FieldColors;
 use super::flush::snap_from;
 use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
+use crate::element::live_drawing::LiveDrawing;
 use crate::element::media::{ImageSource, ImageSpec, ImageState};
 use crate::element::props::Prop;
 use ahead::Preload;
@@ -44,6 +45,7 @@ pub(super) struct ShownImage {
     fit: Fit,
     pixels_per_point: f32,
     is_kept_loaded: bool,
+    is_live: bool,
     tint: Option<Rgba>,
     layer: LayerId,
     pane: usize,
@@ -89,6 +91,10 @@ impl ShownImage {
             ImageSource::Drawing(_) => false,
             _ => self.tint.is_some(),
         }
+    }
+
+    fn is_live(&self) -> bool {
+        self.is_live && LiveDrawing::are_any()
     }
 
     fn own_size(&self) -> OwnSize {
@@ -172,6 +178,7 @@ impl Host {
         spec: ImageSpec,
         bindings: &mut Vec<Binding>,
     ) {
+        let is_live = spec.is_alike.is_some();
         let source = match spec.source {
             Prop::Fixed(source) => source,
             Prop::Reactive(read) => {
@@ -185,6 +192,7 @@ impl Host {
             fit: spec.fit,
             pixels_per_point: spec.pixels_per_point,
             is_kept_loaded: spec.is_kept_loaded,
+            is_live,
             tint: first_color(node, ColorOf::Tint, spec.tint, bindings),
             layer,
             pane,
@@ -216,6 +224,7 @@ impl Host {
         spec: ImageSpec,
         bindings: &mut Vec<Binding>,
     ) {
+        let is_live = spec.is_alike.is_some();
         match spec.source {
             Prop::Fixed(source) => self.set_image(node, source),
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read, spec.is_alike)),
@@ -231,6 +240,7 @@ impl Host {
             (shown.fit, shown.tint, shown.told) = (spec.fit, tint, told);
             shown.pixels_per_point = spec.pixels_per_point;
             shown.is_kept_loaded = spec.is_kept_loaded;
+            shown.is_live = is_live;
             self.pictures.changed.push(node);
         }
     }
@@ -245,6 +255,9 @@ impl Host {
         let from = std::mem::replace(&mut shown.layer, layer);
         if let Some(mark) = shown.mark.take() {
             mark.remove_from(&mut scene[from]);
+        }
+        if shown.is_live() {
+            scene[from].set_shapes(None);
         }
         self.pending.unculled.push(CulledItem::Image(node));
         Some(from)
@@ -294,6 +307,7 @@ impl Host {
     }
 
     pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
+        self.end_track_of_shapes(node);
         let Some(index) = self.pictures.of_node.get(node) else {
             return;
         };
@@ -340,13 +354,21 @@ impl Host {
         let frame = self.nodes.frames[node];
         let radii = self.radii_of(node);
         let blurs = self.blurs_of_shape(node);
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let (is_live, layer) = (shown.is_live(), shown.layer);
+        let sketch = match &shown.source {
+            ImageSource::Drawing(sketch) if is_live => Some(sketch.clone()),
+            _ => None,
+        };
+        let shapes = sketch.and_then(|sketch| self.shapes_in_place_of_a_picture(node, &sketch));
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let mut density = scale * detail;
         if shown.is_shape() {
             density = density.min(LONGEST_SHAPE / frame.w.max(frame.h).max(1.0));
         }
         shown.density = density;
-        let is_wanted = (near || shown.is_kept_loaded) && frame.w > 0.0 && frame.h > 0.0;
+        let is_needed = (near || shown.is_kept_loaded) && shapes.is_none();
+        let is_wanted = is_needed && frame.w > 0.0 && frame.h > 0.0;
         let mut wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
         if shown.key != wanted {
             wanted = wanted.map(|key| self.pictures.decoded.with_all_pixels_or(scene, key));
@@ -388,6 +410,9 @@ impl Host {
             self.load_again(scene, node);
         }
         self.show_picture(scene, node, scale);
+        if is_live {
+            scene[layer].set_shapes(shapes);
+        }
     }
 
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
@@ -534,6 +559,10 @@ impl Host {
         };
         if let Some(mark) = shown.mark {
             mark.remove_from(&mut scene[shown.layer]);
+        }
+        if shown.is_live() {
+            scene[shown.layer].set_shapes(None);
+            self.motions.drawings.forget(node);
         }
         for key in [&shown.key, &shown.last].into_iter().flatten() {
             self.pictures.decoded.release(scene, key, node);
