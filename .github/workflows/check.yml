@@ -91,10 +91,62 @@ jobs:
           cache-on-failure: true
       - run: sh scripts/check.sh ${{ matrix.parts }}
 
+  # Both sides are built and counted by the same machine. Valgrind is wrong about one instruction of ARM, which
+  # the layout is made of, so the frames are counted on x86 (ADR-0155).
+  cost:
+    name: Cost of ${{ matrix.name }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: a frame, of: frames, runner: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
+          - { name: an app for Android, of: android, runner: ubuntu-latest, targets: aarch64-linux-android }
+          - { name: an app for iPhones, of: ios, runner: macos-latest, targets: aarch64-apple-ios }
+    env:
+      INTO: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
+      - run: rustup target add ${{ matrix.targets }}
+      - if: matrix.of == 'frames'
+        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends valgrind fonts-dejavu-core
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cost-${{ matrix.of }}
+          workspaces: . -> target/cost/build
+          cache-on-failure: true
+      - run: python3 -B scripts/cost.py ${{ matrix.of }} "origin/$INTO" --to "cost-${{ matrix.of }}.tsv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cost-${{ matrix.of }}
+          path: cost-${{ matrix.of }}.tsv
+          if-no-files-found: error
+
+  costs:
+    name: What it costs
+    needs: cost
+    runs-on: ubuntu-latest
+    env:
+      INTO: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cost-*
+          merge-multiple: true
+      - shell: bash
+        run: python3 -B scripts/cost.py table "origin/$INTO" cost-*.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The one that the rules of `main` and `develop` ask for, whatever the others are called.
   checked:
     name: Checked
-    needs: [version, part]
+    needs: [version, part, cost, costs]
     if: always()
     runs-on: ubuntu-latest
     steps:

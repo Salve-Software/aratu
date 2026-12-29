@@ -34,6 +34,20 @@ device, OS, build, date and command, and lives in `docs/benchmarks/`.
 - **Process CPU is split into startup and per-frame**, by running 2 frames and then 602. Per-frame
   CPU has a platform floor (`bench/floor.py`); compare against it before optimizing.
 
+## A frame does not get dearer unseen
+
+Each pull request is compared with the commit that it began from: the instructions of a frame of the screens in
+`bench/frames`, alone and with the painter of Android, and the size of a small app for each phone (ADR-0155).
+
+- **Before a push:** `python3 -B scripts/cost.py frames develop`, two minutes on a Mac. With a part of a name, as in
+  `frames develop scrolls`, only those screens are counted.
+- **It fails** past 3% for one screen, 1% for the mean of all, and 0.5% for the app. A build with other code in it moves
+  a screen by up to 2.6% by itself.
+- **If the work is worth it**, a commit says so in its body: `Costs: a text looks for links`. The time that somebody
+  took to find out whether it has to cost that comes before.
+- **A feature with frames of its own gets a screen there**, at a small size and at one ten times larger. The first
+  charts and maps had theirs a day late, and a chart of a thousand names took 31 million instructions for each value.
+
 ## Hot path rules
 
 - **The cost of a frame follows the size of the change, not the size of the scene.** Changing one
@@ -42,6 +56,10 @@ device, OS, build, date and command, and lives in `docs/benchmarks/`.
   app.
 - **No per-frame allocation.** No `Vec::new()`, `format!` or `Box` inside `sync`, `render` or the
   event loop in steady state.
+- **Nothing is looked for among all, for each of all.** A thousand names compared with each other are half a million
+  comparisons. A table finds each at once.
+- **What reads or paints something comes with the element that shows it**, by a function in its description, if it is
+  some 10 KB or more and seldom runs. The host names none of it, or every app has it (ADR-0154).
 - **No per-element object.** An element is an index into columns. No `Box<dyn Trait>`, `Rc` or `Arc`
   per node.
 - **No closure that captures `self` in functions that call each other in a circle**, as those of the

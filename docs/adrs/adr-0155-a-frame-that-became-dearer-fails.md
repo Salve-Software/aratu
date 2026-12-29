@@ -1,0 +1,106 @@
+# ADR-0155: A Frame That Became Dearer Fails
+
+**Status:** Accepted
+**Date:** 2026-12-29
+**Version:** 1.0
+
+---
+
+## Context
+
+The tests count what a frame sends to be drawn: bytes, layers, pixels. None of them counted the work of the processor.
+In the five days after 2026-12-24 some 1,100 commits went in. Each was measured by itself where it seemed to matter,
+and together they had made one screen up to 39% dearer (`docs/benchmarks/2026-12-29-five-days-later.md`). Nobody saw it
+until somebody counted. The library of an app had become a third larger in the same days (ADR-0154).
+
+Time cannot be compared in the CI. The machines of GitHub are of several kinds and share their processors with others,
+and what a frame gained or lost here was 0.1 to 3 µs.
+
+## Decision
+
+### Instructions, counted by Valgrind on Linux
+
+`bench/frames` opens 21 screens without a window, each at two sizes, and goes through their frames. It tells Callgrind
+where the frames begin and where they end, by the sequences of instructions that Valgrind takes for a request. On a Mac
+the same program asks the system for the count of the process, so that a change can be tried before it is pushed.
+
+Three runs of one program differed by less than 0.01% in 57 of 84 counts, and by 0.16% at most, but for four
+instructions of a frame that has a thousand (Valgrind 3.24, Linux on ARM). All of it took 28 seconds.
+
+It runs on x86, though phones are ARM. Valgrind takes `fmaxnm` for `fmax`, as its source says, and the first of them is
+what `f32::max` is there. The two differ where one side is no number, which is how the layout writes a size that is not
+given. With these four places of Valgrind corrected its counts for ARM were right, and that is how it was tried.
+
+### The screens that matter, at two sizes
+
+A list that scrolls, a letter that is typed, a text or a color that changes beside thousands of boxes, the first frame,
+a chart and a map under a finger. Each is counted at a small size and at one ten times larger, by itself and with the
+painter of Android, which draws into memory there.
+
+### Against the commit that a branch began from
+
+`scripts/cost.py` builds the same program twice: with the framework of that commit, and with that of the branch. Both
+run on the same machine, one after the other. No number is kept from one day to the next, as a new image of the machine
+has other fonts and another C library. The table has the screens that changed most first.
+
+### Past 3% for one screen, and 1% for all
+
+Eleven commits that follow each other were counted, none of which was about a frame. From one to the next 99 of 100
+counts moved by less than 2.4%, the one that moved most by 2.6%, and the mean of all screens by up to 0.7%. The compiler
+puts functions into others as it sees fit, and code elsewhere changes that. So one screen may cost 3% more, and the
+mean 1%, which is where many small additions show.
+
+### A commit may say why
+
+Some work is worth what it costs. Then a commit of the branch says so, and the check passes:
+
+    Costs: a text looks for links
+
+### The size of a small app in the same table
+
+`examples/starter` is what `aratu new` makes. It is built for each phone as it ships, before and after, and may grow by
+0.5%, which is some 20 KB.
+
+## Alternatives Considered
+
+- **Time, with many repetitions.** No machine of a CI tells a tenth of a microsecond.
+- **`perf stat` on Linux.** The machines of GitHub are virtual, and give a guest no counters of the processor.
+- **Limits written in the tests**, as those for bytes. Each change of the compiler would move them, and somebody would
+  raise them without asking why.
+- **A limit for each screen from how it moved before**, as rustc has. It needs the numbers of many commits to be kept.
+- **Gungraun**, which has all of this for Rust. It brings a program of its own to install and macros for the cases, and
+  counts functions that run once. Here a screen opens once and a hundred of its frames count. Two requests do.
+
+## Consequences
+
+### Positive
+
+- What costs more is known while the one who wrote it still knows why.
+- The same command tells it before a push, in two minutes on a Mac.
+- On its first day the counts of charts and maps showed three faults that no test had seen, as they were right and
+  only slow (ADR-0140, version 1.1).
+
+### Negative
+
+- **An instruction is not a nanosecond.** Work that waits for memory costs more than it counts, and what the GPU or the
+  system does is not there. Before each stable version the suites on the phones have to run (`docs/ROADMAP.md`).
+- **2% in one screen pass**, and are only seen in the table.
+- A frame of Core Animation is only counted on a Mac, and not in the CI.
+- Three more machines for each pull request, which run beside the others.
+- Not tried on the machines of GitHub yet.
+
+## Prior Art
+
+- SQLite, [Measuring and Reducing CPU Usage in SQLite](https://sqlite.org/cpu.html): measured with cachegrind, as its
+  answers are "repeatable to 7 or more significant digits", while the time that a program takes is not.
+- rustc-perf, [Comparison Analysis](https://github.com/rust-lang/rustc-perf/blob/master/docs/comparison-analysis.md):
+  two artifacts compared case by case, and a limit for each case from how it moved in the past.
+- Valgrind, [Callgrind](https://valgrind.org/docs/manual/cl-manual.html): the requests by which a program zeroes the
+  counters and names what was counted.
+- [Gungraun](https://github.com/gungraun/gungraun): benchmarks of Rust under Valgrind that run once each.
+
+## References
+
+- [ADR-0075](adr-0075-the-displays-highest-rate-while-something-moves.md),
+  [ADR-0140](adr-0140-a-map-of-tiles.md), [ADR-0154](adr-0154-an-app-has-only-what-it-shows.md)
+- `bench/frames`, `scripts/cost.py`, `.github/workflows/check.yml`
