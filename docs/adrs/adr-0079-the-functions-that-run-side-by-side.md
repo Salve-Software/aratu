@@ -70,7 +70,9 @@ of the app itself, and then what seven other examples ran, with touches and typi
   new (version 1.1). The app of the [suite](../benchmarks/2026-12-29-five-days-later.md) had 3,365 KB
   of its package in memory once open, and 2,393 with a list that was made again: 14.6 MB of PSS and
   not 15.6. Its screens were mounted in 5% less time.
-  Nothing says when it is time to make it again.
+- **A check says when.** The list knows how many functions of `examples/starter` it put in order as
+  it was made. `scripts/cost.py android` counts them again for each pull request, and fails if a
+  tenth is gone (ADR-0155).
 - **It is 480 KB of text** in the repository and in the tool.
 - Data is not in order: 392 of the 580 KB before the code are in memory too.
 - **Only for Android so far.** The linker of Apple takes an order as well (`-order_file`). There a

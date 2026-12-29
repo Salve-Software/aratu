@@ -28,8 +28,10 @@ PLACE = ROOT / "target" / "cost"
 # Both sides are built here, one after the other, so that cargo builds again only what differs.
 TREE = PLACE / "tree"
 COUNTER, APP = pathlib.Path("bench/frames"), "starter"
+# The functions that run first, some of which get other names with time (ADR-0079).
+ORDER = pathlib.Path("crates/aratu-cli/src/order/android.txt")
 # In per cent. A build with other code in it moves a screen by up to 2.6, and all of them by 0.7.
-LIMITS = {"screen": 3.0, "all": 1.0, "app": 0.5}
+LIMITS = {"screen": 3.0, "all": 1.0, "app": 0.5, "order": -10.0}
 WHY = re.compile(r"^Costs: *(\S.*)$", re.MULTILINE)
 DUMP = re.compile(r"^desc: Trigger: Client Request: (.*)$", re.MULTILINE)
 # Not `summary`, which also has what other threads did since they began.
@@ -44,7 +46,10 @@ class Row(namedtuple("Row", "of where what size before now")):
 
     @property
     def is_past(self):
-        return self.change is not None and self.change > LIMITS[self.of]
+        if self.change is None:
+            return False
+        limit = LIMITS[self.of]
+        return self.change < limit if limit < 0 else self.change > limit
 
     def __str__(self):
         numbers = [f"{float(it):,.0f}" if it and self.of != "all" else "" for it in (self.size, self.before, self.now)]
@@ -150,7 +155,18 @@ def app(system, base):
     go_back_to(base)
     before = bytes_of_app(system)
     bring_what_is_here()
-    return Row("app", {"android": "Android", "ios": "iOS"}[system], "A small app", None, before, bytes_of_app(system))
+    name = {"android": "Android", "ios": "iOS"}[system]
+    yield Row("app", name, "A small app", None, before, bytes_of_app(system))
+    if system == "android":
+        yield Row("order", name, "Its functions in order, since the list was made", None, *functions_in_order())
+
+
+def functions_in_order():
+    """Of the small app, as the list was made and now."""
+    lists = (line.split() for line in (ROOT / ORDER).read_text().splitlines())
+    made = next(int(words[1]) for words in lists if words[0] == APP)
+    found = PLACE / f"build/aarch64-linux-android/ship/deps/lib{APP}.order"
+    return made, len(found.read_text().splitlines())
 
 
 def means(rows):
@@ -178,6 +194,8 @@ def judged(rows, base):
     elif past:
         limits = "{screen:g}% for a screen, {all:g}% for all of them and {app:g}% for the app".format(**LIMITS)
         print(f"\n{len(past)} went past the limits, which are {limits}.")
+        if any(row.of == "order" for row in past):
+            print("The list of functions got old, and `scripts/order/find.py` makes it again.")
         print("If it has to be so, a commit says why: `Costs: …`")
         return 1
     return 0
@@ -205,7 +223,7 @@ def main():
     if options.what == "frames":
         rows = frames(counter_before(base), counter_now(), words)
     else:
-        rows = [app(options.what, base)]
+        rows = list(app(options.what, base))
     if not options.to:
         return judged(rows, base)
     options.to.write_text("".join("\t".join("" if it is None else str(it) for it in row) + "\n" for row in rows))

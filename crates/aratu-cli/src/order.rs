@@ -21,6 +21,7 @@ const ORDERED_BY: &str = "--ordered-by=";
 const RAN_ON_ANDROID: &str = include_str!("order/android.txt");
 const APPS: &str = "apps";
 const CRATES: &str = "crates";
+const IN_ORDER_AS_IT_WAS_MADE: &str = "starter";
 const THE_APP: &str = "the app";
 const PART_OF_MANY_FUNCTIONS: &str = "OUTLINED_FUNCTION_";
 
@@ -105,8 +106,10 @@ impl Order {
             line.unwrap_or_default().split_whitespace()
         };
         let apps: HashSet<&str> = words_after(APPS).collect();
+        let known_crates = words_after(CRATES).map(str::to_owned).collect();
+        words_after(IN_ORDER_AS_IT_WAS_MADE).for_each(drop);
         let mut order = Self {
-            known_crates: words_after(CRATES).map(str::to_owned).collect(),
+            known_crates,
             ranks: HashMap::new(),
             rank_of_app: usize::MAX,
             not_of_rust: Vec::new(),
@@ -163,21 +166,21 @@ mod tests {
 
     #[test]
     fn what_ran_comes_first_and_then_the_app() {
-        let order = format!("apps mail\ncrates std\n{SLEEP}\nthe app\n{NOW}\n");
+        let order = format!("apps mail\ncrates std\nstarter 2\n{SLEEP}\nthe app\n{NOW}\n");
         let functions = [NOW, OF_THE_APP, NEVER_RAN, SLEEP];
         assert_eq!(sort(&order, &functions), [SLEEP, OF_THE_APP, NOW]);
     }
 
     #[test]
     fn a_function_ran_also_if_it_is_of_another_build() {
-        let order = format!("apps mail\ncrates std\n{NOW}\nthe app\n");
+        let order = format!("apps mail\ncrates std\nstarter 1\n{NOW}\nthe app\n");
         let of_another_build = NOW.replace("Cs6YvSDYEE77W_", "Cs1234567890a_");
         assert_eq!(sort(&order, &[&of_another_build]), [of_another_build]);
     }
 
     #[test]
     fn a_function_of_c_is_asked_for_by_its_name() {
-        let order = "apps mail\ncrates std\n__aarch64_ldadd4_relax\nthe app\n";
+        let order = "apps mail\ncrates std\nstarter 1\n__aarch64_ldadd4_relax\nthe app\n";
         assert_eq!(sort(order, &[]), ["__aarch64_ldadd4_relax"]);
         assert_eq!(
             sort(order, &["__aarch64_ldadd4_relax"]),

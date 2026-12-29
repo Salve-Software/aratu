@@ -78,6 +78,11 @@ class Costs(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("has a reason: a text looks for links.", printed)
 
+    def test_a_list_that_knows_fewer_functions_than_it_did_fails(self):
+        order = lambda now: self.judge(("order", "Android", "Its functions in order", "", 1_000, now))
+        self.assertEqual([order(now)[0] for now in (1_200, 901, 899)], [0, 0, 1])
+        self.assertIn("`scripts/order/find.py` makes it again", order(899)[1])
+
     def test_a_screen_that_is_new_has_nothing_to_be_compared_with(self):
         code, printed = self.judge(("screen", "surfaces", "a map moves", "10", "", "500"))
         self.assertEqual((code, "| 500 | new |" in printed), (0, True))
