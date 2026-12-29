@@ -5,6 +5,7 @@ mod apk;
 mod bundle;
 mod code;
 pub(crate) mod device;
+mod firebase;
 mod languages;
 mod launch;
 mod manifest;

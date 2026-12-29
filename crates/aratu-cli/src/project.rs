@@ -53,6 +53,7 @@ struct AndroidSettings {
     placeholders: BTreeMap<String, String>,
     without: BTreeSet<String>,
     rules: Option<PathBuf>,
+    google_services: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -157,6 +158,7 @@ pub(crate) struct AndroidSdks {
     pub(crate) placeholders: BTreeMap<String, String>,
     pub(crate) without: BTreeSet<String>,
     pub(crate) rules: Vec<PathBuf>,
+    pub(crate) google_services: Option<PathBuf>,
 }
 
 impl AndroidSdks {
@@ -173,6 +175,9 @@ impl AndroidSdks {
         self.without.append(&mut settings.without);
         let rules = settings.rules.take();
         self.rules.extend(rules.map(|rules| package.join(rules)));
+        if let Some(file) = settings.google_services.take() {
+            self.google_services = Some(package.join(file));
+        }
     }
 }
 

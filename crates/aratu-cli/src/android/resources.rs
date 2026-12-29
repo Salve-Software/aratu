@@ -9,7 +9,7 @@ use anyhow::Result;
 use super::sdk::Sdk;
 use super::sdks::Sdks;
 use super::sdks::archive::Parts;
-use super::{languages, launch};
+use super::{firebase, languages, launch};
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::icon::Icon;
@@ -36,6 +36,13 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
     let directory = parts.join("network");
     remake_folder(&directory, "", &[], || write_local_servers(&directory))?;
     compiled.push(compile_directory(&directory, "servers", sdk, parts)?);
+    if let Some(file) = &project.android_sdks.google_services {
+        let (directory, identifier) = (parts.join("firebase"), &project.identifiers.android);
+        remake_folder(&directory, identifier, slice::from_ref(file), || {
+            firebase::write(file, identifier, &directory)
+        })?;
+        compiled.push(compile_directory(&directory, "firebase", sdk, parts)?);
+    }
     compiled.extend(compile_those_of_crates(project, sdk, parts)?);
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
