@@ -5,6 +5,7 @@ use crate::drawing::bounds_of;
 use crate::{Affine, Drawing, Gradient, Group, Item, Paint, PathCommand, Point, Shape, Texels};
 
 const PIXELS_BETWEEN_NEAR_ONES: f32 = 256.0;
+const MOST_STEPS_CHANGED_AT_THE_START: usize = 8;
 
 struct Changes<'a> {
     gradients: [&'a [Gradient]; 2],
@@ -62,7 +63,7 @@ impl Changes<'_> {
     }
 
     fn add(&mut self, bounds: Option<Bounds>, area: Bounds) {
-        let Some(bounds) = bounds.and_then(|bounds| part_within(bounds, area)) else {
+        let Some(bounds) = bounds.and_then(|bounds| part_or_line_within(bounds, area)) else {
             return;
         };
         let Some(last) = self.last else {
@@ -169,8 +170,7 @@ fn are_painted_alike(before: &Group, now: &Group) -> bool {
         && stencils.all(|(before, now)| before.kind == now.kind)
 }
 
-// Has what has no width too: a line that is straight up is in some pixels.
-fn part_within(bounds: Bounds, area: Bounds) -> Option<Bounds> {
+fn part_or_line_within(bounds: Bounds, area: Bounds) -> Option<Bounds> {
     let low = [0, 1].map(|side| bounds[0][side].max(area[0][side]));
     let high = [0, 1].map(|side| bounds[1][side].min(area[1][side]));
     (low[0] <= high[0] && low[1] <= high[1]).then_some([low, high])
@@ -181,8 +181,17 @@ impl Shape {
     fn changed_steps(&self, before: &Self, tell: &mut dyn FnMut(&mut dyn Iterator<Item = Point>)) {
         let is_filled = self.stroke.is_none();
         let mut pens = [Pen::default(); 2];
+        let mut paths = [before, self].map(|shape| &shape.steps[..]);
+        if !is_filled && let Some(firsts) = first_alike(paths) {
+            let starts = [0, 1].map(|of| &paths[of][..firsts[of]]);
+            let points = starts.into_iter().flatten().flat_map(PathCommand::points);
+            tell(&mut points.copied());
+            let at = end_of(starts[0]).unwrap_or_default();
+            pens = [Pen { start: at, at }; 2];
+            paths = [0, 1].map(|of| &paths[of][firsts[of]..]);
+        }
         let mut alike = 0;
-        for steps in before.steps.iter().zip(&self.steps) {
+        for steps in paths[0].iter().zip(paths[1]) {
             let from = pens.map(|pen| pen.at);
             match steps {
                 (PathCommand::Move(one), PathCommand::Move(other)) => {
@@ -212,7 +221,7 @@ impl Shape {
             }
             alike += 1;
         }
-        let rests = [before, self].map(|shape| &shape.steps[alike..]);
+        let rests = paths.map(|path| &path[alike..]);
         if rests.iter().all(|rest| rest.is_empty()) {
             if is_filled {
                 tell_line(pens.map(|pen| pen.at), pens.map(|pen| pen.start), tell);
@@ -226,6 +235,26 @@ impl Shape {
         let rest = rests.into_iter().flatten().flat_map(PathCommand::points);
         tell(&mut ends.flatten().chain(rest.copied()));
     }
+}
+
+fn end_of(steps: &[PathCommand]) -> Option<Point> {
+    steps.last()?.points().last().copied()
+}
+
+// A line that closes goes back to its start, so another start changes its end as well.
+fn first_alike(paths: [&[PathCommand]; 2]) -> Option<[usize; 2]> {
+    let goes_on_alike = |[one, other]: [usize; 2]| {
+        let [before, now] = paths;
+        let is_same = one < before.len() && before.get(one) == now.get(other);
+        is_same && end_of(&before[..one]) == end_of(&now[..other])
+    };
+    let is_closed = |path: &[PathCommand]| path.contains(&PathCommand::Close);
+    if goes_on_alike([0; 2]) || paths.into_iter().any(is_closed) {
+        return None;
+    }
+    let both = 1..=2 * MOST_STEPS_CHANGED_AT_THE_START;
+    let mut places = both.flat_map(|both| (0..=both).map(move |one| [one, both - one]));
+    places.find(|place| goes_on_alike(*place))
 }
 
 fn close_their_first_line(steps: &[PathCommand]) -> bool {
