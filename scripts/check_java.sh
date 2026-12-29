@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compiles all Java with every warning, against the classes that Android has and not those of the
 # JDK, which has methods that a phone and the build of another app do not. Then runs the tests that
-# need no phone. Java that calls an SDK is compiled with an app that has it.
+# need no phone. Java that calls an SDK is compiled with an app that has it, as the example `push`.
 #   sh scripts/check_java.sh
 set -eu
 cd "$(dirname "$0")/.."

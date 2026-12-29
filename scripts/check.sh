@@ -74,6 +74,7 @@ run_part() {
         app-android)
             cargo aratu build android --package services --profile ship
             cargo aratu build android --store --package services --profile ship
+            cargo aratu build android --package push --profile quick
             ;;
         app-apple)
             cargo aratu build desktop --package services --profile quick
