@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 
 use block2::DynBlock;
+use objc2::ffi::{class_addMethod, method_getTypeEncoding};
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
+use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
     extern_protocol, msg_send,
@@ -263,9 +264,20 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-/// Returns the class of the delegate, to which a crate adds what else it is told, before `run`.
-pub fn app_delegate() -> &'static AnyClass {
-    AppDelegate::class()
+/// Gives the delegate these methods of `class`, before `run`, so that a crate is told what it needs. They may
+/// use nothing of their object, which is not one of `class`.
+#[doc(hidden)]
+pub unsafe fn add_to_delegate(class: &AnyClass, methods: &[Sel]) {
+    let delegate: *const AnyClass = AppDelegate::class();
+    for name in methods {
+        let method = class.instance_method(*name);
+        let method = method.expect("the class has each of them");
+        // SAFETY: the types are those of the method, which needs nothing of the object that has it.
+        unsafe {
+            let types = method_getTypeEncoding(method);
+            class_addMethod(delegate.cast_mut(), *name, method.implementation(), types);
+        }
+    }
 }
 
 /// Runs the app with a full-screen view that reports to `host`.

@@ -7,13 +7,12 @@ use std::fs;
 use std::ptr;
 use std::sync::{Mutex, PoisonError};
 
-use aratu_metal::uikit::app_delegate;
+use aratu_metal::uikit::add_to_delegate;
 use aratu_notifications::on_pushed;
 use aratu_ui::Sender;
 use block2::DynBlock;
-use objc2::ffi::{class_addMethod, method_getTypeEncoding};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, NSObject};
+use objc2::runtime::{AnyObject, NSObject};
 use objc2::{ClassType, class, define_class, msg_send, sel};
 use objc2_foundation::{NSArray, NSBundle, NSData, NSError, NSString};
 
@@ -87,20 +86,13 @@ pub(crate) fn prepare() {
     if cfg!(feature = "hosted") {
         return;
     }
-    let delegate: *const AnyClass = app_delegate();
-    for name in [
+    let methods = [
         sel!(application:didRegisterForRemoteNotificationsWithDeviceToken:),
         sel!(application:didFailToRegisterForRemoteNotificationsWithError:),
         sel!(application:didReceiveRemoteNotification:fetchCompletionHandler:),
-    ] {
-        let method = Methods::class().instance_method(name);
-        let method = method.expect("the class has each of them");
-        // SAFETY: the types are those of the method, which needs nothing of the object that has it.
-        unsafe {
-            let types = method_getTypeEncoding(method);
-            class_addMethod(delegate.cast_mut(), name, method.implementation(), types);
-        }
-    }
+    ];
+    // SAFETY: they use nothing of their object.
+    unsafe { add_to_delegate(Methods::class(), &methods) };
     on_pushed(|notification, show| match message_of(notification) {
         only_a_number if only_a_number.is_only_for_the_app() => show(true),
         message => ask(message, show),
