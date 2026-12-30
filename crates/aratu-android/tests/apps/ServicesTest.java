@@ -10,6 +10,8 @@ import java.util.function.Predicate;
 /** A test that taps rows of the `services` example, wherever they are on its long page. */
 abstract class ServicesTest extends AppTest {
     private static final long SCROLL_MILLIS = 700;
+    // A screen that comes back is empty for a moment, and what was scrolled past does not come again.
+    private static final long LOOK_MILLIS = 200;
 
     protected ServicesTest() {
         super("dev.aratu.services");
@@ -24,6 +26,10 @@ abstract class ServicesTest extends AppTest {
         return waitFor("the row: " + title, () -> {
             AccessibilityNodeInfo found = rowOf(title);
             if (found == null) {
+                SystemClock.sleep(LOOK_MILLIS);
+                found = rowOf(title);
+            }
+            if (found == null) {
                 scrollOn();
             }
             return found;
@@ -33,6 +39,10 @@ abstract class ServicesTest extends AppTest {
     protected void open(String title) {
         AccessibilityNodeInfo row = reveal(title);
         check("a tap: " + title, row.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    }
+
+    protected boolean says(String line) {
+        return findFirst(node -> textOf(node).contains(line)) != null;
     }
 
     protected AccessibilityNodeInfo overTheApp(Predicate<AccessibilityNodeInfo> predicate) {
@@ -45,13 +55,24 @@ abstract class ServicesTest extends AppTest {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    // The row around the name takes the click.
     protected void choose(AccessibilityNodeInfo name) {
         AccessibilityNodeInfo row = name;
         while (row != null && !row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             row = row.getParent();
         }
         check("a row takes the click", row != null);
+    }
+
+    // The system asks which app it is, or whether it is the one of the last time: "Complete action using Aratu tests".
+    protected void openWith(String nameOfScreen) {
+        AccessibilityNodeInfo offered = waitFor("the apps", () -> overTheApp(node ->
+                textOf(node).equals(nameOfScreen) || textOf(node).endsWith(" Aratu tests")));
+        if (textOf(offered).equals(nameOfScreen)) {
+            SystemClock.sleep(SETTLING_MILLIS);
+            tap(boundsOf(offered));
+        }
+        choose(waitFor("a choice", () -> overTheApp(
+                node -> textOf(node).equals("Just once") && node.isEnabled())));
     }
 
     private AccessibilityNodeInfo rowOf(String title) {

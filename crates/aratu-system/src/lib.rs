@@ -39,7 +39,13 @@ mod persisted;
 mod photo_picker;
 #[cfg(target_vendor = "apple")]
 mod photos;
+#[cfg(target_os = "ios")]
+mod quick_look;
 mod secret;
+mod sound;
+#[cfg(target_os = "ios")]
+#[doc(hidden)]
+pub mod sound_session;
 mod test_files;
 mod test_phone;
 
@@ -61,7 +67,7 @@ use macos as platform;
 
 #[cfg(target_vendor = "apple")]
 #[doc(hidden)]
-pub use apple::load_system_framework;
+pub use apple::{load_system_framework, text_of_framework};
 pub use appointments::{Appointment, appointments, keep_appointments};
 pub use awake::{is_kept_awake, keep_awake};
 pub use contacts::{Contact, pick_contact, pick_contacts, pick_contacts_with};
@@ -78,7 +84,14 @@ pub use permission::{Permission, open_settings};
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
-pub use test_files::{pick_files_with, save_files_with, saved_files, saved_photos};
+#[doc(hidden)]
+pub use sound::{
+    Microphone, SoundNews, begin_call, end_call, is_in_call, set_microphone, tell_players_with,
+    tell_recorder_with,
+};
+pub use test_files::{
+    open_files_with, opened_files, pick_files_with, save_files_with, saved_files, saved_photos,
+};
 #[doc(hidden)]
 pub use test_phone::copy_photo;
 pub use test_phone::{
@@ -113,6 +126,20 @@ pub fn can_open_url(url: &str) -> bool {
         return test_phone::is_taken(url);
     }
     fact(|| format!("can open {url}"), || platform::can_open_url(url))
+}
+
+/// Shows a file of the app as the phone does, such as a letter, a table or a film: in Quick Look on an iPhone, and in
+/// another app on Android and on a computer. Returns whether something shows it. A PDF can be in the app, by `pdf`.
+pub async fn open_file(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref().to_owned();
+    let is_shown = ask_outside("open a file", |sender| {
+        if Headless::is_running() {
+            sender.send(test_files::open(&path));
+        } else {
+            platform::open_file(&path, sender);
+        }
+    });
+    is_shown.await.unwrap_or(false)
 }
 
 /// Lets the user send a text or a link to another app.

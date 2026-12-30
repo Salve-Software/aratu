@@ -460,7 +460,8 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
 
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
@@ -813,6 +814,53 @@ What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!(
 loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
+
+## microphone
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
+## pdf
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
 
 ## auth
 

@@ -2,8 +2,14 @@
 // process of the system, so this test answers in their place.
 #import "rows_test.h"
 
+// One that fills the screen takes the view of the app out of its window.
+static UIViewController *screenOverTheApp(void) {
+    UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+    return scene.keyWindow.rootViewController.presentedViewController;
+}
+
 static UIDocumentPickerViewController *picker(void) {
-    UIViewController *shown = aratuView().window.rootViewController.presentedViewController;
+    UIViewController *shown = screenOverTheApp();
     BOOL isPicker = [shown isKindOfClass:UIDocumentPickerViewController.class];
     return isPicker ? (UIDocumentPickerViewController *)shown : nil;
 }
@@ -63,4 +69,15 @@ static void runTests(void) {
     waitUntil(@"and none from who picks nothing", ^BOOL {
         return picker() == nil && elementLabeled(pick) != nil;
     });
+
+    tap(@"Look at a letter, As the phone shows it");
+    waitUntil(@"the phone shows a letter", ^BOOL {
+        UIViewController *shown = screenOverTheApp();
+        return [shown isKindOfClass:NSClassFromString(@"QLPreviewController")]
+            && !shown.isBeingPresented;
+    });
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        [screenOverTheApp() dismissViewControllerAnimated:YES completion:nil];
+    });
+    waitUntil(@"until the user has read it", ^BOOL { return screenOverTheApp() == nil; });
 }

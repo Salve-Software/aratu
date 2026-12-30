@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use aratu_system::{SoundNews, tell_players_with};
 use aratu_ui::{
     Headless, Sender, Signal, Timer, after_or_at_end, is_played, launch_number, listen_outside,
     signal_per_app, unowned,
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::event::Word;
 use crate::playback::Playback;
 use crate::{Player, platform, test_phone};
+
+static TELL: Mutex<Option<TellNews>> = Mutex::new(None);
 
 // One thing after the other is played with no moment between them for the music of another app.
 const PAUSE_BEFORE_LEAVING: Duration = Duration::from_millis(500);
@@ -27,6 +30,8 @@ pub(crate) enum News {
     MayGoOn,
     Stopped,
     Forgotten,
+    MicrophoneOpened,
+    MicrophoneClosed,
 }
 
 pub(crate) type TellNews = Arc<dyn Fn(News) + Send + Sync>;
@@ -52,6 +57,7 @@ enum Listener {
 struct Session {
     launch: u32,
     right: Right,
+    is_recording: bool,
     heard: Vec<Player>,
     leaving: Option<Timer>,
     listeners: Arc<Mutex<Vec<Sender<News>>>>,
@@ -131,13 +137,36 @@ pub(crate) fn join(player: Player) -> bool {
 }
 
 fn ask() {
+    tell_players_with(hear_of_phone);
     let tell = teller();
     if Headless::is_asked() {
         if test_phone::ask_to_be_heard(tell) {
             with_session(|session| session.right = Right::Granted);
         }
     } else if !is_played() {
-        platform::session::ask(tell);
+        *TELL.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+        platform::session::ask();
+    }
+}
+
+pub(crate) fn tell(news: News) {
+    let tell = TELL.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(tell) = tell {
+        tell(news);
+    }
+}
+
+fn hear_of_phone(news: SoundNews) {
+    let news = match news {
+        SoundNews::CallBegan => News::Interrupted,
+        SoundNews::CallEnded => News::MayGoOn,
+        SoundNews::MicrophoneOpened => News::MicrophoneOpened,
+        SoundNews::MicrophoneClosed => News::MicrophoneClosed,
+    };
+    if Headless::is_asked() {
+        test_phone::tell(news);
+    } else {
+        tell(news);
     }
 }
 
@@ -178,16 +207,32 @@ pub(crate) fn is_interrupted() -> bool {
     with_session(|session| session.right == Right::Interrupted)
 }
 
-fn hear(news: News) {
-    let heard = with_session(|session| {
-        session.right = match news {
+impl Session {
+    fn news_for_players(&mut self, news: News) -> Option<News> {
+        self.right = match news {
+            News::MicrophoneOpened => {
+                self.is_recording = true;
+                return Some(News::Interrupted);
+            }
+            News::MicrophoneClosed => {
+                self.is_recording = false;
+                return (self.right == Right::Granted).then_some(News::MayGoOn);
+            }
+            News::Interrupted | News::MayGoOn if self.right == Right::None => return None,
             News::Granted | News::MayGoOn => Right::Granted,
             News::Interrupted => Right::Interrupted,
             News::Stopped => Right::None,
             News::Forgotten => Right::Asked,
         };
-        session.heard.clone()
-    });
+        let is_too_early = self.is_recording && news == News::MayGoOn;
+        (!is_too_early).then_some(news)
+    }
+}
+
+fn hear(news: News) {
+    let (news, heard) =
+        with_session(|session| (session.news_for_players(news), session.heard.clone()));
+    let Some(news) = news else { return };
     if news == News::Forgotten {
         return ask();
     }
@@ -202,6 +247,6 @@ pub(crate) fn follow(player: Player, news: News) {
         News::Interrupted => player.change(Playback::interrupt),
         News::MayGoOn => player.change(Playback::go_on),
         News::Stopped => player.pause(),
-        News::Forgotten => {}
+        News::Forgotten | News::MicrophoneOpened | News::MicrophoneClosed => {}
     }
 }

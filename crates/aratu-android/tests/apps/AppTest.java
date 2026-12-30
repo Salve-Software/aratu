@@ -261,10 +261,12 @@ abstract class AppTest extends Instrumentation {
 
     protected void await(String what, long millis, BooleanSupplier condition) {
         long deadline = SystemClock.uptimeMillis() + millis;
-        while (!condition.getAsBoolean() && SystemClock.uptimeMillis() < deadline) {
+        boolean holds = condition.getAsBoolean();
+        while (!holds && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(100);
+            holds = condition.getAsBoolean();
         }
-        check(what, condition.getAsBoolean());
+        check(what, holds);
     }
 
     protected AccessibilityNodeInfo waitFor(String what, Supplier<AccessibilityNodeInfo> find) {

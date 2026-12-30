@@ -777,7 +777,7 @@ one that is shipped still does on the phone itself and in the home, as `http://p
 - `async .line() -> Result<Option<String>>`: Returns the next line of the body without its line break, or `None` at the end.
 - `accept_sockets_with(accept: impl Fn(&Request, WebSocket) -> Result<()>)`: Gives the server's end of every WebSocket of this thread to `accept`, for tests. What it spawns outlives the element that connects. Without it, every server is unreachable for a headless app.
 - `struct WebSocket`: An open WebSocket. Its clones are the same socket, which closes when the last one is dropped.
-- `WebSocket::async connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
+- `async WebSocket::connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
 - `.send(message: impl Into<Message>)`: Sends a message, after the ones before it. One sent after the end is lost.
 - `async .receive() -> Result<Option<Message>>`: Returns the next message, waiting for it, or `None` once either side closed the socket.
 - `.close()`: Closes the socket. What was already received can still be read.
@@ -1536,7 +1536,8 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
 
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
@@ -1569,6 +1570,7 @@ app for iPhones: `aratu docs sdks`.
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
+- `async open_file(path: impl AsRef<Path>) -> bool`: Shows a file of the app as the phone does, such as a letter, a table or a film: in Quick Look on an iPhone, and in another app on Android and on a computer. Returns whether something shows it. A PDF can be in the app, by `pdf`.
 - `share(text: &str)`: Lets the user send a text or a link to another app.
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
 - `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
@@ -1603,6 +1605,8 @@ app for iPhones: `aratu docs sdks`.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
+- `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
 - `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
 - `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.
@@ -1616,6 +1620,10 @@ app for iPhones: `aratu docs sdks`.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
+- `sound_session::set_played(is_played: bool) -> bool`: Lets the app be heard in place of other apps, or gives that back. Returns whether it is heard.
+- `sound_session::is_played() -> bool`
+- `sound_session::be_heard_beside_others()`: Lets short sounds be heard with the music of other apps, if nothing else was chosen yet.
+- `sound_session::forget()`: Begins anew after the system's server of sound did, which has forgotten all.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 
@@ -2167,6 +2175,8 @@ loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `p
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
 
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
 - `enum MediaButton { Play, Pause, Toggle, Next, Previous, Forward, Back, SeekTo(Duration) }`: A button outside of the app, on the lock screen, on headphones or in a car.
 - `struct NowPlaying`: What the lock screen, headphones and a car show of what plays.
 - `NowPlaying::new(title: impl Into<String>)`
@@ -2205,8 +2215,6 @@ app. Linux and Windows play nothing yet.
 - `.volume(volume: f32)`: Returns the sound as loud as this beside what else is heard, from 0 to 1.
 - `.play()`: Plays it, also while it is still heard from the last time.
 - `enum MediaSource { Url(Arc<str>), File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: What a player or a sound plays: an address, a file, or bytes that are in the app. A text with `://` in it is an address, and another one the path of a file.
-- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
-- `end_call()`: Ends the call of a headless app, for tests: what stopped for it goes on.
 - `load_with(answer: impl Fn(&MediaSource) -> Result<Duration, Error>)`: Answers for what the players of a headless app load, for tests: returns how long it is, or why it does not play. Without it everything is a minute long.
 - `now_playing() -> Option<NowPlaying>`: Returns what the lock screen shows of a headless app, for tests.
 - `played() -> Vec<MediaSource>`: Returns what a headless app has played so far, in the order in which each began, for tests.
@@ -2225,6 +2233,89 @@ app. Linux and Windows play nothing yet.
 - `.flex(share: ~f32)`: Takes a share of the room that is left, as `flex` does of any element.
 - `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
 - `.radius(radius: f32)`
+
+## microphone: What the user says, recorded into a file, in `aratu::microphone`, with the feature `microphone`
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
+- `enum Error { NotAllowed, Unavailable }`: Why nothing is recorded.
+- `permission() -> Permission`: Returns whether the user lets the app use the microphone. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to allow the microphone, if that is undecided. `Recorder::start` does so by itself.
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `struct Recorder`: Records what is said near the phone into a file, for as long as the app is in sight. It ends with the screen that made it, and what was not kept by `stop` is deleted then. What it returns is reactive.
+- `Recorder::new()`: Creates one while a screen is described. The microphone opens with `start`.
+- `async .start() -> Result<(), Error>`: Begins to record, or goes on after a pause. It asks for the permission if that is undecided. The music of other apps stands still for as long.
+- `.pause()`: Stands still until `start`.
+- `async .stop() -> Option<PathBuf>`: Ends the recording and returns its file, which is in the cache directory: AAC in an `m4a`, which both systems and browsers play. `None` if nothing was recorded.
+- `.discard()`: Ends the recording and deletes it.
+- `.state() -> RecorderState`
+- `.is_recording() -> bool`
+- `.time() -> Duration`: Returns how long the recording is, without its pauses.
+- `.level() -> f32`: Returns how loud it is now, from 0 to 1, twenty times in a second: for bars that move with a voice.
+- `enum RecorderState { Idle, Recording, Paused }`
+- `record_with(speak: impl Fn() -> Option<PathBuf>)`: Records for a headless app, for tests: returns a file with sound, of which the app gets a copy, or `None` for a phone that heard nothing. Without it each recording is an empty file.
+- `speak(level: f32)`: Speaks into the microphone of a headless app from now on, for tests, as loud as `level` says, from 0 to 1.
+
+## pdf: PDF documents, shown and read, in `aratu::pdf`, with the feature `pdf`
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
+
+- `enum Error { NotFound, Damaged, Locked, Unsupported }`: Why a document does not open.
+- `struct Document`: A PDF that is open. Copies of it are the same document, which is closed with the last of them.
+- `async Document::open(source: impl Into<PdfSource>) -> Result<Self, Error>`: Opens the document in a file, or in the bytes that a server sent.
+- `async Document::unlock(source: impl Into<PdfSource>, password: &str) -> Result<Self, Error>`: Opens a document with the password that the user gave, after `open` said `Error::Locked`.
+- `Document::blank(sizes: impl IntoIterator<Item = [f32; 2]>)`: Makes a document of white pages with these sizes, for tests.
+- `.pages() -> usize`
+- `.size_of(page: usize) -> [f32; 2]`: Returns the width and the height of a page as it is seen, in points of 1/72 inch, or of the last one if there are fewer. The first is number 0.
+- `async .picture(page: usize, width: u32) -> Option<Image>`: Draws a page as an image, so many pixels wide, as to share it or to keep a small one for a list.
+- `async .text_of(page: usize) -> String`: Returns the words on a page, as for a search. A page that was scanned has none, and Android tells them since version 15.
+- `enum PdfSource { File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: Where a PDF is: the path of a file, or bytes that are in the app, as those that a server sent.
+- `open_documents_with(open: impl Fn(&PdfSource, Option<&str>) -> Result<Document, Error>)`: Opens the documents of a headless app, for tests: gets where one is and the password, and returns it or why it does not open. Without it each has three white pages, unless its file is not there.
+- `pdf(document: &Document) -> PdfView`: Shows the pages of a document one under the other. It fills the element that it is in. A finger scrolls them, two zoom, and so do two quick taps. What is near is drawn again, so it is sharp.
+- `struct PdfView`
+- `.page(page: Signal<usize>)`: Tells a signal which page is in sight, from 0 on. Setting it goes to that page.
 
 ## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
 

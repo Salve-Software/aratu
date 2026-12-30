@@ -18,6 +18,10 @@ pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     });
 }
 
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    sender.send(path.exists() && ask_to_open(&path.to_string_lossy()));
+}
+
 fn ask_to_open(url: &str) -> bool {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("rundll32");

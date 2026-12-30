@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use aratu_system::text_of_framework;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{AnyThread, DefinedClass, class, define_class, msg_send, sel};
@@ -10,7 +11,6 @@ use objc2_core_foundation::CGSize;
 use objc2_foundation::{NSArray, NSError, NSNotification, NSString};
 
 use super::failure;
-use super::framework::text;
 use super::time::MediaTime;
 use crate::event::{Event, Loaded, Tell, Told};
 
@@ -70,7 +70,7 @@ define_class!(
             if self.is_of_this_player(notification) {
                 // SAFETY: the information of this notification has an error under this key.
                 let error: Option<Retained<NSError>> = unsafe {
-                    let key = text(c"AVPlayerItemFailedToPlayToEndTimeErrorKey");
+                    let key = text_of_framework(c"AVPlayerItemFailedToPlayToEndTimeErrorKey");
                     let information = notification.userInfo();
                     information.and_then(|all| msg_send![&*all, objectForKey: key])
                 };
@@ -103,7 +103,7 @@ impl Observer {
             ),
         ];
         for (name, selector) in of_items {
-            observer.listen_to(text(name), selector);
+            observer.listen_to(text_of_framework(name), selector);
         }
         observer
     }
@@ -180,7 +180,7 @@ impl Observer {
                 msg_send![&**player, reasonForWaitingToPlay],
             )
         };
-        let of_stalls = text(c"AVPlayerWaitingToMinimizeStallsReason");
+        let of_stalls = text_of_framework(c"AVPlayerWaitingToMinimizeStallsReason");
         let needs_more = reason.is_some_and(|reason| *reason == *of_stalls);
         match status {
             IS_PAUSED if self.ivars().is_told_to_play.load(Ordering::Relaxed) => {

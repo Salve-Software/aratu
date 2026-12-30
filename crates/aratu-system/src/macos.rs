@@ -32,6 +32,13 @@ pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     sender.send(is_open);
 }
 
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: `openURL:` takes a URL and returns whether it was opened.
+    let is_open = has_app(&url) && unsafe { msg_send![&*workspace(), openURL: &*url] };
+    sender.send(is_open);
+}
+
 pub(crate) fn can_open_url(url: &str) -> bool {
     apple::parse_url(url).is_some_and(|url| has_app(&url))
 }

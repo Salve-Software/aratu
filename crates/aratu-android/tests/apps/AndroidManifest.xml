@@ -31,6 +31,16 @@
                 <data android:mimeType="vnd.android.cursor.dir/event" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".LetterScreen"
+            android:exported="true"
+            android:label="A letter opener">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".PasswordKeeper"
             android:exported="true"
@@ -129,6 +139,12 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".MediaTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".MicrophoneTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PdfTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".CodesTest"

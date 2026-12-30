@@ -15,6 +15,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::time::Duration;
 
+use aratu_system::text_of_framework;
 use aratu_ui::NativeView;
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -25,15 +26,15 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use crate::engine::SystemEngine;
 use crate::event::{Error, Event, Tell};
 use crate::source::Place;
-use framework::{load_players, text};
+use framework::load_players;
 use observer::Observer;
 use time::MediaTime;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod session {
-    use crate::session::{News, TellNews};
+    use crate::session::{News, tell};
 
-    pub(crate) fn ask(tell: TellNews) {
+    pub(crate) fn ask() {
         tell(News::Granted);
     }
 
@@ -96,7 +97,9 @@ impl SystemEngine for Engine {
         // SAFETY: the classes have these methods, and the key takes a number.
         unsafe {
             let options = NSDictionary::from_slices(
-                &[text(c"AVURLAssetPreferPreciseDurationAndTimingKey")],
+                &[text_of_framework(
+                    c"AVURLAssetPreferPreciseDurationAndTimingKey",
+                )],
                 &[&*is_near],
             );
             let asset: Retained<AnyObject> =

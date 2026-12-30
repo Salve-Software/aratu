@@ -16,14 +16,16 @@ use crate::{command, sqlite};
 pub(crate) const DEFAULT_PROFILE: &str = "release";
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
 const PAINTER: &str = "aratu-raster";
-const BUILT_FOR_SIZE: [&str; 18] = [
+const BUILT_FOR_SIZE: [&str; 20] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
     "aratu-camera",
     "aratu-location",
     "aratu-media",
+    "aratu-microphone",
     "aratu-notifications",
+    "aratu-pdf",
     "aratu-push",
     "aratu-refresh",
     "aratu-shell",

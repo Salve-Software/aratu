@@ -10,12 +10,14 @@ use aratu::codes::{Code, CodeKind, QrGrid};
 use aratu::images::{Format, Size, blank, decode, draw, encode};
 use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
+use aratu::microphone::speak;
 use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
     Contact, Permission, Shared, answer_requests_with, appointments, copied, copied_image,
-    is_kept_awake, keep_appointments, open_urls_with, opened, pick_contacts_with, pick_files_with,
-    pick_photos_with, reviews_requested, save_files_with, saved_files, saved_photos, shared,
+    is_kept_awake, keep_appointments, open_urls_with, opened, opened_files, pick_contacts_with,
+    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
+    saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rect, Rgba, Time};
 use support::Arguments;
@@ -29,7 +31,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 3700.0);
+    app.set_size(390.0, 4120.0);
     app
 }
 
@@ -147,6 +149,28 @@ fn a_list_is_kept_if_the_user_wants_it() {
     app.tap("Keep a shopping list");
     app.settle();
     assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn a_letter_is_shown_by_the_phone() {
+    let mut app = open();
+    app.tap("Look at a letter");
+    app.settle();
+    let letter = opened_files().pop().expect("a letter");
+    assert!(fs::read_to_string(letter).is_ok_and(|text| text.starts_with("Dear Ana,")));
+}
+
+#[test]
+fn the_bill_is_read_page_by_page() {
+    let mut app = open();
+    app.tap("Read the bill");
+    app.settle();
+    app.tap("1 of 3");
+    app.settle();
+    assert!(app.find("2 of 3").is_some());
+    app.scroll_to("Page 3 of 3");
+    app.settle();
+    assert!(app.find("3 of 3").is_some());
 }
 
 #[test]
@@ -499,6 +523,30 @@ fn a_bell_rings_at_each_tap() {
     app.tap("Ring a bell");
     app.tap("Ring a bell");
     assert_eq!(played().len(), before + 2);
+}
+
+#[test]
+fn a_note_is_spoken_and_heard_while_the_sea_stands_still() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Play the sea");
+    app.settle();
+    speak(0.5);
+    app.tap("Record a note");
+    app.advance(3.0);
+    assert_eq!(count_heard(), 0, "nobody wants the sea in a note");
+    app.tap("Pause the note");
+    app.advance(2.0);
+    assert_eq!(count_heard(), 1);
+    assert!(app.find("Go on with the note").is_some() && app.find("0:03").is_some());
+    app.tap("Go on with the note");
+    app.advance(4.0);
+    app.tap("Keep the note");
+    app.settle();
+    assert!(app.find("Keep the note").is_none());
+    app.tap("Hear the note");
+    app.advance(1.0);
+    assert_eq!(count_heard(), 2);
 }
 
 #[test]

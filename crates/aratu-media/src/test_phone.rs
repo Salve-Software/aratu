@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use aratu_system::is_in_call;
 use aratu_ui::{Timer, after, is_online, launch_number, now, on_test_phone, unowned, untrack};
 
 use crate::MediaSource;
@@ -50,22 +51,6 @@ pub fn played() -> Vec<MediaSource> {
     on_test_phone(|phone: &mut Phone| phone.played.clone())
 }
 
-/// Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
-pub fn begin_call() {
-    on_test_phone(|phone: &mut Phone| {
-        phone.is_in_call = true;
-        phone.tell(News::Interrupted);
-    });
-}
-
-/// Ends the call of a headless app, for tests: what stopped for it goes on.
-pub fn end_call() {
-    on_test_phone(|phone: &mut Phone| {
-        phone.is_in_call = false;
-        phone.tell(News::MayGoOn);
-    });
-}
-
 /// Pulls out the headphones of a headless app, for tests, or begins the music of another app. Either stops
 /// what is heard of this one.
 pub fn pull_headphones() {
@@ -91,7 +76,6 @@ struct Phone {
     players: Vec<TestPlayer>,
     played: Vec<MediaSource>,
     last_number: u32,
-    is_in_call: bool,
     session: Option<TellNews>,
     outside: Option<(NowPlaying, TellPress)>,
 }
@@ -197,14 +181,19 @@ fn with_player<R: Default>(number: u32, f: impl FnOnce(&mut TestPlayer) -> R) ->
     })
 }
 
+pub(crate) fn tell(news: News) {
+    on_test_phone(|phone: &mut Phone| phone.tell(news));
+}
+
 pub(crate) fn ask_to_be_heard(tell: TellNews) -> bool {
+    let is_in_call = is_in_call();
     on_test_phone(|phone: &mut Phone| {
         phone.session = Some(tell);
-        if phone.is_in_call {
+        if is_in_call {
             phone.tell(News::Interrupted);
         }
-        !phone.is_in_call
-    })
+    });
+    !is_in_call
 }
 
 pub(crate) fn show_outside(what: &NowPlaying, tell: TellPress) {

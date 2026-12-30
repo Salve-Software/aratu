@@ -49,6 +49,8 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-lottie`        | Lottie files, taken apart into what moves and what changes    | ui, vector           |
 | `aratu-writing`       | texts with styles, as Markdown and HTML, and their field      | ui, components, text |
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
+| `aratu-microphone`    | records what the user says into a file                        | ui, system, android  |
+| `aratu-pdf`           | PDF documents: the pages, which the system draws, and a view of them | ui, system, android |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
 | `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |
 | `aratu-dylib`         | the framework as one library, for apps that reload            | aratu                |

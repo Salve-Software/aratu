@@ -58,9 +58,9 @@ The versions are the oldest that are supported. Purchases inside the app are mis
 - **Async.** Futures that run on the UI thread and are cancelled with the component that started
   them, background work, timers, HTTP through the system, streamed answers and WebSockets.
 - **Sound and film.** An episode that goes on out of sight, with its buttons on the lock screen, short
-  sounds, and films in a feed. A call, headphones and a lost network are dealt with.
+  sounds, films in a feed, and notes that the user speaks. A call, headphones and a lost network are dealt with.
 - **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
-  photos, files, contacts, the calendar, sign-in with the browser, the face or the finger of the user,
+  photos, files, PDF documents, contacts, the calendar, sign-in with the browser, the face or the finger of the user,
   secrets, and SQLite with queries that follow the data.
 - **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
   as clusters, ways and zones, and a camera that flies from place to place.
@@ -298,6 +298,8 @@ small scenes and in the list.
 | `aratu-location` | where the phone is, once or as it moves |
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
+| `aratu-microphone` | what the user says, recorded into a file |
+| `aratu-pdf` | PDF documents, page by page |
 | `aratu-charts` | charts of lines, areas, bars and parts |
 | `aratu-lottie` | animations of Lottie files |
 | `aratu-writing` | texts with styles, and the field in which they are written |

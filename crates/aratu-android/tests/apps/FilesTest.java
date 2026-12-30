@@ -37,6 +37,12 @@ public final class FilesTest extends ServicesTest {
         press(KeyEvent.KEYCODE_BACK);
         waitFor("the app", this::rowToPick);
         check("who picks nothing is back in the app", true);
+
+        open("Look at a letter");
+        openWith("A letter opener");
+        waitFor("the letter", () -> overTheApp(
+                node -> textOf(node).equals("Dear Ana, the boat is ready.")));
+        check("another app reads a letter that it is shown", true);
     }
 
     private AccessibilityNodeInfo rowToPick() {
