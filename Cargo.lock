@@ -73,7 +73,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -213,7 +213,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -231,7 +231,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -353,7 +353,7 @@ dependencies = [
  "aratu-vector",
  "crc32fast",
  "png",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "zune-jpeg",
 ]
 
@@ -377,7 +377,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -387,7 +387,7 @@ dependencies = [
  "aratu-damage",
  "aratu-ui",
  "aratu-vector",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -423,7 +423,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -450,7 +450,7 @@ dependencies = [
  "raw-window-handle",
  "raw-window-metal",
  "rustc-hash 2.1.5",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -465,7 +465,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -475,7 +475,7 @@ dependencies = [
  "aratu-damage",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -505,7 +505,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -595,7 +595,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "winit",
 ]
 
@@ -708,7 +708,7 @@ dependencies = [
  "bytemuck",
  "naga",
  "raw-window-handle",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -725,7 +725,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -736,7 +736,7 @@ dependencies = [
  "aratu-scene",
  "bytemuck",
  "pollster",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "wgpu",
 ]
 
@@ -969,7 +969,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -1480,7 +1480,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "windows",
 ]
 
@@ -1604,7 +1604,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "windows-link 0.100.0",
 ]
 
@@ -1884,7 +1884,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "unicode-ident",
 ]
 
@@ -2875,9 +2875,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.158"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -3123,11 +3123,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.27"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
- "thiserror-impl 2.0.27",
+ "thiserror-impl 2.0.24",
 ]
 
 [[package]]
@@ -3143,14 +3143,13 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.27"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "unicode-ident",
 ]
 
 [[package]]
@@ -3609,7 +3608,7 @@ dependencies = [
  "rustc-hash 1.1.0",
  "scopeguard",
  "smallvec",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-linux-android-bsd",
@@ -3698,7 +3697,7 @@ dependencies = [
  "scopeguard",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.27",
+ "thiserror 2.0.24",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
