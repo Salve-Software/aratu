@@ -1,8 +1,8 @@
 # ADR-0078: Android screens as surfaces that the system moves
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-29
-**Version:** 1.9
+**Date:** 2026-12-23, amended 2026-12-30
+**Version:** 1.10
 
 ---
 
@@ -24,7 +24,8 @@ which `aratu-raster` is (ADR-0077).
 **A scene is a stack of groups, and a group is a grid of tiles** (`aratu-surfaces`). The layers of a
 scene that stay where they are go together. One that moves, scrolls or fades leads a group of its
 own, with the layers that move along with it. Each group is a surface with a position, a crop and an
-opacity, so a frame in which a group only moves draws nothing.
+opacity, so a frame in which a group only moves draws nothing. The opacity goes in steps of 1/255
+(version 1.10): a screen with 8 bits a channel cannot show finer ones, and each cost a transaction.
 
 A tile is as wide as the window and a quarter as tall. It is nothing, one color in a part of it,
 which takes no memory, or a buffer around what is painted in it. The color behind the whole scene is

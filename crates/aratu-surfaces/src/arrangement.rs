@@ -16,6 +16,7 @@ use crate::space::{ClipOfLeader, Space};
 use crate::view::{View, pixels_of};
 use masked::Cover;
 
+const LEVELS: f32 = 255.0;
 const MOST_GROUPS: usize = 100;
 
 // Layers that stay are told apart by the group that moves under them, if there is one.
@@ -267,7 +268,7 @@ impl Arrangement {
                     position: fit.position,
                     scale: fit.scale,
                     crop: fit.before(&seen),
-                    opacity: place.opacity,
+                    opacity: (place.opacity * LEVELS).round() / LEVELS,
                 };
                 (place, motion.scrolls, clip_of_leader)
             }
