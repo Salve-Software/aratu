@@ -12,10 +12,10 @@ use aratu_layout::Axis;
 use aratu_reactive::{Ignorable, Signal, context, on_cleanup, provide};
 
 use crate::element::lists::overlay;
-use crate::element_ref::element_ref;
+use crate::element_ref::{ElementRef, element_ref};
 use crate::host::gestures::pans::PanAxis;
 use crate::host::gestures::touched::HitTest;
-use crate::host::row_places::axis_of;
+use crate::host::row_places::{are_side_by_side, flow_of, runs_against_the_app};
 use crate::{Element, Phrase, Spring, is_right_to_left};
 use carrier::{Carrier, ListOfRows};
 use words::Move;
@@ -34,7 +34,7 @@ impl Element {
     /// Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one
     /// passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
     pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
-        let carrier = Carrier::new(false, move |from, to| {
+        let carrier = Carrier::new(None, move |from, to| {
             on_move(from.index, to.index);
         });
         self.carried_by(&Rc::new(carrier)).0
@@ -64,10 +64,14 @@ impl Element {
         let Some(row) = context::<RowHandle>() else {
             return self;
         };
-        let axis = match axis_of(row.list.element) {
-            _ if row.carrier.is_of_a_board() => PanAxis::Any,
-            Some(Axis::Horizontal) => PanAxis::Horizontal,
-            _ => PanAxis::Vertical,
+        let flow = flow_of(row.list.element);
+        let is_grid = flow.is_some_and(|flow| flow.is_grid);
+        let axis = if is_grid || row.carrier.ways_out.is_some() {
+            PanAxis::Any
+        } else if flow.is_some_and(|flow| flow.axis == Axis::Horizontal) {
+            PanAxis::Horizontal
+        } else {
+            PanAxis::Vertical
         };
         self.on_pan(axis, move |pan| row.carrier.take(&row.list, row.index, pan))
     }
@@ -107,7 +111,9 @@ impl Carrier {
     fn row(self: &Rc<Self>, list: &Rc<ListOfRows>, index: Signal<usize>) -> Element {
         let [handled, dragged, hidden, left] = [(); 4].map(|()| Rc::clone(self));
         let [held_in, taken_from] = [(); 2].map(|()| Rc::clone(list));
-        self.welcome(list, index);
+        if let Some(ways) = self.ways_out {
+            (ways.welcome)(self, list, index);
+        }
         provide(RowHandle {
             carrier: handled,
             list: held_in,
@@ -129,30 +135,25 @@ impl Carrier {
         list: &Rc<ListOfRows>,
         index: Signal<usize>,
     ) -> Element {
-        let is_level = axis_of(list.element) == Some(Axis::Horizontal);
-        let of_list = || (Rc::clone(self), Rc::clone(list));
+        let element = list.element;
         let row = [false, true].into_iter().fold(row, |row, is_forward| {
-            let (carrier, list) = of_list();
+            let (carrier, list) = (Rc::clone(self), Rc::clone(list));
             let step = move || carrier.step(&list, index, is_forward);
-            row.accessibility_action(move || name_of_step(is_level, is_forward), step)
+            row.accessibility_action(move || name_of_step(element, is_forward), step)
         });
-        if !self.is_of_a_board() {
-            return row;
+        match self.ways_out {
+            None => row,
+            Some(ways) => (ways.offer_lists)(self, row, list, index),
         }
-        let aside = [(Move::ToListBefore, false), (Move::ToListAfter, true)];
-        aside.into_iter().fold(row, |row, (name, is_forward)| {
-            let (carrier, list) = of_list();
-            let step = move || carrier.step_aside(&list, index, is_forward);
-            row.accessibility_action(move || name.text(), step)
-        })
     }
 }
 
-fn name_of_step(is_level: bool, is_forward: bool) -> &'static str {
-    match (is_level, is_forward != (is_level && is_right_to_left())) {
+fn name_of_step(list: ElementRef, is_forward: bool) -> &'static str {
+    let goes_left = is_right_to_left() != runs_against_the_app(list);
+    match (are_side_by_side(list), is_forward) {
         (false, false) => Phrase::MoveUp.text(),
         (false, true) => Phrase::MoveDown.text(),
-        (true, false) => Move::Left.text(),
-        (true, true) => Move::Right.text(),
+        _ if is_forward == goes_left => Move::Left.text(),
+        _ => Move::Right.text(),
     }
 }

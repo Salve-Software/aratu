@@ -14,7 +14,7 @@ use crate::{after, clock, timer};
 const PATIENCE: Duration = Duration::from_millis(250);
 
 impl Carrier {
-    pub(super) fn fitted_to_its_list(&self, held: Held) -> Held {
+    pub(super) fn fit_to_list(&self, held: Held) -> Held {
         let list = self.list(held.list);
         let row = list.and_then(|list| row_of(list.element, held.index));
         let Some(ground) = row.and_then(ground_of).filter(|ground| ground.row.w > 0.0) else {
@@ -59,9 +59,13 @@ impl Carrier {
         if let Some(content) = self.content.take() {
             content.freeze(&[]);
         }
-        if !self.is_board {
-            return self.put_down();
+        match self.ways_out {
+            Some(ways) => (ways.lose)(self, held),
+            None => self.put_down(),
         }
+    }
+
+    pub(super) fn wait_for_another_list(self: &Rc<Self>, held: Held) {
         let carrier = Rc::clone(self);
         timer::at(clock::now() + PATIENCE, move || {
             let is_sinking = carrier.sunk.is_alive() && carrier.sunk.get_untracked() > 0.0;

@@ -37,6 +37,7 @@ mod paste;
 mod phrases;
 mod place;
 mod reorder;
+mod resumable;
 mod resume;
 mod rich;
 mod root;
@@ -201,6 +202,9 @@ pub use phrases::Phrase;
 #[doc(hidden)]
 pub use phrases::words_of_user;
 pub use reorder::{Board, Slot};
+#[doc(hidden)]
+pub use resumable::KeptAsk;
+pub use resumable::{Resumable, resumable, step};
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]

@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 import dev.aratu.AratuDelegate;
+import dev.aratu.KeptAsk;
 
 import java.util.function.Consumer;
 
@@ -31,16 +32,20 @@ final class SignIn {
         this.onDone = onDone;
     }
 
-    static void start(Activity activity, String url, String scheme, Consumer<String> onDone) {
+    static void start(Activity activity, String url, String scheme, KeptAsk ask,
+            Consumer<String> onDone) {
         AratuDelegate app = AratuDelegate.of(activity);
         SignIn signIn = new SignIn(app, onDone);
-        app.interceptLinks(scheme, signIn.onLink);
+        app.interceptLinks(scheme, ask, signIn.onLink);
+        if (signIn.isDone) {
+            return;
+        }
         Bundle extras = new Bundle();
         extras.putBinder(CUSTOM_TAB, null);
         extras.putBoolean(AUTH_TAB, true);
         extras.putString(REDIRECT_SCHEME, scheme);
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).putExtras(extras);
-        app.startForResult(intent, signIn::returned);
+        app.startForResult(intent, ask, null, null, (result, note) -> signIn.returned(result));
     }
 
     private void returned(Intent result) {

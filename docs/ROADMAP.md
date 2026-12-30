@@ -156,7 +156,8 @@ The goals beyond the phases:
   they leave (ADR-0027, ADR-0042)
 - [x] Rows put in order by holding and dragging them, or by a handle (ADR-0086)
 - [x] Rows that go from one list to another, as the cards of a board do, and zones that take them (ADR-0162)
-- [ ] Grids, of which only the cells near sight are there, and cells put in order by hand
+- [x] Grids, of which only the cells near sight are there, and cells put in order by hand (ADR-0163)
+- [x] Headers of any list, that stay at the top while the list changes and its rows are measured (ADR-0164)
 - [x] Drags that a list shares with what is around it, as a sheet that rests at several heights
   (ADR-0087)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
@@ -375,6 +376,8 @@ The goals beyond the phases:
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
   (ADR-0129)
+- [x] Tasks that begin again if Android ends the app while the user takes a photo, picks a file or signs in, with what
+  they chose (`resumable`, ADR-0165)
 - [x] PDF documents in the app: pages that a finger scrolls and zooms, pictures of them and their words
   (`aratu-pdf`), and other files in the viewer of the phone (`open_file`, ADR-0161); not tried on a phone yet
 - [ ] Text in a PDF that is selected and searched, its links, and forms that are filled in

@@ -13,6 +13,7 @@ import android.util.Log;
 import android.view.WindowManager;
 
 import dev.aratu.AratuDelegate;
+import dev.aratu.KeptAsk;
 
 import java.io.File;
 import java.util.function.Consumer;
@@ -78,7 +79,7 @@ final class SystemServices {
     }
 
     static void addToCalendar(Activity activity, String[] texts, long[] times, boolean isAllDay,
-            Consumer<Boolean> onDone) {
+            KeptAsk ask, Consumer<Boolean> onDone) {
         Intent intent = new Intent(Intent.ACTION_INSERT, Events.CONTENT_URI)
                 .putExtra(Events.TITLE, texts[0])
                 .putExtra(Events.EVENT_LOCATION, texts[1])
@@ -86,8 +87,9 @@ final class SystemServices {
                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, times[0])
                 .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, times[1])
                 .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, isAllDay);
-        boolean[] isShown = {false};
-        AratuDelegate.of(activity).startForResult(intent, back -> onDone.accept(isShown[0]));
+        boolean[] isShown = {ask != null && ask.isAgain};
+        AratuDelegate.of(activity).startForResult(intent, ask, null, null,
+                (back, note) -> onDone.accept(isShown[0]));
         isShown[0] = true;
     }
 

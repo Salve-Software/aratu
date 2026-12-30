@@ -19,7 +19,8 @@ pub enum AccessRole {
     TabBar = 8,
 }
 
-/// An accessibility element, measured in pixels. `parent` is the index of what holds it.
+/// An accessibility element, measured in pixels. `parent` is the index of what holds it. A list has a
+/// `table`, of so many rows and columns, and what is in it is in a `cell`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: i32,
@@ -29,8 +30,8 @@ pub struct AccessItem {
     pub frame: [i32; 4],
     pub scroll: [i32; 2],
     pub selection: [i32; 2],
-    pub row_count: Option<i32>,
-    pub row_index: Option<i32>,
+    pub table: Option<[i32; 2]>,
+    pub cell: Option<[i32; 2]>,
     pub label: String,
     pub value: String,
     pub role_name: &'static str,
@@ -59,10 +60,12 @@ impl AccessItem {
         [self.label.clone(), self.value.clone(), names, role_name]
     }
 
-    pub(crate) fn numbers(&self) -> [jint; 14] {
+    pub(crate) fn numbers(&self) -> [jint; 16] {
         let [left, top, right, bottom] = self.frame;
         let [scroll_offset, max_scroll_offset] = self.scroll;
         let [anchor, cursor] = self.selection;
+        let [rows, columns] = self.table.unwrap_or([NONE; 2]);
+        let [row, column] = self.cell.unwrap_or([NONE; 2]);
         [
             self.id,
             self.role as jint,
@@ -76,8 +79,10 @@ impl AccessItem {
             max_scroll_offset,
             anchor,
             cursor,
-            self.row_count.unwrap_or(NONE),
-            self.row_index.unwrap_or(NONE),
+            rows,
+            columns,
+            row,
+            column,
         ]
     }
 }

@@ -120,6 +120,9 @@
         android:name=".LinksTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".MeanwhileTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".DeviceTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
@@ -139,6 +142,9 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".BoardTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".AlbumTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".MediaTest"

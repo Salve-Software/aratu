@@ -300,6 +300,24 @@ list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
 An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
 holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
 
+A grid is a list with `columns`, or with `columns_at_least(110.0)` for as many as fit, more on a tablet. All that
+a list does is for it too: only the cells near sight are built, they go to their new places as others come, and
+they are put in order when it is `reorderable`. A line is as tall as the tallest cell in it, and a photo is a
+square by `aspect_ratio(1.0)`:
+
+```rust
+list_of(photos, |photo| photo.id, photo_cell).columns_at_least(110.0).gap(3.0)
+```
+
+People by letter, messages by day and photos by month are one list, in which the headers are entries like the
+others. `headers` tells which ones they are. `sticky_headers` keeps the last one at the top, and in a grid each has
+a line for itself. `aratu docs album` has photos by month:
+
+```rust
+let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry::Month(_)));
+list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -316,12 +334,15 @@ one on a tab do so by themselves.
 - `one_of<T: Clone + PartialEq>(state: ~T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
 - `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
-- `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.
+- `.headers(is_header: impl Fn(usize) -> bool)`: Tells which rows are headers, for `sticky_headers`. Each takes a whole line of a list that has `columns`. All rows are asked for whenever the list changes.
+- `.sticky_headers()`: Keeps the last of the `headers` that went by at the top of the list, until the next one comes.
 - `.anchored(anchor: ~Option<Anchor>)`: Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
 - `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes. The row of an item that went reads nothing more, so that `items[index.get()]` needs no check.
 - `.kinds<K: Hash>(kind: impl Fn(usize) -> K)`: Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is used again for others of its kind only, so that what is in it does not have to be built again.
 - `.scroll_indicator(color: Rgba)`: Shows a scroll indicator while the content scrolls.
 - `.scroll_indicator_across(color: Rgba)`: Shows one for the other way of a `both_ways`, while its content goes that way.
+- `.columns(columns: ~usize)`: Shows the rows of a list side by side, this many in a line, as the cells of a grid. A `gap` is on all sides of them, and a line is as tall as the tallest cell in it.
+- `.columns_at_least(points: f32)`: Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet and on a phone that is turned.
 - `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
@@ -569,9 +590,30 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
+
 - `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. One that is spawned while an element is described, or in an `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 - `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
 - `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
+- `resumable<F: Future<Output = ()>>(name: &str, task: impl Fn() -> F) -> Resumable`: Describes a task that outlives the process of the app: Android may end it while the user takes a photo for it. The task begins again as it is described, and has what the user chose. `name` is its own.
+- `struct Resumable`: A task that `start` begins, and that begins again if the system ended the app before it was done.
+- `.start()`: Begins the task, unless it runs. It ends with the element that it was described in.
+- `.is_running() -> bool`: Returns whether the task runs. Reactive.
+- `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
@@ -998,9 +1040,9 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
 - `enum BarIcons { AsTheSystem, Light, Dark }`: The icons that a phone draws over an app: the clock and the signs at the top, and the buttons at the bottom.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32>, column: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
-- `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right.
+- `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32>, columns: u32 }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right. A list has `rows` and a grid `columns`, which the `index` and `column` of an element are of.
 - `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
@@ -1561,6 +1603,9 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
 `false` if nothing on the phone can. None of them needs a permission.
 
+All that opens another app is best asked for in a `resumable`, as Android may end this one meanwhile:
+`aratu docs async`.
+
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
 version 17 has one at a time, with the number that is tapped and no addresses.
@@ -1841,10 +1886,10 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
-`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
-by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
-`show_code`.
+`open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
+a `resumable`: `aratu docs async`. `Camera` is a live one in a screen of yours, and needs `request_permission` first.
+With the feature `codes` it reads QR codes and bar codes, by `on_code`. A test has no camera: it takes photos by
+`take_photos_with`, and holds a code before it by `show_code`.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -2388,7 +2433,8 @@ In a test the server is that of `respond_with` or `respond_after`, `advance` let
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
-`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`. The user may take a while there, and
+Android may end the app: sign in with a `resumable`, of `async`, with the secret of the request in a `step`.
 
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.

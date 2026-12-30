@@ -9,6 +9,7 @@ import android.provider.OpenableColumns;
 import android.util.Log;
 
 import dev.aratu.AratuDelegate;
+import dev.aratu.KeptAsk;
 
 import java.io.File;
 import java.io.IOException;
@@ -30,7 +31,7 @@ final class Documents {
     private Documents() {}
 
     static void pick(Activity activity, String[] kinds, boolean areSeveral, String folder,
-            Consumer<String[]> onPicked) {
+            KeptAsk ask, Consumer<String[]> onPicked) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*")
@@ -39,7 +40,7 @@ final class Documents {
             String[] types = Arrays.stream(kinds).map(Documents::typeOf).toArray(String[]::new);
             intent.putExtra(Intent.EXTRA_MIME_TYPES, types);
         }
-        AratuDelegate.of(activity).startForResult(intent, result -> {
+        AratuDelegate.of(activity).startForResult(intent, ask, null, null, (result, note) -> {
             List<Uri> files = PickedFiles.of(result);
             inBackground(() -> onPicked.accept(
                     copyAll(activity.getContentResolver(), files, new File(folder))));
@@ -81,13 +82,13 @@ final class Documents {
         return own.isEmpty() || own.equals("..") || own.equals(".") ? ANY_NAME : own;
     }
 
-    static void save(Activity activity, String path, Consumer<Uri> onSaved) {
+    static void save(Activity activity, String path, KeptAsk ask, Consumer<Uri> onSaved) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(SharedFiles.typeOf(path))
                 .putExtra(Intent.EXTRA_TITLE, new File(path).getName());
-        AratuDelegate.of(activity).startForResult(intent,
-                result -> write(activity, path, result, onSaved), LateSave.class, path);
+        AratuDelegate.of(activity).startForResult(intent, ask, path, LateSave.class,
+                (result, saved) -> write(activity, saved, result, onSaved));
     }
 
     static void write(

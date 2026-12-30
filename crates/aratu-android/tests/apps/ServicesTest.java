@@ -12,6 +12,7 @@ abstract class ServicesTest extends AppTest {
     private static final long SCROLL_MILLIS = 700;
     // A screen that comes back is empty for a moment, and what was scrolled past does not come again.
     private static final long LOOK_MILLIS = 200;
+    private static final long LEAVING_MILLIS = 1_500;
 
     protected ServicesTest() {
         super("dev.aratu.services");
@@ -61,6 +62,14 @@ abstract class ServicesTest extends AppTest {
             row = row.getParent();
         }
         check("a row takes the click", row != null);
+    }
+
+    protected String endProcess() {
+        String process = shell("pidof " + app);
+        SystemClock.sleep(LEAVING_MILLIS);
+        shell("am kill " + app);
+        check("the system ends the process meanwhile", shell("pidof " + app).isEmpty());
+        return process;
     }
 
     // The system asks which app it is, or whether it is the one of the last time: "Complete action using Aratu tests".

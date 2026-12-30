@@ -90,6 +90,24 @@ list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
 An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
 holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
 
+A grid is a list with `columns`, or with `columns_at_least(110.0)` for as many as fit, more on a tablet. All that
+a list does is for it too: only the cells near sight are built, they go to their new places as others come, and
+they are put in order when it is `reorderable`. A line is as tall as the tallest cell in it, and a photo is a
+square by `aspect_ratio(1.0)`:
+
+```rust
+list_of(photos, |photo| photo.id, photo_cell).columns_at_least(110.0).gap(3.0)
+```
+
+People by letter, messages by day and photos by month are one list, in which the headers are entries like the
+others. `headers` tells which ones they are. `sticky_headers` keeps the last one at the top, and in a grid each has
+a line for itself. `aratu docs album` has photos by month:
+
+```rust
+let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry::Month(_)));
+list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -170,6 +188,22 @@ again. What a tap or another handler spawns goes on to its end, also when its sc
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
+
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 
 ## languages
 
@@ -479,6 +513,9 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
 `false` if nothing on the phone can. None of them needs a permission.
 
+All that opens another app is best asked for in a `resumable`, as Android may end this one meanwhile:
+`aratu docs async`.
+
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
 version 17 has one at a time, with the number that is tapped and no addresses.
@@ -662,10 +699,10 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 
 ## camera
 
-`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
-by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
-`show_code`.
+`open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
+a `resumable`: `aratu docs async`. `Camera` is a live one in a screen of yours, and needs `request_permission` first.
+With the feature `codes` it reads QR codes and bar codes, by `on_code`. A test has no camera: it takes photos by
+`take_photos_with`, and holds a code before it by `show_code`.
 
 ## codes
 
@@ -881,7 +918,8 @@ Other files, as a table or a letter, are for `open_file(path).await`, of `system
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
-`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`. The user may take a while there, and
+Android may end the app: sign in with a `resumable`, of `async`, with the secret of the request in a `step`.
 
 ## biometrics
 

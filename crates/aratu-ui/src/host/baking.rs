@@ -436,7 +436,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         return false;
     }
     let Some(Due {
-        trajectories,
+        mut trajectories,
         scrolling,
         drawn,
     }) = what_is_due()
@@ -452,6 +452,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     }
     if !scrolling.is_empty() {
         mount_ahead(scene);
+        trajectories.retain(|(signal, ..)| signal.is_alive());
     }
     let paths = paths_of(scene, (&trajectories, &scrolling), &recorders);
     let Some((mut paths, moving)) = paths else {

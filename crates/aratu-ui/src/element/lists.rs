@@ -16,7 +16,10 @@ use crate::back::WayBack;
 use crate::element_ref::ElementRef;
 use crate::headless::device::is_iphone;
 use crate::heights::Heights;
+use crate::heights::cells::Columns;
+use crate::host::cells::Grid;
 use crate::host::edge_watch::{Edge, EdgeWatch};
+use crate::host::pinned::Sticky;
 use crate::{Insets, IntoItems};
 
 /// What dragging the content of a scroll element does to the soft keyboard.
@@ -132,10 +135,23 @@ pub(crate) struct RowSpec {
     pub(crate) kinds: Option<Keys>,
     pub(crate) keep_items: bool,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
-    pub(crate) headers: Option<Rc<[usize]>>,
-    pub(crate) sticky: bool,
+    pub(crate) grid: Option<&'static Grid>,
+    pub(crate) sticky: Option<&'static Sticky>,
     pub(crate) anchor: Prop<Option<Anchor>>,
     pub(crate) reordered: Option<ElementRef>,
+}
+
+impl RowSpec {
+    fn take_heights(&mut self) -> Prop<Heights> {
+        std::mem::replace(&mut self.heights, Prop::Fixed(Heights::default()))
+    }
+
+    pub(crate) fn change_heights(&mut self, change: impl Fn(Heights) -> Heights + 'static) {
+        self.heights = match self.take_heights() {
+            Prop::Fixed(heights) => Prop::Fixed(change(heights)),
+            Prop::Reactive(heights) => Prop::Reactive(Box::new(move || change(heights()))),
+        };
+    }
 }
 
 /// A column that scrolls vertically.
@@ -216,10 +232,7 @@ pub fn list<Kind>(
     row_height: f32,
     row: impl Fn(Signal<usize>) -> Element + 'static,
 ) -> Element {
-    let uniform = move |count| Heights::Uniform {
-        count,
-        height: row_height,
-    };
+    let uniform = move |count| Heights::uniform(count, row_height);
     virtualized(count.into_prop().0, uniform, row)
 }
 
@@ -245,12 +258,7 @@ pub fn measured_list<Kind>(
     );
     virtualized(
         count.into_prop().0,
-        move |count| {
-            Heights::Measured(crate::heights::measured::MeasuredHeights::new(
-                count,
-                estimated_height,
-            ))
-        },
+        move |count| Heights::measured(count, estimated_height),
         row,
     )
 }
@@ -273,8 +281,8 @@ pub(crate) fn virtualized<T: 'static>(
             kinds: None,
             keep_items: false,
             build: Rc::new(row),
-            headers: None,
-            sticky: false,
+            grid: None,
+            sticky: None,
             anchor: Prop::Fixed(None),
             reordered: None,
         });
@@ -306,9 +314,28 @@ impl Element {
         self
     }
 
-    /// Keeps the header of the current section at the top of a `section_list`.
+    /// Tells which rows are headers, for `sticky_headers`. Each takes a whole line of a list that has
+    /// `columns`. All rows are asked for whenever the list changes.
+    pub fn headers(self, is_header: impl Fn(usize) -> bool + 'static) -> Self {
+        self.with_rows("headers", |rows| {
+            let is_header = Rc::new(is_header);
+            let (of_kind, heights) = (Rc::clone(&is_header), rows.take_heights().reader());
+            let kinds = Rc::new(move |index| u64::from(of_kind(index)));
+            rows.kinds.get_or_insert(kinds);
+            rows.heights = Prop::Reactive(Box::new(move || {
+                let heights = heights();
+                let headers = (0..heights.count()).filter(|index| is_header(*index));
+                let headers = headers.collect();
+                heights.with_headers(headers)
+            }));
+        })
+    }
+
+    /// Keeps the last of the `headers` that went by at the top of the list, until the next one comes.
     pub fn sticky_headers(self) -> Self {
-        self.with_rows("sticky_headers", |rows| rows.sticky = true)
+        self.with_rows("sticky_headers", |rows| {
+            rows.sticky = Some(&Sticky::OF_HEADERS);
+        })
     }
 
     /// Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and
@@ -342,6 +369,42 @@ impl Element {
     pub fn scroll_indicator_across(self, color: Rgba) -> Self {
         self.with_scroll("scroll_indicator_across", |scroll| {
             scroll.indicator_across = Some(color);
+        })
+    }
+
+    /// Shows the rows of a list side by side, this many in a line, as the cells of a grid. A `gap` is on
+    /// all sides of them, and a line is as tall as the tallest cell in it.
+    pub fn columns<Kind>(self, columns: impl IntoProp<usize, Kind>) -> Self {
+        let columns = columns.into_prop().0;
+        self.in_lines(
+            "columns",
+            match columns {
+                Prop::Fixed(columns) => Prop::Fixed(Columns::Number(columns)),
+                Prop::Reactive(read) => Prop::Reactive(Box::new(move || Columns::Number(read()))),
+            },
+        )
+    }
+
+    /// Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet
+    /// and on a phone that is turned.
+    pub fn columns_at_least(self, points: f32) -> Self {
+        assert!(points > 0.0, "a column is wider than nothing");
+        self.in_lines("columns_at_least", Prop::Fixed(Columns::AtLeast(points)))
+    }
+
+    fn in_lines(self, method: &str, columns: Prop<Columns>) -> Self {
+        self.with_rows(method, |rows| {
+            rows.grid = Some(&Grid::OF_COLUMNS);
+            match columns {
+                Prop::Fixed(columns) => {
+                    rows.change_heights(move |heights| heights.in_columns(columns));
+                }
+                Prop::Reactive(columns) => {
+                    let heights = rows.take_heights().reader();
+                    let heights = move || heights().in_columns(columns());
+                    rows.heights = Prop::Reactive(Box::new(heights));
+                }
+            }
         })
     }
 

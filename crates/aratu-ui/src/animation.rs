@@ -402,6 +402,7 @@ pub(crate) fn has_baked() -> bool {
 pub(crate) fn trajectories() -> Vec<(Signal<f32>, Trajectory, f64)> {
     RUNNING.with_borrow(|running| {
         let moving = running.iter().filter(|animation| animation.needs_frames());
+        let moving = moving.filter(|animation| animation.signal.is_alive());
         moving
             .map(|animation| (animation.signal, animation.course, animation.elapsed))
             .collect()

@@ -26,6 +26,7 @@ import android.view.WindowManager;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -38,6 +39,7 @@ import java.util.function.Consumer;
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
     private static final String LINK_BESIDE_A_NOTIFICATION = "link";
+    private static final String AWAITED_LINK = "dev.aratu.awaited_link";
     private static final int LIGHT_ICONS = 1;
     private static final int DARK_ICONS = 2;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
@@ -139,6 +141,8 @@ public final class AratuDelegate {
         links = new Links(app);
         if (state == null) {
             links.open(linkOf(activity.getIntent()));
+        } else {
+            links.await(state.getString(AWAITED_LINK));
         }
         preferences = new UserPreferences(activity, asyncHandler, this::reportConfiguration);
         reportConfiguration();
@@ -265,9 +269,12 @@ public final class AratuDelegate {
         requests.answerPermissions(code, names, answers);
     }
 
-    /** Gives the links with this scheme to the consumer instead of the app, until that is stopped. */
-    public void interceptLinks(String scheme, Consumer<String> onLink) {
-        links.intercept(scheme, onLink);
+    /**
+     * Gives the links with this scheme to the consumer instead of the app, until that is stopped. With an ask,
+     * one that comes only to the next process waits there until it is asked for again.
+     */
+    public void interceptLinks(String scheme, KeptAsk ask, Consumer<String> onLink) {
+        links.intercept(scheme, ask, onLink);
     }
 
     /** Opens the app with the links again, unless others intercept them by now. */
@@ -281,16 +288,18 @@ public final class AratuDelegate {
     }
 
     /**
-     * Starts an activity whose result is not lost if the system ends the process meanwhile. The next
-     * process gives it to a new object of the class, with the argument.
+     * Starts an activity whose result is not lost if the system ends the process meanwhile. Who asks again
+     * by the same name in the next process gets it, and a new object of the class does at once. The note
+     * comes with it. The ask or the class may be null.
      */
-    public void startForResult(Intent intent, Consumer<Intent> onResult,
-            Class<? extends LateResult> late, String argument) {
-        requests.startForResult(intent, onResult, late, argument);
+    public void startForResult(Intent intent, KeptAsk ask, String note,
+            Class<? extends LateResult> late, BiConsumer<Intent, String> onResult) {
+        requests.startForResult(intent, ask, note, late, onResult);
     }
 
     void saveRequests(Bundle state) {
         requests.save(state);
+        state.putString(AWAITED_LINK, links.awaited());
     }
 
     /** Asks for the permissions that are missing, and tells whether all of them are given. */

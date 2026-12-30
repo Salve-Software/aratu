@@ -8,7 +8,9 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
-use aratu_ui::{Headless, ReplySender, Written, ask_outside, ask_outside_as, is_taped, note_files};
+use aratu_ui::{
+    Headless, ReplySender, Written, ask_outside, ask_outside_as, is_taped, note_files, step,
+};
 
 use crate::{cache_directory, platform, test_files};
 
@@ -31,20 +33,20 @@ async fn pick(kinds: &[&str], are_several: bool) -> Vec<PathBuf> {
             platform::pick_files(kinds, are_several, sender);
         }
     };
-    ask_for_files("pick files", pick).await
+    step(|| ask_for_files("pick files", pick)).await
 }
 
 /// Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns
 /// whether they did.
 pub async fn save_file(path: impl AsRef<Path>) -> bool {
-    let is_saved = ask_outside("save a file", |sender| {
+    let save = |sender: ReplySender<bool>| {
         if Headless::is_running() {
             sender.send(test_files::save(path.as_ref()));
         } else {
             platform::save_file(path.as_ref(), sender);
         }
-    });
-    is_saved.await.unwrap_or(false)
+    };
+    step(|| async { ask_outside("save a file", save).await.unwrap_or(false) }).await
 }
 
 fn names_in_the_folder_of_the_app(files: &[PathBuf]) -> Vec<u8> {

@@ -97,6 +97,14 @@ impl Nodes {
         self.has_rearranged |= (self.tree).compute(root, [width, height], scale, contents);
     }
 
+    // How far a row reaches in what holds it, once it is laid out.
+    #[inline]
+    pub(super) fn end_along(&self, node: usize, axis: Axis) -> Option<f32> {
+        let [right, bottom] = self.tree.end(node);
+        let end = axis.component(right, bottom);
+        end.is_finite().then(|| end.max(1.0))
+    }
+
     pub(super) fn note_size(&mut self, node: usize) {
         if self.measured.contains_key(&node) {
             self.resized.push(node);
@@ -253,12 +261,10 @@ impl Host {
 
     pub(super) fn set_layout_style(&mut self, node: usize, style: Style) {
         if self.nodes.tree.style(node) != style {
-            let gap = style.gaps()[style.direction as usize].max(0.0);
             if let Some(pane) = self.panes.of_node.get(node)
                 && let Some(rows) = &mut self.panes[pane].rows
-                && rows.gap != gap
+                && rows.take_gaps(&style)
             {
-                rows.gap = gap;
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_ui::{Headless, ReplySender, ask_outside};
+use aratu_ui::{Headless, ReplySender, ask_outside, step};
 use serde::{Deserialize, Serialize};
 
 use crate::platform;
@@ -34,14 +34,14 @@ pub async fn pick_contacts() -> Vec<Contact> {
 }
 
 async fn pick(are_several: bool) -> Vec<Contact> {
-    let picked = ask_outside("pick contacts", |sender: ReplySender<Vec<Contact>>| {
+    let pick = |sender: ReplySender<Vec<Contact>>| {
         if Headless::is_running() {
             sender.send(picked_in_test(are_several));
         } else {
             platform::pick_contacts(are_several, sender);
         }
-    });
-    picked.await.unwrap_or_default()
+    };
+    step(|| async { ask_outside("pick contacts", pick).await.unwrap_or_default() }).await
 }
 
 /// Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.

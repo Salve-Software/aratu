@@ -1,5 +1,6 @@
 //! The samples. Each has a file, which is also what `aratu docs` prints with its topic.
 
+mod album;
 mod board;
 mod cards;
 mod chart;
@@ -44,10 +45,11 @@ const fn sample(name: &'static str, build: fn() -> Element) -> Sample {
     Sample { name, build }
 }
 
-pub(crate) const SAMPLES: [Sample; 31] = [
+pub(crate) const SAMPLES: [Sample; 32] = [
     sample("Poster", poster::sample),
     sample("Rows", rows::sample),
     sample("Board", board::sample),
+    sample("Album", album::sample),
     sample("Form", form::sample),
     sample("Sign in", sign_in::sample),
     sample("Phone number", phone_number::sample),

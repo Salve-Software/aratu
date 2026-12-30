@@ -20,7 +20,7 @@ own is for what there is not.
 | `flex` | maxWidth: .infinity, layoutPriority | weight, Modifier.weight | Expanded, Flexible | flex, flex: 1 | flex-grow, flex: 1 | |
 | `shrink` | fixedSize | | | flexShrink | flex-shrink | |
 | `wrap` | FlowLayout | FlowRow, FlowColumn | Wrap | flexWrap | flex-wrap | |
-| | LazyVGrid, LazyHGrid, Grid, GridItem | LazyVerticalGrid, GridCells | GridView, SliverGrid | numColumns | grid, display: grid, grid-template-columns | There is no grid. A few cells are a row that wraps, and many a `list` whose rows have a `row` of cells. |
+| `columns` | LazyVGrid, LazyHGrid, Grid, GridItem | LazyVerticalGrid, GridCells | GridView, SliverGrid | numColumns | grid, display: grid, grid-template-columns | Of any list: `list_of(…).columns(3)`, or `columns_at_least(110.0)` for as many as fit. A few cells are a row that wraps. |
 | `reverse` | | | | | row-reverse, column-reverse, order | |
 | `size` | frame | Modifier.size | SizedBox, ConstrainedBox, BoxConstraints | | | In points, with a point: `48.0`. |
 | `width_fraction` | containerRelativeFrame | fillMaxWidth | FractionallySizedBox, double.infinity | width: '100%' | width: 100%, percent, percentage, %, vw | A share from 0 to 1, and not a text such as `"50%"`. |
@@ -38,7 +38,7 @@ own is for what there is not.
 | `horizontal_scroll` | | horizontalScroll, LazyRow | | horizontal | overflow-x | A long one is `list(…).horizontal()`. |
 | `list_of` | List | LazyColumn, RecyclerView | ListView, ListView.builder, SliverList | FlatList, VirtualizedList, FlashList | ul, virtual list | `list` and `measured_list` give a row its index, for tens of thousands of rows. |
 | `each` | ForEach, Identifiable | items, itemsIndexed, forEach | map toList, ValueKey, Key | map, key, keyExtractor, renderItem | | The child gets a signal of its item, to be read where it is shown. |
-| `section_list` | Section, pinnedViews | stickyHeader | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | |
+| `headers` | Section, pinnedViews | stickyHeader, GridItemSpan | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | With `sticky_headers` they stay at the top of the list. |
 | `paged` | PageTabViewStyle, scrollTargetBehavior | HorizontalPager, VerticalPager | PageView, PageController | pagingEnabled, carousel, snapToInterval | scroll-snap, scroll-snap-type | |
 | `in_sight` | onScrollVisibilityChange, onDisappear | onVisibilityChanged, onFirstVisible | VisibilityDetector | onViewableItemsChanged, viewabilityConfig | IntersectionObserver, checkVisibility | It is asked of an `element_ref`, which `reference` gives to the element: `let is_seen = film.in_sight(0.5);`. |
 | `near_end` | infinite scroll, onScrollTargetVisibilityChange | LazyPagingItems, Paging | | onEndReached, onEndReachedThreshold | IntersectionObserver | An `effect` that reads the signal loads what comes next. |
@@ -184,6 +184,8 @@ own is for what there is not.
 | `rotation` | rotationEffect, .degrees | rotate, rotationZ | Transform.rotate, RotationTransition | rotate: '45deg' | rotate, deg, degrees | It is in radians, and not in degrees. |
 | `Curve` | timingCurve | CubicBezierEasing, FastOutSlowInEasing | Curves, Cubic | Easing, Easing.bezier | cubic-bezier, transition-timing-function | |
 | `spawn` | task, Task, async let | rememberCoroutineScope, launch, viewModelScope, produceState | FutureBuilder, StreamBuilder, async | async await, Promise, useQuery, Suspense | | A handler is no `async` function: it starts one. A future ends with the screen that started it. |
+| `resumable` | BGContinuedProcessingTask, NSUserActivity | registerForActivityResult, rememberLauncherForActivityResult, ActivityResultLauncher, onActivityResult | retrieveLostData | getPendingResultAsync, react-native-image-picker | | A task that begins again if Android ended the app while the user took a photo for it, with that photo. |
+| `step` | | | | | step.do, Workflows, durable execution | What comes of a part of a `resumable`, kept until that is done. |
 | `fetch` | URLSession, Alamofire | Retrofit, OkHttp, Ktor | http.get, Dio | axios, XMLHttpRequest | fetch | On Android the app asks for `android.permission.INTERNET` in `[package.metadata.aratu.android]`. |
 | `is_online` | NWPathMonitor, Reachability | ConnectivityManager, registerDefaultNetworkCallback, NetworkCapabilities | connectivity_plus, Connectivity, checkConnectivity | NetInfo, useNetInfo, isConnected | navigator.onLine, online, offline | For what a screen says, and not to refuse a request: the system is wrong at times. |
 | `wait_for_network` | waitsForConnectivity | NetworkType.CONNECTED, setRequiredNetworkType | | networkMode, NetInfo.addEventListener, onlineManager | background sync, SyncManager | `fetch(request).wait_for_network()` is sent once there is a network. |
