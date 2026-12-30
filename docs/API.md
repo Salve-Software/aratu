@@ -1603,6 +1603,9 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
 `false` if nothing on the phone can. None of them needs a permission.
 
+All that opens another app is best asked for in a `resumable`, as Android may end this one meanwhile:
+`aratu docs async`.
+
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
 version 17 has one at a time, with the number that is tapped and no addresses.
@@ -1883,10 +1886,10 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
-`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
-by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
-`show_code`.
+`open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
+a `resumable`: `aratu docs async`. `Camera` is a live one in a screen of yours, and needs `request_permission` first.
+With the feature `codes` it reads QR codes and bar codes, by `on_code`. A test has no camera: it takes photos by
+`take_photos_with`, and holds a code before it by `show_code`.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -2430,7 +2433,8 @@ In a test the server is that of `respond_with` or `respond_after`, `advance` let
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
-`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`. The user may take a while there, and
+Android may end the app: sign in with a `resumable`, of `async`, with the secret of the request in a `step`.
 
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.

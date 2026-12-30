@@ -571,6 +571,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
 | show places on a map, a way or a zone               | feature `maps`: `map`, `pins`, `line`, `area`        | `samples`      |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
+| have the photo, also if Android ended the app       | `resumable`, `step`                                  | `services`     |
 | show a PDF in the app                               | feature `pdf`: `Document`, `pdf`                     | `services`     |
 | show another file, as a table or a letter           | `system::open_file`                                  | `services`     |
 | let the user choose one of their contacts           | `system::pick_contact`                               | `services`     |

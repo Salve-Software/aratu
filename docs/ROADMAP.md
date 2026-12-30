@@ -376,6 +376,8 @@ The goals beyond the phases:
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
   (ADR-0129)
+- [x] Tasks that begin again if Android ends the app while the user takes a photo, picks a file or signs in, with what
+  they chose (`resumable`, ADR-0165)
 - [x] PDF documents in the app: pages that a finger scrolls and zooms, pictures of them and their words
   (`aratu-pdf`), and other files in the viewer of the phone (`open_file`, ADR-0161); not tried on a phone yet
 - [ ] Text in a PDF that is selected and searched, its links, and forms that are filled in
