@@ -63,6 +63,23 @@ fn words_that_only_a_material_was_behind_are_told() {
     assert_eq!(seen_on(Phone::MoreContrast, bar(true)), []);
 }
 
+#[cfg(target_vendor = "apple")]
+#[test]
+fn words_are_judged_on_the_tint_of_a_material() {
+    let words_on = |page_color: Rgba, tint: Rgba| {
+        look(&mut shown(move || {
+            let sea = column().height(200.0).padding(20.0).background(page_color);
+            let bar = row().padding(12.0).material(Material::GLASS.tint(tint));
+            let words = text("Now playing").color(Rgba::WHITE);
+            page().child(sea.child(bar.child(words)))
+        }))
+    };
+    let [light, dark] = [Rgba::WHITE, Rgba::BLACK];
+    assert_eq!(words_on(light, dark), []);
+    let findings = words_on(dark, light);
+    assert_eq!(rules_of(&findings), [Rule::UnreadableText], "{findings:?}");
+}
+
 fn waves(change: fn(Animation) -> Animation) -> impl FnOnce() -> Element {
     move || {
         let time = signal(0.0);

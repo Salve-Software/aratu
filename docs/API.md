@@ -999,7 +999,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
 - `.are_system_bars_hidden() -> bool`: Returns whether the app hides the bars of the phone. A picture has no home indicator then.
 - `.status_bar_icons() -> BarIcons`: Returns how the phone draws the clock and the signs in its status bar, by what the app shows under them.
-- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
+- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, of a material there is only its tint, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
 - `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them: also those that scroll, which have no label.
