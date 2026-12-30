@@ -24,8 +24,9 @@ There are many machines with Linux, and none of their jobs ever lost its turn.
 ### A script tells what a change can reach
 
 `scripts/plan.py` finds the crate of each file, and the crates that are built with it: by their dependencies, by the
-features that an app names, and by the system. Folders called `apple`, `uikit` or `android` are of one system, and
-tests are in no app. What it does not know, and what decides how everything is built, is checked for all.
+features that an app names, and by the system. Folders called `apple`, `uikit` or `android` are of one system. Tests
+and `Headless`, which they run in, are in no app. What it does not know, and what decides how everything is built, is
+checked for all.
 
 | Changed | Macs | Counted |
 | --- | ---: | --- |
