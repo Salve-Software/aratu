@@ -60,8 +60,8 @@ The versions are the oldest that are supported. Purchases inside the app are mis
 - **Sound and film.** An episode that goes on out of sight, with its buttons on the lock screen, short
   sounds, and films in a feed. A call, headphones and a lost network are dealt with.
 - **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
-  photos, files, sign-in with the browser, the face or the finger of the user, secrets, and SQLite with
-  queries that follow the data.
+  photos, files, contacts, the calendar, sign-in with the browser, the face or the finger of the user,
+  secrets, and SQLite with queries that follow the data.
 - **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
   as clusters, ways and zones, and a camera that flies from place to place.
 - **Charts.** Lines, areas, bars, parts of a whole and small lines, from the items of the app: with round
