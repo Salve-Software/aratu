@@ -4,7 +4,7 @@ members = ["crates/*", "examples/*", "bench/frames", "bench/rivals/*"]
 exclude = ["bench/build"]
 
 [workspace.package]
-version = "0.0.0-dev"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
