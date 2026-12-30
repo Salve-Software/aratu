@@ -1,3 +1,4 @@
+mod album;
 mod board;
 mod cards;
 mod chart;
