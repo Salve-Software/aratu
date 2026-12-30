@@ -4,8 +4,10 @@ use std::time::Duration;
 
 use aratu::auth::sign_in_with;
 use aratu::biometrics::{Method, authenticate_with, set_method};
-use aratu::camera::take_photos_with;
-use aratu::images::{Format, Size, blank, decode, encode};
+use aratu::camera::{show_code, take_photos_with};
+use aratu::canvas::Path as Shape;
+use aratu::codes::{Code, CodeKind, QrGrid};
+use aratu::images::{Format, Size, blank, decode, draw, encode};
 use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::net::{Response, respond_after};
@@ -15,7 +17,7 @@ use aratu::system::{
     is_kept_awake, keep_appointments, open_urls_with, opened, pick_contacts_with, pick_files_with,
     pick_photos_with, reviews_requested, save_files_with, saved_files, saved_photos, shared,
 };
-use aratu::{AppState, Date, Error, Headless, Rgba, Time};
+use aratu::{AppState, Date, Error, Headless, Rect, Rgba, Time};
 use support::Arguments;
 
 use super::people::visit_of_tomorrow;
@@ -27,7 +29,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 3400.0);
+    app.set_size(390.0, 3700.0);
     app
 }
 
@@ -104,9 +106,11 @@ fn photo_of_test() -> PathBuf {
     photo
 }
 
-fn pictures(app: &Headless) -> usize {
+const CODES_SHOWN: usize = 2;
+
+fn photos_shown(app: &Headless) -> usize {
     let layers = app.scene().layers().iter();
-    layers.map(|layer| layer.pictures.len()).sum()
+    layers.map(|layer| layer.pictures.len()).sum::<usize>() - CODES_SHOWN
 }
 
 #[test]
@@ -117,7 +121,7 @@ fn the_photos_that_are_chosen_are_shown() {
     app.tap("Choose up to 6 photos");
     app.settle();
     assert!(app.find("3 chosen").is_some());
-    assert_eq!(pictures(&app), 3);
+    assert_eq!(photos_shown(&app), 3);
 }
 
 #[test]
@@ -217,7 +221,7 @@ fn the_photo_that_is_taken_is_shown() {
     answer_requests_with(Permission::Granted);
     app.tap("Take a photo");
     app.settle();
-    assert_eq!(pictures(&app), 1);
+    assert_eq!(photos_shown(&app), 1);
 }
 
 #[test]
@@ -320,7 +324,53 @@ fn the_viewfinder_shows_the_last_photo_that_it_took() {
     take_photos_with(move || Some(photo.clone()));
     app.tap("Take a photo");
     app.settle();
-    assert_eq!(pictures(&app), 1);
+    assert_eq!(photos_shown(&app), 1);
+}
+
+#[test]
+fn the_viewfinder_tells_a_code_that_comes_into_view() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Open the viewfinder");
+    app.settle();
+    show_code(Code::new(CodeKind::Itf, "14012345678905"));
+    app.settle();
+    assert!(app.find("14012345678905").is_some());
+}
+
+fn photo_of_a_code(text: &str) -> PathBuf {
+    let grid = QrGrid::new(text).expect("a code");
+    let side = (grid.size() + 8) as f32;
+    let photo = draw([side; 2], 5.0, |canvas| {
+        canvas.fill(&Shape::rect(Rect::new(0.0, 0.0, side, side)), Rgba::WHITE);
+        for at in 0..grid.size().pow(2) {
+            let [x, y] = [at % grid.size(), at / grid.size()];
+            if grid.is_dark([x, y]) {
+                let [left, top] = [x, y].map(|place| place as f32 + 4.0);
+                canvas.fill(&Shape::rect(Rect::new(left, top, 1.0, 1.0)), Rgba::BLACK);
+            }
+        }
+    });
+    let file = Headless::directory().join("code.png");
+    fs::create_dir_all(Headless::directory()).expect("the disk of the phone");
+    fs::write(&file, encode(&photo, Format::Png).expect("a PNG")).expect("a file");
+    file
+}
+
+#[test]
+fn a_photo_is_searched_for_codes() {
+    let mut app = open();
+    let photo = photo_of_a_code("https://tide.example/7");
+    pick_photos_with(move |_| vec![photo.clone()]);
+    app.tap("Read the codes in a photo");
+    app.settle();
+    assert!(app.find("https://tide.example/7").is_some());
+
+    let without = photo_of_test();
+    pick_photos_with(move |_| vec![without.clone()]);
+    app.tap("Read the codes in a photo");
+    app.settle();
+    assert!(app.find("No code is in it").is_some());
 }
 
 #[test]
