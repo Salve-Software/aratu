@@ -50,7 +50,9 @@ that a new project gets each file of `examples/starter`.
 
 ### Positive
 
-- The first thing that somebody sees of Aratu is what it is for, and it is measured on their own device.
+- The first thing that somebody sees of Aratu is what it is for, and it is measured on their own device. On 2026-12-30
+  it was 0.1 ms in the simulator with iOS 27.0, and 0.1 to 0.3 ms in the emulator with Android 17, both on an M4. No
+  phone was tried.
 - An app may show what its frames take, or write it down.
 
 ### Negative
@@ -60,6 +62,14 @@ that a new project gets each file of `examples/starter`.
   place of 3.87 for Android, as it ships. An app that shows no image is as small as before once the screen is gone.
 - The rate is not that of the screen. On one with 60 Hz it says 120, as there is work for so many.
 - The time is that of the thread of the app. What the system does to put the layers together is not in it.
+
+## Prior Art
+
+- A new app of Expo has screens to throw away too, and a script that does it: `npm run reset-project`, in
+  [Next steps](https://docs.expo.dev/get-started/next-steps/). Here they are one file and its folder.
+- [`FrameTiming`](https://api.flutter.dev/flutter/dart-ui/FrameTiming-class.html) of Flutter and
+  [`FrameMetrics`](https://developer.android.com/reference/android/view/FrameMetrics) of Android tell an app what each
+  of its frames took, by a callback. Here any part of the app asks for the last one.
 
 ## References
 
