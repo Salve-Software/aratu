@@ -175,6 +175,26 @@ pub(crate) fn row_count(list: ElementRef) -> usize {
     of_list(list, |places| places.rows.heights.count()).unwrap_or(0)
 }
 
+pub(crate) fn runs_against_the_app(list: ElementRef) -> bool {
+    let is_turned = |host: &Host| {
+        let pane = host.scroller_of(list.target()?)?;
+        Some(host.runs_against_the_app(pane, Axis::Horizontal))
+    };
+    read(is_turned).unwrap_or(false)
+}
+
+fn of_rows<T>(list: ElementRef, read_it: impl FnOnce(Axis, &Rows) -> T) -> Option<T> {
+    let list = list.target()?;
+    read(|host| {
+        let pane = &host.panes[host.scroller_of(list)?];
+        Some(read_it(pane.way.axis, pane.rows.as_deref()?))
+    })
+}
+
+pub(crate) fn are_side_by_side(list: ElementRef) -> bool {
+    of_rows(list, |axis, _| axis == Axis::Horizontal).unwrap_or(false)
+}
+
 pub(crate) fn corner_of_row(list: ElementRef, index: usize) -> Option<[f32; 2]> {
     let list = list.target()?;
     read(|host| {

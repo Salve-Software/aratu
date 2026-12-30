@@ -9,8 +9,8 @@ use aratu_shell::Appearance;
 
 use super::carrier::{Carrier, Held, ListOfRows};
 use crate::element::decoration::Shadow;
-use crate::host::row_places::Ground;
-use crate::{Element, appearance, column, one_of};
+use crate::host::row_places::{Ground, runs_against_the_app};
+use crate::{Element, appearance, column, is_right_to_left, one_of};
 
 const LIFTED_SCALE: f32 = 1.03;
 const SHRINKS: f32 = 0.7;
@@ -37,6 +37,11 @@ impl Carrier {
             .opacity(move || 1.0 - sunk.get())
             .accessibility_hidden();
         let content = self.content_of_row(list, held).grow(1.0);
+        let content = match (runs_against_the_app(list.element), is_right_to_left()) {
+            (false, _) => content,
+            (true, false) => content.right_to_left(),
+            (true, true) => content.left_to_right(),
+        };
         let light = (appearance() == Appearance::Dark).then(|| {
             let light = card(ground).rounded(held.ground);
             light.background(move || Rgba::WHITE.with_opacity(LIGHT_IN_THE_DARK * rise.get()))

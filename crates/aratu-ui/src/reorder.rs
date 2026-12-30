@@ -12,10 +12,10 @@ use aratu_layout::Axis;
 use aratu_reactive::{Ignorable, Signal, context, on_cleanup, provide};
 
 use crate::element::lists::overlay;
-use crate::element_ref::element_ref;
+use crate::element_ref::{ElementRef, element_ref};
 use crate::host::gestures::pans::PanAxis;
 use crate::host::gestures::touched::HitTest;
-use crate::host::row_places::axis_of;
+use crate::host::row_places::{are_side_by_side, axis_of, runs_against_the_app};
 use crate::{Element, Phrase, Spring, is_right_to_left};
 use carrier::{Carrier, ListOfRows};
 use words::Move;
@@ -129,12 +129,12 @@ impl Carrier {
         list: &Rc<ListOfRows>,
         index: Signal<usize>,
     ) -> Element {
-        let is_level = axis_of(list.element) == Some(Axis::Horizontal);
+        let element = list.element;
         let of_list = || (Rc::clone(self), Rc::clone(list));
         let row = [false, true].into_iter().fold(row, |row, is_forward| {
             let (carrier, list) = of_list();
             let step = move || carrier.step(&list, index, is_forward);
-            row.accessibility_action(move || name_of_step(is_level, is_forward), step)
+            row.accessibility_action(move || name_of_step(element, is_forward), step)
         });
         if !self.is_of_a_board() {
             return row;
@@ -148,11 +148,12 @@ impl Carrier {
     }
 }
 
-fn name_of_step(is_level: bool, is_forward: bool) -> &'static str {
-    match (is_level, is_forward != (is_level && is_right_to_left())) {
+fn name_of_step(list: ElementRef, is_forward: bool) -> &'static str {
+    let goes_left = is_right_to_left() != runs_against_the_app(list);
+    match (are_side_by_side(list), is_forward) {
         (false, false) => Phrase::MoveUp.text(),
         (false, true) => Phrase::MoveDown.text(),
-        (true, false) => Move::Left.text(),
-        (true, true) => Move::Right.text(),
+        _ if is_forward == goes_left => Move::Left.text(),
+        _ => Move::Right.text(),
     }
 }

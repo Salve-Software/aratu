@@ -337,6 +337,7 @@ fn a_row_with_margins_is_lifted_and_lands_without_a_jump() {
     let at_the_right = 300.0 - 10.0 - 6.0;
     expect_no_jump_with_margins(false, column, 6.0);
     expect_no_jump_with_margins(true, column, at_the_right);
+    expect_no_jump_with_margins(false, || column().right_to_left(), at_the_right);
 }
 
 fn expect_no_jump_with_margins(is_app_mirrored: bool, around: fn() -> Element, left: f32) {
