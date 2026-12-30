@@ -1,7 +1,7 @@
 //! Counts the instructions that a frame takes, which are the same on each run and on any machine of a
 //! kind, as its time is not. `scripts/cost.py` compares two commits with it.
 //!
-//!     cargo run --release -p frame-cost -- [--on nothing|surfaces|layers] [--cold] [<part of a name>…]
+//!     cargo run --release -p frame-cost -- [--on nothing|surfaces|layers] [--cold] [<part of a name>|<crate>…]
 //!
 //! With `--cold`, on a Mac, it counts cycles, and each frame finds nothing in the caches, as after a rest.
 
@@ -14,9 +14,16 @@ mod system;
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 
-use cases::CASES;
-use features::FEATURES;
+use cases::{CASES, Case};
+use features::{CHARTS, MAPS, STYLED_TEXTS};
 use system::System;
+
+const OF_CRATES: [(&str, &[Case]); 4] = [
+    ("aratu-ui", CASES),
+    ("aratu-charts", CHARTS),
+    ("aratu-maps", MAPS),
+    ("aratu-writing", STYLED_TEXTS),
+];
 
 fn main() -> ExitCode {
     let mut wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -36,8 +43,10 @@ fn main() -> ExitCode {
         None => System::all(),
     };
     for system in systems {
-        for case in CASES.iter().chain(FEATURES) {
-            let is_wanted = |word: &String| case.name.contains(word.as_str());
+        let of_each =
+            |(of, cases): (&'static str, &'static [Case])| cases.iter().map(move |case| (of, case));
+        for (of, case) in OF_CRATES.into_iter().flat_map(of_each) {
+            let is_wanted = |word: &String| word == of || case.name.contains(word.as_str());
             if !(wanted.is_empty() || wanted.iter().any(is_wanted)) {
                 continue;
             }

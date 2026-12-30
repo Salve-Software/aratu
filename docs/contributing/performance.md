@@ -39,10 +39,13 @@ device, OS, build, date and command, and lives in `docs/benchmarks/`.
 ## A frame does not get dearer unseen
 
 Each pull request is compared with the commit that it began from: the instructions of a frame of the screens in
-`bench/frames`, alone and with the painter of Android, and the size of a small app for each phone (ADR-0155).
+`bench/frames`, alone and with the painter of Android, and the size of a small app (ADR-0155). Only what the change can
+make dearer is counted, a comment tells what did become so, and a version is counted in full, against the last one
+(ADR-0166).
 
 - **Before a push:** `python3 -B scripts/cost.py frames develop`, two minutes on a Mac. With a part of a name, as in
-  `frames develop scrolls`, only those screens are counted.
+  `frames develop scrolls`, only those screens are counted, and with that of a crate, as in `frames develop
+  aratu-charts`, only those that it has.
 - **With nothing in the caches**, as after a rest: `python3 -B scripts/cost.py cold develop`, on a Mac. It tells cycles,
   which move by up to 10% by themselves, so nobody has to pass it. On the day it was written a text that went along
   with its element read six parts of the memory. No instruction told that, and it was 28% of the cycles of 100 tiles
