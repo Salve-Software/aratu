@@ -268,6 +268,7 @@ mod tests {
         files.filter(|file| file.contains(name)).collect()
     }
 
+    // By their names: cargo tells of them as they are done, and an app may be done before the crate that it uses.
     fn build(app: &Path) -> Vec<(String, bool)> {
         let mut cargo = Command::new("cargo");
         cargo.args(["build", "--offline", "--message-format", "json"]);
@@ -282,7 +283,8 @@ mod tests {
             let is_fresh = message["fresh"].as_bool()?;
             Some((message["target"]["name"].as_str()?.to_owned(), is_fresh))
         });
-        artifacts.collect()
+        let by_name: BTreeSet<_> = artifacts.collect();
+        by_name.into_iter().collect()
     }
 
     #[test]
