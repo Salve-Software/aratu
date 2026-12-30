@@ -131,6 +131,9 @@
         android:name=".MediaTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".CodesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".PeopleTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
