@@ -27,6 +27,9 @@ so a button of the theme that is not seen lies under it and gives it room. UIKit
 control, so another theme makes another one. Everywhere else, and in `Headless`, it is a drawn button that reads
 the clipboard as it is tapped.
 
+`icon_only` is for a place beside a field, since version 1.1: the icon of the system in a circle, and elsewhere a
+`round_button` with `icons::PASTE`. A screen reader says "Paste".
+
 **What the system wants to see is given to it.** It judges a tap by what is drawn: how much of the control is
 covered, how clear it is, whether its words can be read on what is behind them. The names for that are in the
 libraries of iOS 18.3, and no documentation has them. So nothing of the app is drawn over the control, and a

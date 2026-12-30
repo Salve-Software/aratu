@@ -394,7 +394,8 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
@@ -1397,6 +1398,7 @@ or a `button`, has its padding.
 - `struct PasteButton`
 - `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
 - `.small()`
+- `.icon_only()`: Shows an icon in a circle in place of the word, as beside a field. A screen reader says the word.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
@@ -1582,7 +1584,7 @@ or a `button`, has its padding.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
-- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
+- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PASTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. For a user who asked for more contrast, texts have at least 7:1 on the colors they are on, and borders 3:1, as WCAG has it. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`

@@ -134,7 +134,8 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
