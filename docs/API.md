@@ -998,6 +998,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
+- `Headless::set_slow_disk(is_slow: bool)`: Has what a `FirstAnswer` waits for come after the first frame, as on a phone with a slow disk, in the apps that this thread opens from then on.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
 - `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.

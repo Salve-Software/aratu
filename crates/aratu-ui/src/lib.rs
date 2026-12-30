@@ -135,7 +135,7 @@ pub use first_answer::FirstAnswer;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
-    folder_of_test, has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard,
+    folder_of_test, has_slow_disk, launch_number, on_test_phone, set_test_clipboard,
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]

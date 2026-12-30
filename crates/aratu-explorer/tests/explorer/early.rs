@@ -143,7 +143,7 @@ fn a_list_that_is_called_empty_before_the_disk_was_read_is_told() {
                assert!(app.find(\"No notes yet\").is_none(), \"nobody knows that yet\");\n}";
     assert!(found.test.contains(end), "{report}");
     assert!(
-        found.test.contains("aratu::database::delay_first_rows();"),
+        found.test.contains("Headless::set_slow_disk(true);"),
         "{report}"
     );
     let report = told(|| open(|| notes(true)));

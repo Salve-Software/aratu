@@ -1,11 +1,12 @@
 //! Waits a moment for what another thread knows, so that it is there in the frame which needs it.
 
 use std::fmt;
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::Headless;
-use crate::headless::device::has_slow_disk;
+use crate::headless::device::hold_back;
 use crate::root::is_opening;
 use crate::tape::{fact_of_now, is_played};
 
@@ -27,12 +28,17 @@ enum State<T> {
 pub struct FirstAnswer<T> {
     state: Mutex<State<T>>,
     arrived: Condvar,
+    held_back: Mutex<Option<Receiver<()>>>,
 }
 
 impl<T> fmt::Debug for FirstAnswer<T> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         out.debug_struct("FirstAnswer").finish_non_exhaustive()
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn longest_wait() -> Duration {
@@ -48,7 +54,8 @@ fn longest_wait() -> Duration {
 impl<T> FirstAnswer<T> {
     /// Makes one for the UI thread, which waits, and for the thread that answers, which gets a clone of the `Arc`.
     pub fn new() -> Arc<Self> {
-        let state = if has_slow_disk() {
+        let held_back = hold_back();
+        let state = if held_back.is_some() {
             State::Late
         } else {
             State::Awaited
@@ -56,17 +63,23 @@ impl<T> FirstAnswer<T> {
         Arc::new(Self {
             state: Mutex::new(state),
             arrived: Condvar::new(),
+            held_back: Mutex::new(held_back),
         })
     }
 
     fn state(&self) -> MutexGuard<'_, State<T>> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.state)
     }
 
     /// Gives the answer. It comes back if nobody waits for it any more, to be sent by the `Sender` of a `listen`.
     pub fn offer(&self, answer: T) -> Result<(), T> {
         let mut state = self.state();
         if !matches!(*state, State::Awaited) {
+            drop(state);
+            let held_back = lock(&self.held_back).take();
+            if let Some(until_the_app_goes_on) = held_back {
+                let _let_go = until_the_app_goes_on.recv();
+            }
             return Err(answer);
         }
         *state = State::Arrived(answer);

@@ -185,7 +185,7 @@ fn a_disk_that_is_slow_is_tried() {
     assert_eq!(report.findings.len(), 1, "{report}");
     let found = &report.findings[0];
     assert!(
-        found.test.contains("aratu::database::delay_first_rows();"),
+        found.test.contains("Headless::set_slow_disk(true);"),
         "{report}"
     );
 }
