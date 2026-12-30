@@ -17,6 +17,7 @@ pub enum MaterialKind {
 pub struct Material {
     pub kind: MaterialKind,
     pub tint: Option<Rgba>,
+    pub is_interactive: bool,
 }
 
 impl Material {
@@ -32,13 +33,25 @@ impl Material {
     pub const THICK: Self = Self::of(MaterialKind::Thick);
 
     const fn of(kind: MaterialKind) -> Self {
-        Self { kind, tint: None }
+        Self {
+            kind,
+            tint: None,
+            is_interactive: false,
+        }
     }
 
     /// Gives it a color. Over a blur the color is painted, so it has to let some of it through.
     pub const fn tint(self, color: Rgba) -> Self {
         Self {
             tint: Some(color),
+            ..self
+        }
+    }
+
+    /// Lets glass light up and grow under a finger, for buttons and other controls. Only iOS has it.
+    pub const fn interactive(self) -> Self {
+        Self {
+            is_interactive: true,
             ..self
         }
     }

@@ -186,7 +186,9 @@ define_class!(
         fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
             let turn = app_of(self).begin_turn();
             let at = [point.x, point.y].map(|at| at as f32);
-            let view = turn.and_then(|_turn| ask_host(|host| host.native_view_at(at)).flatten());
+            let view = turn.and_then(|_turn| {
+                ask_host(|host| host.native_view_at(at).or_else(|| host.glass_at(at))).flatten()
+            });
             let hit = view.and_then(|(view, at)| view.hit(at, event));
             // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
             hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })

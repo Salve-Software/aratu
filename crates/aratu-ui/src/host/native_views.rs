@@ -47,6 +47,11 @@ impl MountedView {
         self.material.as_ref()?.cover()
     }
 
+    fn is_interactive(&self) -> bool {
+        let is_interactive = |material: &MountedMaterial| material.shown.is_interactive;
+        self.material.as_deref().is_some_and(is_interactive) && self.cover().is_none()
+    }
+
     fn shown(&self) -> Option<(u32, QuadId)> {
         let is_covered = self.cover().is_some();
         (!is_covered).then_some((self.number, self.quad))
@@ -296,11 +301,23 @@ impl Host {
         let node = self.boxes.by_quad.get((hit.layer, hit.quad))?;
         let view = self.native_views.by_node.get(&node);
         let view = view.filter(|view| view.quad == hit.quad && view.material.is_none())?;
+        Some((view.number, self.point_in_view(scene, view, [x, y])?))
+    }
+
+    pub(super) fn glass_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        let hit = self.hit_at(scene, x, y)?;
+        let node = self.boxes.by_quad.get((hit.layer, hit.quad))?;
+        let around = self.ancestors(Some(node));
+        let mut views = around.filter_map(|node| self.native_views.by_node.get(&node));
+        let view = views.find(|view| view.is_interactive())?;
+        Some((view.number, self.point_in_view(scene, view, [x, y])?))
+    }
+
+    fn point_in_view(&self, scene: &Scene, view: &MountedView, at: [f32; 2]) -> Option<[f32; 2]> {
         let pane = self.pane_at_rest(scene, view)?;
-        let ([x, y], corner) = (self.to_content(pane, [x, y])?, self.panes.corner(pane));
-        let shown = scene[hit.layer].quads.rect(hit.quad)?;
-        let inside = [x - corner[0] - shown.x, y - corner[1] - shown.y];
-        Some((view.number, inside))
+        let ([x, y], corner) = (self.to_content(pane, at)?, self.panes.corner(pane));
+        let shown = scene[view.layer].quads.rect(view.quad)?;
+        Some([x - corner[0] - shown.x, y - corner[1] - shown.y])
     }
 
     pub(super) fn native_view_hit_areas(&self, scene: &Scene) -> Vec<(u32, HitArea)> {
@@ -345,6 +362,10 @@ pub(crate) fn color_under(number: u32) -> Rgba {
 
 pub(crate) fn native_view_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
     read(|host| host.native_view_at(scene, x, y))
+}
+
+pub(crate) fn glass_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+    read(|host| host.glass_at(scene, x, y))
 }
 
 pub(crate) fn native_view_hit_areas(scene: &Scene) -> Vec<(u32, HitArea)> {

@@ -174,6 +174,11 @@ pub trait Host {
         let _ = at;
         None
     }
+    /// Returns the glass at a point that answers to a finger, and the point in its coordinates.
+    fn glass_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
+        let _ = at;
+        None
+    }
     /// Returns whether a drag that starts on the native view at a point can move what is around it.
     fn can_drag_around(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
         let _ = (at, travel);

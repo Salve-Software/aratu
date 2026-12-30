@@ -279,6 +279,11 @@ impl<A: App> Session<A> {
         self.app.native_view_at(&self.scene, x, y)
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn glass_at(&mut self, [x, y]: [f32; 2]) -> Option<(u32, [f32; 2])> {
+        self.app.glass_at(&self.scene, x, y)
+    }
+
     #[cfg_attr(
         not(target_os = "android"),
         expect(dead_code, reason = "UIKit and AppKit ask by the point")

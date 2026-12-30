@@ -1,6 +1,7 @@
 // Tests the bar and the button of the `gallery` example from inside its process: the views of the
-// system behind them have their place and their round corners, and let the touches through.
+// system behind them have their place and their round corners, and pass the touches on.
 #import "app_test.h"
+#import "touches.h"
 
 static void addMaterials(UIView *root, NSMutableArray<UIVisualEffectView *> *found) {
     if ([root isKindOfClass:UIVisualEffectView.class]) {
@@ -62,14 +63,16 @@ static void runTests(void) {
         Class glass = NSClassFromString(@"UIGlassEffect");
         return [button().effect isKindOfClass:glass ?: UIBlurEffect.class];
     });
-    check(@"touches go through it", ^BOOL {
+    __block CGPoint middle;
+    check(@"a finger is on the glass, and not on what is around it", ^BOOL {
         CGRect place = elementLabeled(@"Back").accessibilityFrame;
-        CGPoint middle = CGPointMake(CGRectGetMidX(place), CGRectGetMidY(place));
-        return [aratuView().window hitTest:middle withEvent:nil] == aratuView();
+        middle = CGPointMake(CGRectGetMidX(place), CGRectGetMidY(place));
+        UIView *touched = [aratuView().window hitTest:middle withEvent:nil];
+        CGPoint beside = CGPointMake(middle.x, CGRectGetMaxY(place) + 40);
+        UIView *other = [aratuView().window hitTest:beside withEvent:nil];
+        return [touched isDescendantOfView:button()] && other == aratuView();
     });
-    waitUntil(@"the button goes back", ^BOOL {
-        return [elementLabeled(@"Back") accessibilityActivate];
-    });
+    tap(aratuView().window, middle);
     waitUntil(@"it goes with its screen", ^BOOL {
         NSMutableArray<UIVisualEffectView *> *found = [NSMutableArray array];
         addMaterials(aratuView(), found);
