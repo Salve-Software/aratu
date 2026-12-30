@@ -22,7 +22,6 @@ aratu = { workspace = true, features = [
     "biometrics",
     "charts",
     "components",
-    "database",
     "lottie",
     "maps",
     "media",

@@ -1,37 +1,28 @@
-//! Rows in a database: what is written or deleted there changes the list, and their sum, by itself.
+//! A list that is kept on the disk: what is added or deleted changes it, and its sum, by itself.
 
-use aratu::database::Database;
 use aratu::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-const TABLES: &[&str] = &["CREATE TABLE catches (
-    id INTEGER PRIMARY KEY,
-    fish TEXT NOT NULL,
-    kilos REAL NOT NULL
-)"];
-
-#[derive(Clone, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Catch {
-    id: i64,
+    id: u64,
     fish: String,
     kilos: f64,
 }
 
 pub(crate) fn sample() -> Element {
-    let book = Database::open("logbook.db", TABLES);
-    let catches = book.live::<Catch, _>("SELECT * FROM catches ORDER BY id DESC", ());
+    let catches = persisted("catches", Vec::<Catch>::new());
     let is_adding = signal(false);
-    let deleting = book.clone();
     let rows = list_of(
         catches,
         |catch| catch.id,
-        move |catch| catch_row(&deleting, catch),
+        move |catch| catch_row(catches, catch),
     );
+    let is_empty = move || catches.with(Vec::is_empty);
     let content = column()
-        .child(show(move || catches.is_empty(), no_catch))
+        .child(show(is_empty, no_catch))
         .child(rows.flex(1.0))
-        .child(sheet(is_adding, move || form_of(&book, is_adding)));
-    let has_some = move || catches.with(|catches| !catches.is_empty());
+        .child(sheet(is_adding, move || form_of(catches, is_adding)));
     let total = move || {
         let kilos = |catches: &Vec<Catch>| catches.iter().map(|catch| catch.kilos).sum::<f64>();
         caption(move || format!("{:.1} kg in all", catches.with(kilos)))
@@ -39,7 +30,7 @@ pub(crate) fn sample() -> Element {
     page("Logbook")
         .action(icons::ADD, "Add a catch", move || is_adding.set(true))
         .filled_by(content)
-        .footer(show(has_some, total))
+        .footer(show(move || !is_empty(), total))
         .into()
 }
 
@@ -48,9 +39,8 @@ fn no_catch() -> Element {
     page.message("What you add is here tomorrow too.").into()
 }
 
-fn catch_row(book: &Database, catch: Signal<Catch>) -> Element {
-    let (book, id) = (book.clone(), catch.get_untracked().id);
-    let delete = move || book.execute("DELETE FROM catches WHERE id = ?1", (id,));
+fn catch_row(catches: Signal<Vec<Catch>>, catch: Signal<Catch>) -> Element {
+    let delete = move || catches.retain(|other| other.id != catch.get().id);
     let weight = move || format!("{:.1} kg", catch.get().kilos);
     let row = list_row(move || catch.get().fish).value(weight);
     swipeable(row)
@@ -58,13 +48,16 @@ fn catch_row(book: &Database, catch: Signal<Catch>) -> Element {
         .into()
 }
 
-fn form_of(book: &Database, is_adding: Signal<bool>) -> Element {
-    let (book, form) = (book.clone(), form());
+fn form_of(catches: Signal<Vec<Catch>>, is_adding: Signal<bool>) -> Element {
+    let form = form();
     let (fish, kilos) = (signal(String::new()), signal(1.0));
     let add = move || {
         if form.check() {
-            let insert = "INSERT INTO catches (fish, kilos) VALUES (?1, ?2)";
-            book.execute(insert, (fish.get().trim(), kilos.get()));
+            let (fish, kilos) = (fish.get().trim().to_owned(), kilos.get());
+            catches.update(|catches| {
+                let id = catches.first().map_or(1, |last| last.id + 1);
+                catches.insert(0, Catch { id, fish, kilos });
+            });
             is_adding.set(false);
         }
     };
