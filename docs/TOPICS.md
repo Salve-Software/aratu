@@ -462,6 +462,12 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+In a test `pick_contacts_with` chooses.
+
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
 it is until `answer_requests_with(Permission::Granted)`.

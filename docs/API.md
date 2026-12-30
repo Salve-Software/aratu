@@ -1538,6 +1538,12 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+In a test `pick_contacts_with` chooses.
+
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
 it is until `answer_requests_with(Permission::Granted)`.
@@ -1565,6 +1571,10 @@ app for iPhones: `aratu docs sdks`.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
 - `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
+- `async pick_contact() -> Option<Contact>`: Lets the user choose one of their contacts, as `pick_contacts` does.
+- `async pick_contacts() -> Vec<Contact>`: Lets the user choose contacts, which are all that the app gets of them, and asks for no permission. Android before version 17 gives one, with the phone number that is tapped.
+- `pick_contacts_with(pick: impl Fn() -> Vec<Contact>)`: Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.
+- `struct Contact { name: String, phones: Vec<String>, emails: Vec<String> }`: Somebody that the user chose, as their contacts have them.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
 - `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.

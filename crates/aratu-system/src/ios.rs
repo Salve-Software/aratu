@@ -15,7 +15,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
 use crate::directories::created;
-use crate::{apple, document_picker, photo_picker, photos};
+use crate::{Contact, apple, contact_picker, document_picker, photo_picker, photos};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -229,6 +229,10 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
 
 pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
     document_picker::pick(kinds, are_several, sender);
+}
+
+pub(crate) fn pick_contacts(are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    contact_picker::show(are_several, sender);
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {

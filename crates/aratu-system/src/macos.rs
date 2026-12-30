@@ -13,7 +13,7 @@ use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSBundle, NSSearchPathDirectory, NSString, NSURL};
 
 use crate::directories::created;
-use crate::{apple, files, photos};
+use crate::{Contact, apple, files, photos};
 
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
@@ -150,6 +150,10 @@ fn pick(kinds: &[&str], are_several: bool) -> Vec<PathBuf> {
         }
     };
     urls.map(|urls| apple::paths_of(&urls)).unwrap_or_default()
+}
+
+pub(crate) fn pick_contacts(_are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    sender.send(Vec::new());
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {

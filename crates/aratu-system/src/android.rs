@@ -11,11 +11,12 @@ use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
-use crate::files;
+use crate::{Contact, files};
 
 const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
 const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
+const CONTACT_PICKER: &JNIStr = jni_str!("dev/aratu/system/ContactPicker");
 const DOCUMENTS: &JNIStr = jni_str!("dev/aratu/system/Documents");
 const PHOTOS: &JNIStr = jni_str!("dev/aratu/system/Photos");
 
@@ -179,6 +180,25 @@ pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<
             JValue::Object(&on_picked),
         ];
         env.call_static_method(documents, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn pick_contacts(are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    run_on_main_thread(move |env, activity| {
+        let on_picked = callback(env, |env, told| {
+            let told = text_of(env, told)?.unwrap_or_default();
+            sender.send(serde_json::from_str(&told).unwrap_or_default());
+            Ok(())
+        })?;
+        let picker = env.find_class(CONTACT_PICKER)?;
+        let signature = jni_sig!("(Landroid/app/Activity;ZLjava/util/function/Consumer;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Bool(are_several),
+            JValue::Object(&on_picked),
+        ];
+        env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
         Ok(())
     });
 }
