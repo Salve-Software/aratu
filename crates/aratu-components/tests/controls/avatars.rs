@@ -49,6 +49,10 @@ fn the_letters_stay_in_the_circle_at_any_size_of_text() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn letters_that_may_break_are_whole_at_any_size_of_text() {
     let mut app = open(USUAL, || page(avatar("田中 太郎").color(Rgba::BLACK)));
     let widths = [1.0, 2.0].map(|scale| {

@@ -164,10 +164,10 @@ mod tests {
 
     #[test]
     fn a_cut_goes_around_corners_and_over_the_start() {
-        let side = cut(&square(), &[[5.0, 15.0]]);
+        let side = cut_into(1.0, &square(), &[[5.0, 15.0]]);
         let places: Vec<_> = side[0].corners.iter().map(|corner| corner.at).collect();
         assert_eq!(places, [[5.0, 0.0], [10.0, 0.0], [10.0, 5.0]]);
-        let over = cut(&square(), &[[35.0, 40.0], [0.0, 5.0]]);
+        let over = cut_into(1.0, &square(), &[[35.0, 40.0], [0.0, 5.0]]);
         assert_eq!(over.len(), 1, "one line without an end at the start");
         let places: Vec<_> = over[0].corners.iter().map(|corner| corner.at).collect();
         assert_eq!(places, [[0.0, 5.0], [0.0, 0.0], [5.0, 0.0]]);
