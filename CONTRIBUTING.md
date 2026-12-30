@@ -41,7 +41,8 @@ or an emulator are in [`docs/contributing/tests.md`](docs/contributing/tests.md)
 
 ## Commits and pull requests
 
-- Pull requests go into `develop`. `main` has the last version.
+- Pull requests go into `develop`. `main` has the last version. The checks are those that a change can need, and a
+  comment tells what it made dearer.
 - [Conventional Commits](https://www.conventionalcommits.org): `fix(text): keep the caret on its line`.
   The subject has at most 50 characters, and the body says why. The next version is found by them: a `!`, as
   in `feat(ui)!: name the time zone`, says that apps have to change something.

@@ -28,6 +28,14 @@ tests, and every test runs without a user.
 - `shaders.metal` and `shaders.spv` → `ARATU_WRITE_SHADERS=1 cargo test -p aratu-metal -p aratu-vulkan
   --test shaders`, after any change of a shader. The same tests fail if they are old (ADR-0060)
 
+## On Linux and on a Mac
+
+The CI runs them on Linux, where machines are free (ADR-0166), and all of them on a Mac for each
+version. A text has the font of Ubuntu there. A test that is about the font of an iPhone, or about
+what only its system does, says so and is left out: `#[cfg_attr(not(target_vendor = "apple"),
+ignore = "it is about the fonts of an iPhone")]`. Others hold with any font: they compare two
+texts, or ask for the frame of one, and expect no width of letters as a number.
+
 ## Pixels
 
 A drawing test builds a small scene, draws it offscreen and checks exact pixels and uploaded bytes.
@@ -37,9 +45,10 @@ channel), so that the comparison is exact, and a viewport that is not square, to
 axis.
 
 Without a GPU the test is **skipped**: `TestBackend::open` returns `None`. A Mac has no Vulkan, so
-`cargo test` skips that backend there; `sh crates/aratu-vulkan/test.sh` runs it on the drivers of
-the Android emulator with the validation layer, and with `device` on a phone or an emulator. Run it
-after any change to the backend: the software drivers find what a real GPU tolerates.
+`cargo test` skips that backend there, and the CI has a driver for it on Linux; `sh
+crates/aratu-vulkan/test.sh` runs it on the drivers of the Android emulator with the validation
+layer, and with `device` on a phone or an emulator. Run it after any change to the backend: the
+software drivers find what a real GPU tolerates.
 
 ## Incremental against from scratch
 
