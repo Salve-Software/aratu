@@ -16,12 +16,13 @@ use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{MayBeIgnored, Reply, is_taped, reply, work_guard};
+use aratu_ui::{Ignorable, MayBeIgnored, Reply, is_taped, listen, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -88,7 +89,31 @@ impl Database {
         sql: &str,
         params: impl LiveParams<Kind>,
     ) -> Live<T> {
-        live::live(self, sql, params.into_closure())
+        let (sql, params) = (Arc::<str>::from(sql), params.into_closure());
+        live::live(self, move || (Arc::clone(&sql), params()))
+    }
+
+    /// Returns the rows as `live` does, for a statement that changes too, as by the order that the user chose. The
+    /// closure reads signals, and returns it with its parameters. The rows stay until the new ones are there.
+    pub fn live_with<T, Sql, P>(&self, statement: impl Fn() -> (Sql, P) + 'static) -> Live<T>
+    where
+        T: DeserializeOwned + Send + 'static,
+        Sql: Into<Arc<str>>,
+        P: Into<Params>,
+    {
+        live::live(self, move || {
+            let (sql, params) = statement();
+            (sql.into(), params.into())
+        })
+    }
+
+    /// Calls `handler` with the names of the tables that were written through this database, once for a burst of
+    /// writes, until its scope ends. A `live` query needs none of this.
+    pub fn on_change<R: Ignorable>(&self, mut handler: impl FnMut(&[String]) -> R + 'static) {
+        let listener = listen(move |tables: Vec<String>| {
+            handler(&tables);
+        });
+        self.send(move |worker| worker.add_listener(listener));
     }
 
     fn run<T: Send + 'static>(

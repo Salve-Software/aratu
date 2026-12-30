@@ -1724,12 +1724,29 @@ A query is a signal, which follows what is written through the same database:
 says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
 moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
 
+The parameters may be a closure, `move || (search.get(),)`, and `live_with` has the statement in it too, for an
+order or a filter that the user chooses. The list stays the same one:
+
+```rust
+let notes: Live<Note> = db.live_with(move || {
+    let order = if by_title.get() { "title" } else { "id DESC" };
+    (format!("SELECT id, title FROM notes ORDER BY {order}"), ())
+});
+```
+
+Only words of the app go in the text of a statement. What a user typed is a parameter, always.
+
+`db.on_change(|tables| …)` hears which tables were written, for what is no list, such as a server that has to be
+told. `sqlite_master` is among them when a table itself was made or changed.
+
 - `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
 - `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
 - `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
 - `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
 - `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
 - `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Live<T>`: Returns the rows of a query, which follow the changes made through this database until the scope ends. The parameters can be a closure that reads signals.
+- `.live_with<T, Sql, P>(statement: impl Fn() -> (Sql, P)) -> Live<T>`: Returns the rows as `live` does, for a statement that changes too, as by the order that the user chose. The closure reads signals, and returns it with its parameters. The rows stay until the new ones are there.
+- `.on_change(handler: impl FnMut(&[String]))`: Calls `handler` with the names of the tables that were written through this database, once for a burst of writes, until its scope ends. A `live` query needs none of this.
 - `struct Pending`: The result of a statement, for who awaits it. A handler may end with it: the statement runs all the same.
 - `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
 - `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk is slow.

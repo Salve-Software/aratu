@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 
 use crate::first_answer::FirstAnswer;
 use crate::store::{RowsHasher, Store};
-use crate::worker::LiveQuery;
+use crate::worker::{HashOfRowsSent, LiveQuery};
 use crate::{Database, Error, Params};
 
 /// Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On
@@ -140,12 +140,11 @@ impl<T: Clone + 'static> IntoItems<T, FromSignal> for Live<T> {
 struct Query<T> {
     sql: Arc<str>,
     params: Params,
-    last_hash: Option<u64>,
     deliver: Box<dyn Fn(Answer<T>) + Send>,
 }
 
 impl<T: DeserializeOwned> Query<T> {
-    fn run(&mut self, store: Result<&mut Store, Error>) {
+    fn run(&mut self, store: Result<&mut Store, Error>, sent: &mut HashOfRowsSent) {
         let mut hasher = RowsHasher::default();
         let answer = store.and_then(|store| {
             let read = || store.query(&self.sql, &self.params, |row| hasher.add(row));
@@ -155,8 +154,8 @@ impl<T: DeserializeOwned> Query<T> {
             eprintln!("the live query `{}` failed: {error}", self.sql);
         }
         let hash = answer.is_ok().then(|| hasher.finish());
-        let is_the_same = hash.is_some() && hash == self.last_hash;
-        self.last_hash = hash;
+        let is_the_same = hash.is_some() && hash == *sent;
+        *sent = hash;
         if !is_the_same {
             (self.deliver)(answer);
         }
@@ -165,8 +164,7 @@ impl<T: DeserializeOwned> Query<T> {
 
 pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
     database: &Database,
-    sql: &str,
-    params: Box<dyn Fn() -> Params>,
+    statement: impl Fn() -> (Arc<str>, Params) + 'static,
 ) -> Live<T> {
     static LAST_ID: AtomicU64 = AtomicU64::new(0);
     let id = LAST_ID.fetch_add(1, Ordering::Relaxed);
@@ -174,7 +172,6 @@ pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
     let first = FirstAnswer::new();
     let later = listen(move |answer| live.take(answer));
 
-    let sql: Arc<str> = sql.into();
     let (watcher, awaited, last) = (database.clone(), Arc::clone(&first), later.clone());
     effect(move || {
         let (awaited, later) = (Arc::clone(&awaited), later.clone());
@@ -183,13 +180,13 @@ pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
                 later.send(answer);
             }
         };
+        let (sql, params) = statement();
         let mut query = Query {
             sql: Arc::clone(&sql),
-            params: params(),
-            last_hash: None,
+            params,
             deliver: Box::new(deliver),
         };
-        let query = LiveQuery::new(id, Arc::clone(&sql), move |store| query.run(store));
+        let query = LiveQuery::new(id, sql, move |store, sent| query.run(store, sent));
         watcher.send(move |worker| worker.set_live(query));
     });
     let watcher = database.clone();

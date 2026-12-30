@@ -80,6 +80,8 @@ own is for what there is not.
 | `secret` | Keychain | EncryptedSharedPreferences, Keystore | flutter_secure_storage | SecureStore, react-native-keychain | | |
 | `Database` | CoreData, SwiftData, @Model | Room, @Entity, @Dao | sqflite, drift | SQLite, WatermelonDB, Realm | indexedDB | A query is a signal that follows the changes: `database.live("SELECT …", ())`. |
 | `Live` | @Query, @FetchRequest, NSFetchedResultsController | Flow, LiveData, PagingSource | watch, StreamBuilder | useLiveQuery, observe | liveQuery | The rows of `Database::live`. |
+| `live_with` | nsPredicate, nsSortDescriptors | @RawQuery, SupportSQLiteQuery | customSelect | useQuery | | A query whose filter or order changes: the closure returns the statement with its parameters. |
+| `on_change` | DatabaseRegionObservation, TransactionObserver | InvalidationTracker, onInvalidated | tableUpdates | addDatabaseChangeListener, updateHook | | Of a `Database`, with the names of the tables that were written. For the rows of a query there is `live`. |
 | `show` | if else in body, conditional | AnimatedVisibility, if in Composable | Visibility, Offstage | conditional rendering, &&, ternary | v-if | An `if` in the function of a screen decides once, as it opens. |
 | `one_of` | switch in body | when in Composable, AnimatedContent | FutureBuilder, AsyncSnapshot | isLoading ternary, Suspense fallback | v-if v-else | It shows one of several states, such as loading, failed and there. |
 | `hidden` | hidden | | | display: none | display: none, visibility, visibility: hidden | |

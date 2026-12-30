@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use aratu_ui::WorkGuard;
+use aratu_ui::{Sender, WorkGuard};
 
 use crate::Error;
 use crate::store::Store;
@@ -18,12 +18,14 @@ pub(crate) struct Job {
     pub(crate) is_alone: bool,
 }
 
-type Run = Box<dyn FnMut(Result<&mut Store, Error>) + Send>;
+pub(crate) type HashOfRowsSent = Option<u64>;
+type Run = Box<dyn FnMut(Result<&mut Store, Error>, &mut HashOfRowsSent) + Send>;
 
 pub(crate) struct LiveQuery {
     id: u64,
     sql: Arc<str>,
     tables: BTreeSet<String>,
+    sent: HashOfRowsSent,
     run: Run,
 }
 
@@ -31,14 +33,19 @@ impl LiveQuery {
     pub(crate) fn new(
         id: u64,
         sql: Arc<str>,
-        run: impl FnMut(Result<&mut Store, Error>) + Send + 'static,
+        run: impl FnMut(Result<&mut Store, Error>, &mut HashOfRowsSent) + Send + 'static,
     ) -> Self {
         Self {
             id,
             sql,
             tables: BTreeSet::new(),
+            sent: None,
             run: Box::new(run),
         }
+    }
+
+    fn run(&mut self, store: Result<&mut Store, Error>) {
+        (self.run)(store, &mut self.sent);
     }
 
     fn follow_tables(&mut self, store: &mut Store) {
@@ -49,6 +56,7 @@ impl LiveQuery {
 pub(crate) struct Worker {
     pub(crate) store: Result<Store, Error>,
     live: Vec<LiveQuery>,
+    listeners: Vec<Sender<Vec<String>>>,
     answers: Vec<Box<dyn FnOnce()>>,
     guards: Vec<WorkGuard>,
 }
@@ -66,6 +74,7 @@ impl Worker {
         Self {
             store,
             live: Vec::new(),
+            listeners: Vec::new(),
             answers: Vec::new(),
             guards: Vec::new(),
         }
@@ -99,9 +108,19 @@ impl Worker {
                 query.follow_tables(store);
             }
             if is_new_schema || !query.tables.is_disjoint(&changed) {
-                (query.run)(Ok(store));
+                query.run(Ok(store));
             }
         }
+        if !changed.is_empty() {
+            self.listeners.retain(Sender::is_heard);
+            for listener in &self.listeners {
+                listener.send(changed.iter().cloned().collect());
+            }
+        }
+    }
+
+    pub(crate) fn add_listener(&mut self, listener: Sender<Vec<String>>) {
+        self.listeners.push(listener);
     }
 
     // After the live queries, so that who waits for a change finds them up to date.
@@ -114,14 +133,17 @@ impl Worker {
     }
 
     pub(crate) fn set_live(&mut self, mut query: LiveQuery) {
-        self.remove_live(query.id);
+        let before = self.live.iter().position(|known| known.id == query.id);
+        if let Some(before) = before {
+            query.sent = self.live.remove(before).sent;
+        }
         match &mut self.store {
             Ok(store) => {
                 query.follow_tables(store);
-                (query.run)(Ok(store));
+                query.run(Ok(store));
                 self.live.push(query);
             }
-            Err(error) => (query.run)(Err(error.clone())),
+            Err(error) => query.run(Err(error.clone())),
         }
     }
 
