@@ -10,7 +10,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 
 /** What the phone does for the `services` example: a screen that stays on, no bars, a network. */
 public final class DeviceTest extends ServicesTest {
@@ -90,13 +89,5 @@ public final class DeviceTest extends ServicesTest {
 
     private boolean hasLine(String line) {
         return findFirst(node -> node.getText() != null && textOf(node).startsWith(line)) != null;
-    }
-
-    private void await(String what, long millis, BooleanSupplier condition) {
-        long deadline = SystemClock.uptimeMillis() + millis;
-        while (!condition.getAsBoolean() && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(200);
-        }
-        check(what, condition.getAsBoolean());
     }
 }

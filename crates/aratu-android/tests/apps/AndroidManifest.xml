@@ -17,6 +17,7 @@
         <package android:name="dev.aratu.services" />
         <package android:name="dev.aratu.push" />
         <package android:name="dev.aratu.samples" />
+        <package android:name="dev.aratu.shopping" />
         <package android:name="dev.aratu.hosted" />
     </queries>
     <application android:label="Aratu tests">
@@ -118,5 +119,8 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".MediaTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".WidgetTest"
         android:targetPackage="dev.aratu.tests" />
 </manifest>

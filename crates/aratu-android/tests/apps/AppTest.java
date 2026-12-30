@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -252,6 +253,18 @@ abstract class AppTest extends Instrumentation {
             throw new AssertionError(what + ": expected " + expected + ", found " + actual);
         }
         log.append("  ").append(what).append(": ").append(actual).append('\n');
+    }
+
+    protected void await(String what, BooleanSupplier condition) {
+        await(what, TIMEOUT_MILLIS, condition);
+    }
+
+    protected void await(String what, long millis, BooleanSupplier condition) {
+        long deadline = SystemClock.uptimeMillis() + millis;
+        while (!condition.getAsBoolean() && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(100);
+        }
+        check(what, condition.getAsBoolean());
     }
 
     protected AccessibilityNodeInfo waitFor(String what, Supplier<AccessibilityNodeInfo> find) {
