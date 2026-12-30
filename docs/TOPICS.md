@@ -554,7 +554,8 @@ and not for a button, as the system shows its dialog a few times a year and noth
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
 `load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
-app for iPhones: `aratu docs sdks`.
+app for iPhones, once the app is at rest. `load_framework_now` does not wait, for what the user just asked
+for: `aratu docs sdks`.
 
 ## transfers
 

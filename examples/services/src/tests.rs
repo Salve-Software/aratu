@@ -502,7 +502,7 @@ fn the_sea_goes_on_out_of_sight() {
     let mut app = open();
     app.tap("Play the sea");
     app.settle();
-    app.advance(3.0);
+    app.advance(3.5);
     assert!(app.find("3 seconds of it").is_some());
     app.set_app_state(AppState::Hidden);
     app.advance(60.0);

@@ -1,7 +1,7 @@
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, LayerId, Rect, Scene};
 
-use super::{STYLE, emitted, glyphs, inks, inks_at, mask, sized, with_every_font, with_pictures};
+use super::{STYLE, emitted, glyphs, inks, inks_at, mask, sized, with_every_font};
 use crate::{Ink, TextSystem, Weight};
 
 pub(super) fn shown(scene: &mut Scene, inks: &[(Rect, Ink)]) -> LayerId {
@@ -148,7 +148,7 @@ fn a_glyph_larger_than_any_atlas_leaves_the_rest_of_the_label() {
 #[cfg(target_os = "macos")]
 #[test]
 fn color_glyphs_no_layer_shows_leave_past_their_budget() {
-    let mut system = with_pictures();
+    let mut system = super::with_pictures();
     let mut scene = Scene::new();
     let kept = system.paragraph("🦀", STYLE);
     let kept = inks(&mut system, &kept, &mut scene);
@@ -250,7 +250,7 @@ fn a_denser_display_gets_more_texels_for_the_same_logical_size() {
 #[cfg(target_vendor = "apple")]
 #[test]
 fn an_emoji_is_a_picture_in_its_own_colors() {
-    let mut system = with_pictures().with_platform(Platform {
+    let mut system = super::with_pictures().with_platform(Platform {
         installed_fonts: Some(aratu_fonts::installed),
         emoji_metrics: Some(|size| [size + 4.0, 4.0]),
         ..Platform::default()

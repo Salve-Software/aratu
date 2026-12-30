@@ -99,6 +99,10 @@ fn a_text_stands_where_it_is_asked_to_in_a_taller_element() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn lines_that_snap_to_the_last_one_are_whole_pixels_apart_from_it() {
     let lines = || text(["H"; 9].join("\n")).font_size(16.0).line_height(20.3);
     let tops = |lines: Element| tops_of_letters(|| column().fill().child(lines));

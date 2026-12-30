@@ -1,13 +1,23 @@
 name: Check
 
-# What is merged is checked once more by release.yml, unless a pull request was checked with the same.
+# A pull request is checked for what it can break or make dearer, and a version for everything: release.yml calls this
+# for it. GitHub has few Macs, so scripts/plan.py tells which parts are needed (ADR-0166). Nothing here runs for a pull
+# request into `main`: that takes only what was checked as a version.
 on:
   pull_request:
+    branches: [develop, "release/**"]
   workflow_call:
-  # A pull request begins with what was kept of these branches, and never with what another one kept.
+    inputs:
+      against:
+        description: The branch that its costs are compared with, or nothing to count none
+        type: string
+        default: ""
+      is_version:
+        type: boolean
+        default: true
+  # Two pull requests that are fine alone may not be so together. A new one also begins with what these kept.
   push:
-    branches: [main, develop]
-    paths: [Cargo.lock, .github/workflows/check.yml]
+    branches: [develop]
   schedule:
     - cron: "0 6 * * 1"
 
@@ -26,65 +36,53 @@ env:
   RUSTUP_TOOLCHAIN: 1.95.0
 
 jobs:
-  version:
-    name: What it makes of the version
-    if: github.event_name == 'pull_request'
+  plan:
+    name: What to check
     runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+      costs: ${{ steps.plan.outputs.costs }}
     env:
+      IS_VERSION: ${{ inputs.is_version || github.event_name == 'schedule' }}
       INTO: ${{ github.base_ref }}
-      BETA: ${{ github.base_ref != 'main' && '--beta' || '' }}
+      BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - run: python3 -B scripts/release.py check "origin/$INTO"
-      - run: python3 -B scripts/release.py next $BETA 2>> "$GITHUB_STEP_SUMMARY" || true
+      - if: github.event_name == 'pull_request'
+        run: |
+          python3 -B scripts/release.py check "origin/$INTO"
+          python3 -B scripts/release.py next 2>> "$GITHUB_STEP_SUMMARY"
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
+      - id: plan
+        shell: bash
+        run: |
+          if [ "$IS_VERSION" = true ]; then
+            asked=(version)
+          elif [ -n "$INTO" ]; then
+            asked=(branch "origin/$INTO")
+          else
+            asked=(merged "$BEFORE")
+          fi
+          python3 -B scripts/plan.py "${asked[@]}" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) >> "$GITHUB_OUTPUT"
 
-  # Each part has a machine of its own. GitHub has many with Linux and few with macOS, so only what needs one of
-  # those gets it.
   part:
     name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Source, and lints for Linux
-            parts: source lint-linux
-            runner: ubuntu-latest
-            targets: x86_64-unknown-linux-gnu
-          - name: Java, and lints for Android
-            parts: java lint-android
-            runner: ubuntu-latest
-            targets: aarch64-linux-android
-          - name: App for Android
-            parts: app-android
-            runner: ubuntu-latest
-            targets: aarch64-linux-android
-          - name: Tests of the engine and the tool
-            parts: test-engine
-            runner: macos-latest
-            targets: aarch64-apple-darwin
-          - name: Tests of the interface
-            parts: test-ui
-            runner: macos-latest
-            targets: aarch64-apple-darwin
-          - name: Tests of the examples
-            parts: test-examples
-            runner: macos-latest
-            targets: aarch64-apple-darwin
-          - name: Tests of pixels, and lints for Apple
-            parts: test-pixels lint-macos lint-ios
-            runner: macos-latest
-            targets: aarch64-apple-ios-sim
-          - name: Apps for Apple
-            parts: app-apple
-            runner: macos-latest
-            targets: aarch64-apple-ios aarch64-apple-ios-sim
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt
       - run: rustup target add ${{ matrix.targets }}
+      # The texts of the tests have the widths of a font, so each machine has the same.
+      - if: runner.os == 'Linux' && contains(matrix.parts, 'test-')
+        run: sh scripts/fonts_for_tests.sh
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.parts }}
@@ -95,17 +93,15 @@ jobs:
   # the layout is made of, so the frames are counted on x86 (ADR-0155).
   cost:
     name: Cost of ${{ matrix.name }}
-    if: github.event_name == 'pull_request'
+    needs: plan
+    if: (inputs.against || github.base_ref) && needs.plan.outputs.costs != '[]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: a frame, of: frames, runner: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
-          - { name: an app for Android, of: android, runner: ubuntu-latest, targets: aarch64-linux-android }
-          - { name: an app for iPhones, of: ios, runner: macos-latest, targets: aarch64-apple-ios-sim }
+        include: ${{ fromJSON(needs.plan.outputs.costs) }}
     env:
-      INTO: ${{ github.base_ref }}
+      AGAINST: ${{ inputs.against || github.base_ref }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -119,7 +115,7 @@ jobs:
           key: cost-${{ matrix.of }}
           workspaces: . -> target/cost/build
           cache-on-failure: true
-      - run: python3 -B scripts/cost.py ${{ matrix.of }} "origin/$INTO" --to "cost-${{ matrix.of }}.tsv"
+      - run: python3 -B scripts/cost.py ${{ matrix.of }} "origin/$AGAINST" ${{ matrix.words }} --to "cost-${{ matrix.of }}.tsv"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cost-${{ matrix.of }}
@@ -130,8 +126,11 @@ jobs:
     name: What it costs
     needs: cost
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     env:
-      INTO: ${{ github.base_ref }}
+      AGAINST: ${{ inputs.against || github.base_ref }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -141,15 +140,43 @@ jobs:
           pattern: cost-*
           merge-multiple: true
       - shell: bash
-        run: python3 -B scripts/cost.py table "origin/$INTO" cost-*.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 -B scripts/cost.py table "origin/$AGAINST" cost-*.tsv --comment comment.md | tee -a "$GITHUB_STEP_SUMMARY"
+      # There is one comment, which is written anew. A pull request from a fork may not be written to by its own checks.
+      - name: Tell the pull request
+        continue-on-error: true
+        if: >-
+          !cancelled() && hashFiles('comment.md') != '' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.ref_name }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number="${NUMBER:-$(gh pr list --head "$BRANCH" --base "$AGAINST" --json number --jq '.[0].number // empty')}"
+          if [ -z "$number" ]; then
+            echo "there is no pull request yet"
+            exit
+          fi
+          printf '\n[All that was counted](%s)\n' "$RUN" >> comment.md
+          known="$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" --jq \
+            '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- cost:"))) | .id' | tail -n 1)"
+          if [ -n "$known" ]; then
+            gh api --method PATCH "repos/$GH_REPO/issues/comments/$known" --field body=@comment.md --jq .html_url
+          elif grep --quiet "^<!-- cost: more" comment.md; then
+            gh api "repos/$GH_REPO/issues/$number/comments" --field body=@comment.md --jq .html_url
+          fi
 
-  # The one that the rules of `main` and `develop` ask for, whatever the others are called.
+  # The one that the rules of `develop` and of the branches of versions ask for, whatever the others are called. What
+  # the plan left out is skipped, and that is fine.
   checked:
     name: Checked
-    needs: [version, part, cost, costs]
+    needs: [plan, part, cost, costs]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.plan.result != 'success'
         run: exit 1
       - run: echo "all parts are fine"

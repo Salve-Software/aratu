@@ -135,7 +135,7 @@ tests.
 ## Versions
 
 Each [version](https://github.com/Salve-Software/aratu/releases) has a page with what is new and what an app
-has to change. `main` is the last one, and `develop` the next, which has betas until then.
+has to change. `main` is the last one, and `develop` the next, which has betas once its branch is made.
 [`docs/VERSIONS.md`](docs/VERSIONS.md) says what an app can count on.
 
 ## Running

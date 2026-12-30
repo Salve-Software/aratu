@@ -450,6 +450,10 @@ fn a_text_on_a_dark_ground_is_as_light_as_that_of_an_element() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn a_font_of_the_app_is_that_of_its_canvases_also_in_the_background() {
     let write = |canvas: &mut Canvas| canvas.text("Harbor", [2.0, 20.0], 16.0, INK);
     let config = Config {

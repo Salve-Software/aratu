@@ -21,7 +21,7 @@ change in any version, and so do the items marked `#[doc(hidden)]`.
 |                | What it is                             | Made when something is merged into |
 | -------------- | -------------------------------------- | --------------------------------- |
 | `0.2.0`        | a version, for apps that people have   | `main`                            |
-| `0.2.0-beta.3` | the third try of what will be `0.2.0`  | `develop`                         |
+| `0.2.0-beta.3` | the third try of what will be `0.2.0`  | `release/v0.2.0`                  |
 
 Each has [a page](https://github.com/Salve-Software/aratu/releases) that says what is new and what an app
 has to change, with the tool for each kind of computer. An app names the one that it takes, and stays with
