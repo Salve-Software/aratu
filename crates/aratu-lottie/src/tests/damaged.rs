@@ -8,6 +8,7 @@ use aratu_ui::{Image, Rgba};
 use crate::parts::Parts;
 use crate::pictures::{Look, Shown};
 use crate::read::{Error, read};
+use crate::ways::Rule;
 
 const EVERYTHING: &str = r##"{"v":"5.9.0","fr":30,"ip":0,"op":90,"w":60,"h":40,"nm":"Harbor","ddd":0,
 "markers":[{"cm":"open","tm":0,"dr":30},{"cm":"reduced motion","tm":60}],
@@ -45,8 +46,9 @@ const EVERYTHING: &str = r##"{"v":"5.9.0","fr":30,"ip":0,"op":90,"w":60,"h":40,"
 
 fn show(file: &str) -> Result<usize, Error> {
     let movie = Arc::new(read(file.as_bytes())?);
-    let named = ["Paint", "Ink"].map(|name| movie.id_of(name).unwrap_or_default());
-    let parts = Parts::new(Arc::clone(&movie), movie.frames, named.into());
+    let rules = ["Paint", "Line/Ink"].map(|name| Rule::of(name, &movie));
+    assert!(movie.ways().len() < 100);
+    let parts = Parts::new(Arc::clone(&movie), movie.frames, rules.into());
     let longest = movie.size[0].max(movie.size[1]);
     let look = Look {
         points_of_a_unit: [48.0 / longest; 2],

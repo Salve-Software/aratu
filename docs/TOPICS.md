@@ -828,6 +828,11 @@ follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0
 `.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
 fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
 
+A file often has a `Fill 1` in each of its groups, and the name alone is for all of them. The names around it tell one
+apart, from the outside in: `.color("Boat/Hull/Fill 1", theme::accent)`. The last ones are enough where no other shape
+has them, as `Hull/Fill 1`, and none of those between them can be left out. `paths()` lists them, and one that is not in
+the file is printed in development. The color of what is inside counts, and of two for the same shape the later one.
+
 The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
 plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
 frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
