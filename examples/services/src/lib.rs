@@ -2,6 +2,7 @@
 //! where it is, sound, the microphone, sharing, pictures, files, contacts, the calendar, transfers, vibration and the disk.
 
 mod account;
+mod bill;
 mod camera;
 mod codes;
 mod device;
@@ -20,6 +21,7 @@ mod tests;
 mod transfers;
 
 use aratu::components::{Theme, card, heading, page, toast};
+use aratu::pdf::Document;
 use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
 use support::Arguments;
 
@@ -36,10 +38,11 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
 
 type Message = Signal<Option<String>>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Screen {
     Overview,
     Viewfinder,
+    Bill(Document),
 }
 
 fn app() -> Element {
@@ -49,6 +52,7 @@ fn app() -> Element {
     let screen = stack(screens, move |screen| match screen {
         Screen::Overview => overview(message, screens),
         Screen::Viewfinder => camera::viewfinder(message),
+        Screen::Bill(document) => bill::bill(&document),
     });
     column().fill().child(screen).child(toast(message))
 }
@@ -64,7 +68,7 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .child(place::place(message))
         .children(system::sections(message))
         .child(pictures::pictures(message))
-        .child(files::files(message))
+        .child(files::files(message, screens))
         .child(people::people(message))
         .child(transfers::away(message))
         .child(device::device())

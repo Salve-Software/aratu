@@ -34,6 +34,7 @@ aratu = { workspace = true, features = [
     "media",
     "microphone",
     "notifications",
+    "pdf",
     "system",
     "transfers",
 ] }

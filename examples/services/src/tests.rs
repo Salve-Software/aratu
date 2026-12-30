@@ -15,8 +15,9 @@ use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
     Contact, Permission, Shared, answer_requests_with, appointments, copied, copied_image,
-    is_kept_awake, keep_appointments, open_urls_with, opened, pick_contacts_with, pick_files_with,
-    pick_photos_with, reviews_requested, save_files_with, saved_files, saved_photos, shared,
+    is_kept_awake, keep_appointments, open_urls_with, opened, opened_files, pick_contacts_with,
+    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
+    saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rect, Rgba, Time};
 use support::Arguments;
@@ -30,7 +31,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 4000.0);
+    app.set_size(390.0, 4120.0);
     app
 }
 
@@ -148,6 +149,28 @@ fn a_list_is_kept_if_the_user_wants_it() {
     app.tap("Keep a shopping list");
     app.settle();
     assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn a_letter_is_shown_by_the_phone() {
+    let mut app = open();
+    app.tap("Look at a letter");
+    app.settle();
+    let letter = opened_files().pop().expect("a letter");
+    assert!(fs::read_to_string(letter).is_ok_and(|text| text.starts_with("Dear Ana,")));
+}
+
+#[test]
+fn the_bill_is_read_page_by_page() {
+    let mut app = open();
+    app.tap("Read the bill");
+    app.settle();
+    app.tap("1 of 3");
+    app.settle();
+    assert!(app.find("2 of 3").is_some());
+    app.scroll_to("Page 3 of 3");
+    app.settle();
+    assert!(app.find("3 of 3").is_some());
 }
 
 #[test]
