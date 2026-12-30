@@ -568,6 +568,10 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
 | show places on a map, a way or a zone               | feature `maps`: `map`, `pins`, `line`, `area`        | `samples`      |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
+| let the user choose one of their contacts           | `system::pick_contact`                               | `services`     |
+| offer an appointment to the user's calendar         | `system::Appointment`                                | `services`     |
+| show a QR code, or the bars of a product            | feature `codes`: `qr_code`, `bar_code`               | `services`     |
+| scan a code, or find those in a photo               | feature `codes`: `on_code`, `read_codes`             | `services`     |
 | share a receipt or a card as a picture              | `images::picture`, `system::share_file`              | `samples`      |
 | add a picture to the photos, or copy it             | `system::save_to_photos`, `system::copy_image`       | `services`     |
 | play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |

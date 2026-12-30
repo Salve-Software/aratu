@@ -17,6 +17,7 @@ final class CameraView extends FrameLayout implements SurfaceHolder.Callback {
     private CameraSession session;
     private boolean isFront;
     private boolean isTorchOn;
+    private long watch;
     private Surface surface;
 
     CameraView(Activity activity, boolean isFront) {
@@ -34,6 +35,7 @@ final class CameraView extends FrameLayout implements SurfaceHolder.Callback {
         if (created != null) {
             preview.getHolder().setFixedSize(
                     created.previewSize.getWidth(), created.previewSize.getHeight());
+            created.setWatch(watch);
         }
         return created;
     }
@@ -73,6 +75,13 @@ final class CameraView extends FrameLayout implements SurfaceHolder.Callback {
         isTorchOn = isOn;
         if (session != null) {
             session.setTorch(isOn);
+        }
+    }
+
+    void setWatch(long number) {
+        watch = number;
+        if (session != null) {
+            session.setWatch(number);
         }
     }
 

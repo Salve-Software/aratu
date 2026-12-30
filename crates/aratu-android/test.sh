@@ -60,7 +60,14 @@ drive browser PageTest PageApartTest
 drive components AppearanceTest RolesTest PasswordsTest
 drive samples BarIconsTest
 drive chat KeyboardTest
-drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PicturesTest PlaceTest TransfersTest
+drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PeopleTest PicturesTest PlaceTest \
+    TransfersTest
+# A code before the camera: the emulator hangs it on a wall of its scene, and walks there. A phone has none.
+if "$adb" emu virtualscene-image wall "$here/tests/fixtures/code.png" 2>/dev/null | grep -q '^OK'; then
+    "$adb" emu automation play "$sdk/emulator/resources/macros/Walk_to_image_room" >/dev/null
+    sleep 25
+    drive services CodesTest
+fi
 drive form TextMenuTest KeysTest LifeTest
 drive samples LottieTest
 drive views TouchTest MenuTest

@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn android_has_a_class_and_the_words_of_each_widget() {
-        let folder = std::env::temp_dir().join(format!("aratu-widgets-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("aratu-receivers-{}", std::process::id()));
         fs::create_dir_all(&folder).expect("a folder");
         let mut project = project("boats");
         assert!(!write_resources(&project, &folder.join("res")).expect("none"));

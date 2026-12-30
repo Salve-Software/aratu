@@ -150,6 +150,7 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dylib",
@@ -219,9 +220,11 @@ name = "aratu-camera"
 version = "0.0.0-dev"
 dependencies = [
  "aratu-android",
+ "aratu-codes",
  "aratu-system",
  "aratu-ui",
  "block2 0.6.2",
+ "dispatch2",
  "jni",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -258,6 +261,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "zip",
+]
+
+[[package]]
+name = "aratu-codes"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-ui",
 ]
 
 [[package]]
@@ -298,6 +308,7 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dev",

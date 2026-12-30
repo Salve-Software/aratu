@@ -46,6 +46,7 @@ run_inside services "$here/tests/accessibility/during_a_call.m"
 run_inside services "$here/tests/files.m"
 run_inside services "$here/tests/links.m"
 run_inside services "$here/tests/owner.m"
+run_inside services "$here/tests/people.m"
 run_inside services "$here/tests/pictures.m" photos-add
 xcrun simctl location "$phone" start --speed=30 -- -27.5954,-48.5480 -27.6954,-48.5480
 run_inside services "$here/tests/place.m" location

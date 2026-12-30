@@ -73,6 +73,7 @@ FEATURES = [
     ("refresh", "What the app does while nobody sees it"),
     ("widgets", "What the app shows on the home screen of a phone"),
     ("camera", "Photos and a live preview"),
+    ("codes", "QR codes and bar codes, shown and read"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
     ("charts", "Charts of lines, areas, bars and parts"),

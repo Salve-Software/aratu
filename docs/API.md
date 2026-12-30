@@ -1538,6 +1538,20 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+```rust
+let begins = Moment::at(Date::today().add_days(1), nine);
+let visit = Appointment::new("Visit to Dana", begins, begins + Duration::from_hours(1));
+let is_kept = visit.place("Pier 3").notes("Bring the charts").add().await;
+```
+
+opens the calendar of the phone, where the user may change it before they keep it, and `Appointment::on_days` is for
+all of a day or of several. Android does not tell whether they kept it. In a test `pick_contacts_with` chooses, and
+`appointments()` has what was kept.
+
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
 it is until `answer_requests_with(Permission::Granted)`.
@@ -1563,8 +1577,20 @@ app for iPhones: `aratu docs sdks`.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
 - `async save_to_photos(path: impl AsRef<Path>) -> bool`: Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone asks the user before the first one.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
+- `appointments() -> Vec<Appointment>`: Returns the appointments that the user of a headless app kept, in order, for tests.
+- `keep_appointments(are_kept: bool)`: Sets whether the user of a headless app keeps an appointment, for tests. At first they do.
+- `struct Appointment`: An appointment for the calendar of the user. Nothing happens until `add`.
+- `Appointment::new(title: impl Into<String>, begins: Moment, ends: Moment)`
+- `Appointment::on_days(title: impl Into<String>, first: Date, last: Date)`: For all of a day, or of the days until the last one.
+- `.place(place: impl Into<String>)`
+- `.notes(notes: impl Into<String>)`
+- `async .add() -> bool`: Shows it in the calendar of the user, who may change it before they keep it. Returns `false` if they did not, which Android does not tell, or if nothing could show it, as on an iPhone before iOS 17.
 - `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
+- `async pick_contact() -> Option<Contact>`: Lets the user choose one of their contacts, as `pick_contacts` does.
+- `async pick_contacts() -> Vec<Contact>`: Lets the user choose contacts, which are all that the app gets of them, and asks for no permission. Android before version 17 gives one, with the phone number that is tapped.
+- `pick_contacts_with(pick: impl Fn() -> Vec<Contact>)`: Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.
+- `struct Contact { name: String, phones: Vec<String>, emails: Vec<String> }`: Somebody that the user chose, as their contacts have them.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
 - `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.
@@ -1786,7 +1812,9 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
+by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
+`show_code`.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -1794,6 +1822,7 @@ of yours, and needs `request_permission` first. A test has neither.
 - `async request_permission() -> Permission`: Asks the user to allow the camera, if that is undecided.
 - `async open_camera() -> Option<PathBuf>`: Opens the camera of the system, and returns the photo that the user takes, in the cache directory. Desktops have none.
 - `struct Camera`: A camera with a live preview, which is open while its element is on the screen. It needs the permission, and lives as long as the scope that created it.
+- `.on_code(kinds: impl IntoIterator<Item = CodeKind>, heard: impl FnMut(Code))`: Calls `heard` with each code of these kinds that comes into view, and once more only after it was gone for a while. For a screen that scans, ask for the kinds that it takes and no others.
 - `Camera::new(facing: Facing)`
 - `.element() -> Element`: Returns the element with the preview, which covers it. Mount only one at a time.
 - `async .take_photo() -> Result<PathBuf, Error>`: Takes a photo of what the preview shows, and writes it in the cache directory.
@@ -1803,7 +1832,49 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.set_torch(is_on: bool)`: Lights the flash all the time, on cameras that have one.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `show_code(code: Code)`: Holds a code before the camera that is on the screen of a headless app, for tests. One that does not look for its kind says nothing.
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
+
+## codes: QR codes and bar codes, shown and read, in `aratu::codes`, with the feature `codes`
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
+
+- `enum CodeKind { Qr, Ean13, Ean8, Code128, Itf }`
+- `struct Code { kind: CodeKind, text: String }`
+- `Code::new(kind: CodeKind, text: impl Into<String>)`
+- `read_codes(image: &Image, kinds: &[CodeKind]) -> Vec<Code>`: Returns the codes of these kinds in an image, each once. They may be turned, seen from the side and in a shadow. A photo takes a while to decode, so do both in `background`.
+- `bars(kind: CodeKind, text: &str) -> Option<Vec<bool>>`: Returns the bars of a text from left to right: `true` for each module that is dark. A margin of ten modules belongs on both sides. `None` for what the kind cannot say, and for a wrong check digit.
+- `bar_code(kind: CodeKind, text: ~text) -> Element`: A text as bars, black on white also in the dark. They fill the height that they are given. It is white if the text is none that its kind can say, as an `Ean13` with a wrong last digit.
+- `qr_code(text: ~text) -> Element`: A square with the QR code of a text or an address, black on white also in the dark, as it has to be read. It has the width that it is given, with the margin that belongs around it, and is white if the text is too long for a code.
+- `struct QrGrid`: A QR code as its modules, for what draws one by itself. An app shows it with `qr_code`.
+- `QrGrid::new(text: &str) -> Option<Self>`: Returns the code of a text or an address. It is read with 15% of it covered, and with up to 30% where that takes no larger code. `None` for more than 2,331 bytes.
+- `.size() -> usize`: Returns how many modules are across and down, without the margin of four that belongs around them.
+- `.is_dark([x, y]: [usize; 2]) -> bool`: Returns whether a module is dark, counted from the left and from the top.
 
 ## location: Where the phone is, and how far one place is from another, in `aratu::location`, with the feature `location`
 

@@ -462,6 +462,20 @@ What is large and can be fetched again goes to `local_directory()`, which no bac
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+```rust
+let begins = Moment::at(Date::today().add_days(1), nine);
+let visit = Appointment::new("Visit to Dana", begins, begins + Duration::from_hours(1));
+let is_kept = visit.place("Pier 3").notes("Bring the charts").add().await;
+```
+
+opens the calendar of the phone, where the user may change it before they keep it, and `Appointment::on_days` is for
+all of a day or of several. Android does not tell whether they kept it. In a test `pick_contacts_with` chooses, and
+`appointments()` has what was kept.
+
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
 it is until `answer_requests_with(Permission::Granted)`.
@@ -632,7 +646,38 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## camera
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
+by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
+`show_code`.
+
+## codes
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
 
 ## location
 

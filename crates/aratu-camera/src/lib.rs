@@ -1,13 +1,18 @@
 //! Photos taken with the camera of the system, or in a live preview inside the app.
 #![cfg_attr(
-    target_vendor = "apple",
-    expect(unsafe_code, reason = "AVFoundation and UIKit are Objective-C")
+    any(target_vendor = "apple", all(target_os = "android", feature = "codes")),
+    expect(
+        unsafe_code,
+        reason = "AVFoundation and UIKit are Objective-C, and the frames of Android are in Java"
+    )
 )]
 
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[cfg(feature = "codes")]
+mod codes;
 #[cfg(target_os = "ios")]
 mod system_camera;
 mod test_camera;
@@ -26,6 +31,8 @@ use aratu_ui::{Element, Headless, Signal, effect, fact_of_now, native, signal};
 use android as platform;
 #[cfg(target_vendor = "apple")]
 use apple as platform;
+#[cfg(feature = "codes")]
+pub use codes::show_code;
 pub use test_camera::take_photos_with;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;
@@ -75,6 +82,8 @@ pub async fn open_camera() -> Option<PathBuf> {
 }
 
 type Preview = Rc<RefCell<Option<platform::Preview>>>;
+type Prepare = Rc<dyn Fn(&platform::Preview)>;
+type Options = (Facing, bool, Option<Prepare>);
 
 /// A camera with a live preview, which is open while its element is on the screen. It needs the
 /// permission, and lives as long as the scope that created it.
@@ -82,6 +91,7 @@ type Preview = Rc<RefCell<Option<platform::Preview>>>;
 pub struct Camera {
     facing: Signal<Facing>,
     is_torch_on: Signal<bool>,
+    prepare: Signal<Option<Prepare>>,
     preview: Signal<Preview>,
 }
 
@@ -90,6 +100,7 @@ impl Camera {
         Self {
             facing: signal(facing),
             is_torch_on: signal(false),
+            prepare: signal(None),
             preview: signal(Rc::default()),
         }
     }
@@ -100,9 +111,13 @@ impl Camera {
         let shown = Rc::clone(&preview);
         effect(move || {
             let (facing, is_torch_on) = (self.facing.get(), self.is_torch_on.get());
+            let prepare = self.prepare.get();
             if let Some(shown) = &*shown.borrow() {
                 shown.set_facing(facing);
                 shown.set_torch(is_torch_on);
+                if let Some(prepare) = prepare {
+                    prepare(shown);
+                }
             }
         });
         if Headless::is_asked() {
@@ -111,6 +126,7 @@ impl Camera {
         let options = (
             self.facing.get_untracked(),
             self.is_torch_on.get_untracked(),
+            self.prepare.get_untracked(),
         );
         native(platform::native_view(preview, options))
     }

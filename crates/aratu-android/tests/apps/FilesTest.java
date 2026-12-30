@@ -62,13 +62,4 @@ public final class FilesTest extends ServicesTest {
         choose(waitFor("the file", () -> overTheApp(node -> textOf(node).equals(name))));
         waitFor("what the app got", () -> findText(name + " of 21 bytes"));
     }
-
-    // The row around the name takes the click.
-    private void choose(AccessibilityNodeInfo name) {
-        AccessibilityNodeInfo row = name;
-        while (row != null && !row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            row = row.getParent();
-        }
-        check("a row takes the click", row != null);
-    }
 }

@@ -11,11 +11,13 @@ use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
-use crate::files;
+use crate::appointments::{Appointment, Span};
+use crate::{Contact, files};
 
 const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
 const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
+const CONTACT_PICKER: &JNIStr = jni_str!("dev/aratu/system/ContactPicker");
 const DOCUMENTS: &JNIStr = jni_str!("dev/aratu/system/Documents");
 const PHOTOS: &JNIStr = jni_str!("dev/aratu/system/Photos");
 
@@ -179,6 +181,58 @@ pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<
             JValue::Object(&on_picked),
         ];
         env.call_static_method(documents, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn pick_contacts(are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    run_on_main_thread(move |env, activity| {
+        let on_picked = callback(env, |env, told| {
+            let told = text_of(env, told)?.unwrap_or_default();
+            sender.send(serde_json::from_str(&told).unwrap_or_default());
+            Ok(())
+        })?;
+        let picker = env.find_class(CONTACT_PICKER)?;
+        let signature = jni_sig!("(Landroid/app/Activity;ZLjava/util/function/Consumer;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Bool(are_several),
+            JValue::Object(&on_picked),
+        ];
+        env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<bool>) {
+    let Appointment {
+        title,
+        place,
+        notes,
+        time,
+    } = appointment.clone();
+    run_on_main_thread(move |env, activity| {
+        let on_done = callback(env, |env, is_shown| {
+            let is_shown =
+                env.call_method(is_shown, jni_str!("booleanValue"), jni_sig!("()Z"), &[])?;
+            sender.send(is_shown.z()?);
+            Ok(())
+        })?;
+        let services = env.find_class(SERVICES)?;
+        let texts = text_array(env, &[title, place, notes])?;
+        let times = env.new_long_array(2)?;
+        times.set_region(env, 0, &time.unix_millis())?;
+        let signature = jni_sig!(
+            "(Landroid/app/Activity;[Ljava/lang/String;[JZLjava/util/function/Consumer;)V"
+        );
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&texts),
+            JValue::Object(&times),
+            JValue::Bool(matches!(time, Span::Days(..))),
+            JValue::Object(&on_done),
+        ];
+        env.call_static_method(services, jni_str!("addToCalendar"), signature, &arguments)?;
         Ok(())
     });
 }

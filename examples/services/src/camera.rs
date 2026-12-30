@@ -1,4 +1,4 @@
-//! Photos from the camera app, and a viewfinder inside the app.
+//! Photos from the camera app, and a viewfinder inside the app, which reads codes.
 
 use std::path::PathBuf;
 
@@ -8,6 +8,7 @@ use aratu::{
     Element, Fit, Rgba, Signal, Stack, column, image, row, show, signal, spawn, system_bars,
 };
 
+use crate::codes::KINDS;
 use crate::permission::permission_row;
 use crate::{Message, Screen, section};
 
@@ -48,6 +49,7 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
 
 pub(crate) fn viewfinder(message: Message) -> Element {
     let camera = Camera::new(Facing::Back);
+    camera.on_code(KINDS, move |code| message.set(Some(code.text)));
     let is_taking = signal(false);
     let taken: Signal<Option<PathBuf>> = signal(None);
     let take = move || {

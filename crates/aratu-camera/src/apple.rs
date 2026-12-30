@@ -1,5 +1,8 @@
 //! `AVCaptureSession`, on iOS and macOS.
 
+#[cfg(feature = "codes")]
+mod codes;
+
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +24,7 @@ use objc2::{
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSData, NSError, NSString};
 
-use crate::{Facing, Preview as SharedPreview};
+use crate::{Facing, Options, Preview as SharedPreview};
 
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -138,6 +141,8 @@ pub(crate) struct Preview {
     output: Retained<AnyObject>,
     device: Cell<Option<(Facing, Retained<AnyObject>)>>,
     delegates: RefCell<Vec<Retained<PhotoDelegate>>>,
+    #[cfg(feature = "codes")]
+    codes: RefCell<Option<codes::CodeOutput>>,
 }
 
 impl Preview {
@@ -155,6 +160,8 @@ impl Preview {
                 output,
                 device: Cell::new(None),
                 delegates: RefCell::default(),
+                #[cfg(feature = "codes")]
+                codes: RefCell::default(),
             }
         }
     }
@@ -299,12 +306,18 @@ fn open_device(facing: Facing) -> Option<(Retained<AnyObject>, Retained<AnyObjec
     }
 }
 
-pub(crate) fn native_view(shared: SharedPreview, (facing, torch): (Facing, bool)) -> NativeView {
+pub(crate) fn native_view(
+    shared: SharedPreview,
+    (facing, is_torch_on, prepare): Options,
+) -> NativeView {
     NativeView::new(move |main| {
         let preview = Preview::new();
         let view = view_of(&preview.session, main);
         preview.set_facing(facing);
-        preview.set_torch(torch);
+        preview.set_torch(is_torch_on);
+        if let Some(prepare) = &prepare {
+            prepare(&preview);
+        }
         preview.start();
         *shared.borrow_mut() = Some(preview);
         on_cleanup(move || *shared.borrow_mut() = None);

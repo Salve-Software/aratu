@@ -1,12 +1,14 @@
-//! What an app asks of the system: notifications, the camera, an account, who holds the phone and
-//! where it is, sound, sharing, pictures, files, transfers, vibration and the disk.
+//! What an app asks of the system: notifications, the camera, codes, an account, who holds the phone and
+//! where it is, sound, sharing, pictures, files, contacts, the calendar, transfers, vibration and the disk.
 
 mod account;
 mod camera;
+mod codes;
 mod device;
 mod files;
 mod notifications;
 mod owner;
+mod people;
 mod permission;
 mod pictures;
 mod place;
@@ -55,12 +57,14 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .gap(24.0)
         .child(notifications::section_with(message))
         .child(camera::section_with(message, screens))
+        .child(codes::codes(message))
         .child(account::section_with(message))
         .child(owner::safe(message))
         .child(place::place(message))
         .children(system::sections(message))
         .child(pictures::pictures(message))
         .child(files::files(message))
+        .child(people::people(message))
         .child(transfers::away(message))
         .child(device::device())
         .child(sound::sound())

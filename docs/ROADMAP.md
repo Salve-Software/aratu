@@ -373,6 +373,12 @@ The goals beyond the phases:
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
   (ADR-0129)
+- [x] Somebody that the user chooses among their contacts, and an appointment for their calendar, both without a
+  permission (ADR-0158); not tried on a phone yet
+- [x] Codes that the camera and photos are read for: QR, and those of products, parcels and bills, and elements that
+  show them (`aratu-codes`, ADR-0159); the camera of an iPhone is not tried yet
+- [ ] Where a code is, to draw a frame around it, and other kinds: Data Matrix, PDF417, Aztec
+- [ ] Sound that the user records, as a note that is spoken
 - [x] Whether the owner of the phone holds it: by the face, the finger or the code
   (`aratu-biometrics`, ADR-0129)
 - [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place

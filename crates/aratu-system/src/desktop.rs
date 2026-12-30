@@ -6,6 +6,9 @@ use std::process::Command;
 
 use aratu_ui::ReplySender;
 
+use crate::appointments::Appointment;
+use crate::{Contact, calendar_file};
+
 // The program that opens an address ends well also where no app takes it.
 pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     let url = url.to_owned();
@@ -77,6 +80,15 @@ pub(crate) fn pick_photos(_limit: usize, sender: ReplySender<Vec<PathBuf>>) {
 
 pub(crate) fn pick_files(_: &[&str], _are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
     sender.send(Vec::new());
+}
+
+pub(crate) fn pick_contacts(_are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    sender.send(Vec::new());
+}
+
+pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<bool>) {
+    let file = calendar_file::write(appointment);
+    sender.send(file.is_ok_and(|file| ask_to_open(&file.to_string_lossy())));
 }
 
 pub(crate) fn save_file(_path: &Path, sender: ReplySender<bool>) {
