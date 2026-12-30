@@ -28,6 +28,7 @@ refresh = ["dep:aratu-refresh"]
 system = ["dep:aratu-system"]
 transfers = ["dep:aratu-transfers"]
 web = ["dep:aratu-web"]
+widgets = ["dep:aratu-widgets"]
 writing = ["dep:aratu-writing"]
 
 [dependencies]
@@ -49,6 +50,7 @@ aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }
 libloading = "0.8"
 

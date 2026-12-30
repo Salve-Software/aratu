@@ -42,6 +42,8 @@ use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
 #[cfg(feature = "web")]
 use aratu_web as _;
+#[cfg(feature = "widgets")]
+use aratu_widgets as _;
 #[cfg(feature = "writing")]
 use aratu_writing as _;
 

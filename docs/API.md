@@ -1719,6 +1719,70 @@ A list that is pulled to load it again is another thing: `aratu docs refreshable
 - `refreshes_every() -> Option<Duration>`: Returns how often a headless app asked to be woken, for tests.
 - `wake<const N: usize>(app: &mut Headless, run: impl FnOnce() -> Result<(), Error>, data: [(&str, &str); N])`: Closes a headless app and wakes it by its `run`, for tests: `wake(&mut app, run, [("chat", "7")])`, or with `[]` as its time had come. It returns when the work is done, and `app.relaunch(run)` opens the app again.
 
+## widgets: What the app shows on the home screen of a phone, in `aratu::widgets`, with the feature `widgets`
+
+What the app shows on the home screen of a phone, also while it is closed. A widget is a function, as a component
+is, and a table in `Cargo.toml`, which the phone reads before anything runs:
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "tide"
+title = "Next tide"
+about = "When it comes, and how high"
+sizes = ["small", "medium"]
+```
+
+```rust
+aratu::main!(run);
+aratu::widgets!(look, tide);
+
+fn tide(place: &mut Place) -> Element {
+    let next: Tide = get("tide").unwrap_or_default();
+    place.changes_at(next.time);
+    place.opens("boats://tides");
+    let buoy = link("boats://buoys/7", caption(next.buoy));
+    column().padding(16.0).gap(4.0).child(heading(next.height)).child(buoy)
+}
+```
+
+`look` returns the `Config` that `run` uses too, for the colors, the font and the languages. An app with a theme of
+its own calls `set_theme` in it.
+
+Nothing of the app is there, as a widget is drawn apart from it, on an iPhone even by another program. It has what
+the app gave by `put("tide", &tide)`, which has the phone draw it again: `effect(move || put("tide", &tide.get()))`
+in the app, and in `on_refresh` while nobody sees that. `T` is anything that `serde` writes.
+
+It is a picture. Nothing in it moves, and a tap opens the app, whose `on_link` gets the link of the part that was
+tapped, or that of `opens`. Android has links of parts since version 12. An image from the net is waited for, five
+seconds at most, so one in a file is better.
+
+An iPhone has the three sizes of `place.size()`. A user of Android pulls a widget to any size, which is told as the
+nearest of them, and `place.room()` has its points. The first of `sizes` is the one that it is put there with.
+
+`changes_at` has it drawn again for a moment, as for when the next tide comes. `Moment::now()` and `local_time()` are
+at that moment then, also where an iPhone draws it hours before. No widget is drawn each minute: a phone does that a
+few dozen times in a day.
+
+`shown(look, tide, Size::Medium).read()` tells in a test what it says, with what the app of the test gave it, and its
+`save_picture("tide.png")` what it looks like.
+
+For iPhones, the tool makes the extension that has the widgets, and an App Group with the name `group.` and the
+identifier of the app, where both find what was given. Before it goes to a phone, the site for developers of Apple
+wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
+`aratu docs sdks`. A widget in Swift is told there too.
+
+- `get<T: DeserializeOwned>(name: &str) -> Option<T>`: Returns what the app gave last under this name, or `None` before that. A field that is new in `T` needs `#[serde(default)]`.
+- `put<T: Serialize + ?Sized>(name: &str, value: &T)`: Gives the widgets something to show, under a name that `get` finds it by, and has the phone draw them again if it is another one than before. A push message or a `refresh` can do that while the app is closed.
+- `shown(look: fn() -> Config, widget: Describe, size: Size) -> Headless`: Shows a widget in a test in place of the app, as large as on an iPhone 16 and with what the app gave it: `shown(look, tide, Size::Medium).read()`.
+- `link(link: impl Into<String>, element: impl Into<Element>) -> Element`: Opens the app by one of its links when this part of a widget is tapped. Android has that since version 12, and opens the link of the whole widget before.
+- `struct Place`: The place of a widget on the home screen. The clocks of the app, as `local_time` and `Moment::now`, stand at the time at which the widget is seen, which may be later.
+- `.size() -> Size`
+- `.room() -> [f32; 2]`: Returns the width and the height, in points, which are others on each phone.
+- `.background(color: Rgba)`: Sets the color behind all of it, which is that of the window of the app without this. An iPhone leaves it out where its user has the home screen tinted or clear.
+- `.opens(link: impl Into<String>)`: Opens the app by one of its links when the widget is tapped, as `my-app://tides/today`. `link` is for a part.
+- `.changes_at(moment: Moment)`: Has it described again for this moment, as for when the next tide comes. The phone may be some minutes late.
+- `enum Size { Small, Medium, Large }`: How large a widget is, by the choice of its user: a square, one twice as wide, or a square of four.
+
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen

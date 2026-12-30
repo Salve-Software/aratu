@@ -72,7 +72,7 @@ use crate::screen::ScreenApp;
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 #[doc(hidden)]
-pub use aratu_macros::{read_languages, write_words};
+pub use aratu_macros::{check_widgets, read_languages, write_words};
 pub use aratu_reactive::{
     Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
     on_cleanup, provide, scope, signal, unowned, untrack,

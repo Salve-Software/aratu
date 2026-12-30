@@ -1,12 +1,13 @@
-//! The languages that the `Cargo.toml` of an app has, in the one place where they are said.
+//! What the `Cargo.toml` of an app says of its languages and of its widgets.
 
 use std::path::PathBuf;
 
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
 use syn::Error;
 
 const KEY: &str = "package.metadata.aratu.languages";
+const WIDGETS: &str = "package.metadata.aratu.widgets";
 
 pub(crate) struct Manifest {
     file: PathBuf,
@@ -37,6 +38,34 @@ impl Manifest {
             None => return Ok(languages),
         };
         Err(Error::new(Span::call_site(), told))
+    }
+
+    pub(crate) fn problems_of_widgets(&self, functions: TokenStream) -> Vec<Error> {
+        let functions = functions.into_iter().filter_map(|token| match token {
+            TokenTree::Ident(function) => Some(function),
+            _ => None,
+        });
+        let functions: Vec<Ident> = functions.collect();
+        let told = names_in(WIDGETS, &self.text);
+        let untold = functions
+            .iter()
+            .filter(|function| !told.iter().any(|name| **function == name));
+        let untold = untold.map(|function| {
+            let problem = format!(
+                "Cargo.toml has no widget `{function}`: the phones need `[[{WIDGETS}]]` with its `name`, `title` \
+                 and `about`"
+            );
+            Error::new(function.span(), problem)
+        });
+        let missing = told
+            .iter()
+            .filter(|name| !functions.iter().any(|function| function == name));
+        let missing = missing.map(|name| {
+            let problem =
+                format!("the widget `{name}` of Cargo.toml has no function in `aratu::widgets!`");
+            Error::new(Span::call_site(), problem)
+        });
+        untold.chain(missing).collect()
     }
 
     // Has the compiler read the file, so that cargo builds the crate again when it changes.
@@ -75,6 +104,22 @@ fn value_of(key: &str, manifest: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn names_in(tables: &str, manifest: &str) -> Vec<String> {
+    let mut table = String::new();
+    let mut names = Vec::new();
+    for line in manifest.lines().map(without_comment) {
+        if let Some(header) = line.strip_prefix('[') {
+            table = bare(header.trim_matches(['[', ']']));
+        } else if let Some((key, value)) = line.split_once('=')
+            && table == tables
+            && bare(key) == "name"
+        {
+            names.push(bare(value));
+        }
+    }
+    names
 }
 
 fn without_comment(line: &str) -> &str {
@@ -148,5 +193,26 @@ mod tests {
             let told = languages(&manifest).expect_err(odd).to_string();
             assert!(told.starts_with(&format!("`{odd}` in the")), "{told}");
         }
+    }
+
+    #[test]
+    fn each_widget_of_the_manifest_has_a_function_and_each_function_a_widget() {
+        let text = "[package.metadata.aratu]\nname = \"Boats\"\n\
+            [[package.metadata.aratu.widgets]]\nname = \"next_tide\" # the first\ntitle = \"Next tide\"\n\
+            [[package.metadata.aratu.widgets]]\nname = 'wind'\n[dependencies]\nname = \"1\"\n";
+        let manifest = Manifest {
+            file: PathBuf::new(),
+            text: text.into(),
+        };
+        let told = |functions: TokenStream| {
+            let problems = manifest.problems_of_widgets(functions).into_iter();
+            let problems: Vec<_> = problems.map(|problem| problem.to_string()).collect();
+            problems.join("; ")
+        };
+        assert_eq!(told(quote!(next_tide wind)), "");
+        let problems = told(quote!(next_tide waves));
+        assert!(
+            problems.contains("no widget `waves`") && problems.contains("the widget `wind` of")
+        );
     }
 }

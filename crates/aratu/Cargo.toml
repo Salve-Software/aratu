@@ -45,6 +45,8 @@ refresh = ["dep:aratu-refresh", "aratu-push?/refresh", "aratu-dylib?/refresh"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 transfers = ["dep:aratu-transfers", "aratu-dylib?/transfers"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
+# What the app shows on the home screen of a phone.
+widgets = ["dep:aratu-widgets", "aratu-dylib?/widgets"]
 writing = ["components", "dep:aratu-writing", "aratu-dylib?/writing"]
 
 [dependencies]
@@ -67,6 +69,7 @@ aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]

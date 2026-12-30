@@ -14,7 +14,7 @@ use crate::project::Project;
 use crate::{command, sqlite};
 
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
-const BUILT_FOR_SIZE: [&str; 17] = [
+const BUILT_FOR_SIZE: [&str; 18] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
@@ -29,6 +29,7 @@ const BUILT_FOR_SIZE: [&str; 17] = [
     "aratu-system",
     "aratu-transfers",
     "aratu-web",
+    "aratu-widgets",
     "harfrust",
     "jni",
     sqlite::PACKAGE,
