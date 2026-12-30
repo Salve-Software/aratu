@@ -13,6 +13,7 @@ use crate::words::Word;
 
 const BESIDE: f32 = 6.0;
 const ROOM_OF_A_PERCENTAGE: f32 = 40.0;
+const LEAST_TO_TAP: f32 = 28.0;
 
 type Name = Signal<Rc<str>>;
 
@@ -136,7 +137,8 @@ impl PartsView {
             right: -BESIDE,
             ..Insets::default()
         };
-        line.padding_vertical(5.0)
+        line.min_height(LEAST_TO_TAP)
+            .padding_vertical(5.0)
             .padding_horizontal(BESIDE)
             .margin_edges(beside)
             .radius(6.0)

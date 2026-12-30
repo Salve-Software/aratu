@@ -65,10 +65,25 @@ class Costs(unittest.TestCase):
         self.assertEqual(self.judge(*rows)[0], 0)
 
     def test_many_screens_that_cost_a_little_more_fail_together(self):
-        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(9)]
+        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(20)]
         code, printed = self.judge(*rows)
         self.assertEqual(code, 1)
         self.assertIn("| Aratu alone | All screens, in the mean |  |  |  | **+1.5%** |", printed)
+
+    def test_a_few_screens_are_judged_one_by_one(self):
+        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(19)]
+        self.assertEqual(self.judge(*rows)[0], 0)
+
+    def test_a_pull_request_is_told_only_what_costs_more(self):
+        base = self.git("rev-parse", "HEAD")
+        rows = [self.cost.Row("screen", "nothing", name, "10", 1000, now) for name, now in (("a list", 1_050), ("a map", 1_000))]
+        dearer = self.cost.comment([row for row in rows if row.is_past], [], base)
+        self.assertTrue(dearer.startswith(self.cost.MORE))
+        self.assertIn("| Aratu alone | a list | 10 | 1,000 | 1,050 | **+5.0%** |", dearer)
+        self.assertNotIn("a map", dearer)
+        self.assertIn("a commit says why it has to", dearer)
+        self.assertIn("say why: a list has links.", self.cost.comment(rows[:1], ["a list has links"], base))
+        self.assertTrue(self.cost.comment([], [], base).startswith(self.cost.NO_MORE))
 
     def test_a_commit_may_say_why(self):
         dearer = ("app", "Android", "A small app", "", 3_900_000, 3_950_000)
