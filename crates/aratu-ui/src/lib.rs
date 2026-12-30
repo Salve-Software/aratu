@@ -80,7 +80,9 @@ pub use aratu_reactive::{
 };
 #[doc(hidden)]
 pub use aratu_reactive::{Mistake, Warning, owner, reading, signal_per_app, take_warnings};
-pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
+pub use aratu_scene::{
+    ColorStop, Corners, GlassGroup, Gradient, Image, Material, MaterialKind, Rect, Rgba,
+};
 pub use aratu_shell::{
     Access, AccessScroll, AccessState, AppState, Appearance, Autofill, BackEdge, BackPreview,
     Backend, BarIcons, Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
