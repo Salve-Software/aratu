@@ -30,6 +30,7 @@ mod sqlite;
 mod symbols;
 mod watch;
 mod web_links;
+mod widgets;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

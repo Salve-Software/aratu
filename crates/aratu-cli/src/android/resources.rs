@@ -9,7 +9,7 @@ use anyhow::Result;
 use super::sdk::Sdk;
 use super::sdks::Sdks;
 use super::sdks::archive::Parts;
-use super::{firebase, languages, launch, passwords};
+use super::{firebase, languages, launch, passwords, widgets};
 use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::icon::Icon;
@@ -55,15 +55,25 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
     Ok(compiled)
 }
 
+pub(super) fn folders_of_code(project: &Project, parts: &Path) -> Result<Vec<PathBuf>> {
+    let mut folders = project.resources.clone();
+    let of_widgets = parts.join("widgets");
+    if widgets::write_resources(project, &of_widgets)? {
+        folders.push(of_widgets);
+    }
+    Ok(folders)
+}
+
 pub(super) fn compile_those_of_crates(
     project: &Project,
     sdk: &Sdk,
     parts: &Path,
 ) -> Result<Vec<PathBuf>> {
-    let compile = |(number, directory): (usize, &PathBuf)| {
-        compile_directory(directory, &format!("resources-{number}"), sdk, parts)
+    let compile = |(number, directory): (usize, PathBuf)| {
+        compile_directory(&directory, &format!("resources-{number}"), sdk, parts)
     };
-    project.resources.iter().enumerate().map(compile).collect()
+    let folders = folders_of_code(project, parts)?.into_iter();
+    folders.enumerate().map(compile).collect()
 }
 
 pub(super) fn compile_those_of_sdks(sdks: &Sdks, sdk: &Sdk, parts: &Path) -> Result<Vec<PathBuf>> {

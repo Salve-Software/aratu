@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_{name}_about"
+    android:initialLayout="@layout/aratu_widget"
+    android:minWidth="{width}dp"
+    android:minHeight="{height}dp"
+    android:targetCellWidth="{across}"
+    android:targetCellHeight="{down}"
+    android:minResizeWidth="{narrowest}dp"
+    android:minResizeHeight="{lowest}dp"
+    android:resizeMode="{resized}"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

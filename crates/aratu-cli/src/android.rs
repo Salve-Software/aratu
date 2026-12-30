@@ -15,6 +15,7 @@ mod resources;
 pub(crate) mod sdk;
 mod sdks;
 mod signing;
+mod widgets;
 mod xml;
 
 use std::fs;
@@ -96,7 +97,7 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
         toolchain.features.push(FEATURE_OF_A_LIBRARY);
     }
     let library = toolchain.build_for_release(project, Output::Library, profile)?;
-    package::check_entry(&library)?;
+    package::check_entries(project, &library)?;
     let directory = library.parent().unwrap_or(Path::new("."));
     let (stripped, names) = split_symbols(project, &sdk, &library, directory)?;
     let contents = Contents {

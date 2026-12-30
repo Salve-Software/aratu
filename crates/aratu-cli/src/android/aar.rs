@@ -35,7 +35,7 @@ pub(super) fn pack(
     let sdks = Sdks::of(project, &parts)?;
     let classes = read_all(&code::compile(project, sdk, &sdks, &parts)?)?;
 
-    let mut files = resources_in(&project.resources)?;
+    let mut files = resources_in(&resources::folders_of_code(project, &parts)?)?;
     if let Some(kept) = kept_resources(&names) {
         let place = format!("res/raw/{}_keep.xml", project.library());
         files.insert(place, kept.into_bytes());
