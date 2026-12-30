@@ -4,9 +4,7 @@ import android.Manifest.permission;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
-import android.graphics.Rect;
 import android.net.Uri;
-import android.os.SystemClock;
 import android.provider.ContactsContract.CommonDataKinds.Email;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.CommonDataKinds.StructuredName;
@@ -38,12 +36,7 @@ public final class PeopleTest extends ServicesTest {
         open("Plan a visit");
         LocalDate day = LocalDate.now().plusDays(1);
         String visit = "Visit to the harbor, Pier 3, Florianópolis, " + day + "T09:00, " + day + "T10:00";
-        Rect row = boundsOf(waitFor("the calendars",
-                () -> overTheApp(node -> textOf(node).equals("A calendar"))));
-        SystemClock.sleep(SETTLING_MILLIS);
-        tap(row);
-        choose(waitFor("a choice", () -> overTheApp(
-                node -> textOf(node).equals("Just once") && node.isEnabled())));
+        openWith("A calendar");
         waitFor("the visit in it", () -> overTheApp(node -> textOf(node).equals(visit)));
         check("a calendar has the visit, for the user to keep", true);
     }

@@ -55,13 +55,24 @@ abstract class ServicesTest extends AppTest {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    // The row around the name takes the click.
     protected void choose(AccessibilityNodeInfo name) {
         AccessibilityNodeInfo row = name;
         while (row != null && !row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             row = row.getParent();
         }
         check("a row takes the click", row != null);
+    }
+
+    // The system asks which app it is, or whether it is the one of the last time: "Complete action using Aratu tests".
+    protected void openWith(String nameOfScreen) {
+        AccessibilityNodeInfo offered = waitFor("the apps", () -> overTheApp(node ->
+                textOf(node).equals(nameOfScreen) || textOf(node).endsWith(" Aratu tests")));
+        if (textOf(offered).equals(nameOfScreen)) {
+            SystemClock.sleep(SETTLING_MILLIS);
+            tap(boundsOf(offered));
+        }
+        choose(waitFor("a choice", () -> overTheApp(
+                node -> textOf(node).equals("Just once") && node.isEnabled())));
     }
 
     private AccessibilityNodeInfo rowOf(String title) {
