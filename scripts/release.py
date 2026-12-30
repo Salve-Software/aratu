@@ -207,19 +207,25 @@ def notes(version):
     return f"{news(version)}\n\n{how}\n"
 
 
+def gone_since(earlier):
+    """The crates that a version had and that are not here: what became new in them later is in no version."""
+    crates = git("ls-tree", "--name-only", earlier.tag, "crates/").split()
+    return {pathlib.Path(crate).name.removeprefix("aratu-") for crate in crates if not pathlib.Path(crate).exists()}
+
+
 def news(version):
     earlier = [other for other in versions() if other.order < version.order and (version.beta is not None or other.beta is None)]
     if not earlier:
         return f"The first version. [What there is]({REPOSITORY}/blob/{version.tag}/README.md), and [what a version promises]({REPOSITORY}/blob/{version.tag}/docs/VERSIONS.md)."
     changes = commits(earlier[-1].made_of)
     line = lambda commit: "- " + (f"**{commit.part}**: " if commit.part else "") + f"{commit.subject} ({commit.id})"
-    parts = []
+    parts, gone = [], gone_since(earlier[-1])
     breaking = [commit for commit in changes if commit.breaks is not None]
     if breaking:
         text = lambda commit: line(commit) + "".join(f"\n  {part}" for part in commit.breaks.splitlines())
         parts.append("## What an app has to change\n\n" + "\n".join(map(text, breaking)))
     for kind, title in FOR_APPS.items():
-        lines = [line(commit) for commit in changes if commit.kind == kind and commit.breaks is None]
+        lines = [line(commit) for commit in changes if commit.kind == kind and commit.breaks is None and commit.part not in gone]
         if lines:
             more = [f"- and {len(lines) - MOST_IN_A_LIST} more"] if len(lines) > MOST_IN_A_LIST else []
             parts.append(f"## {title}\n\n" + "\n".join(lines[:MOST_IN_A_LIST] + more))
