@@ -460,7 +460,8 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
 
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before

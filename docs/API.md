@@ -1536,7 +1536,8 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
 
 `pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
@@ -1569,6 +1570,7 @@ app for iPhones: `aratu docs sdks`.
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
+- `async open_file(path: impl AsRef<Path>) -> bool`: Shows a file of the app as the phone does, such as a letter, a table or a film: in Quick Look on an iPhone, and in another app on Android and on a computer. Returns whether something shows it. A PDF can be in the app, by `pdf`.
 - `share(text: &str)`: Lets the user send a text or a link to another app.
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
 - `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
@@ -1603,6 +1605,8 @@ app for iPhones: `aratu docs sdks`.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
+- `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
 - `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
 - `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.

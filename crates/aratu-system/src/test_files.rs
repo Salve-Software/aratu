@@ -12,10 +12,12 @@ use crate::{Permission, ServicePermission, request_permission};
 
 type Picker = Rc<dyn Fn(&[&str]) -> Vec<PathBuf>>;
 type Keeper = Rc<dyn Fn(&str) -> bool>;
+type Viewer = Rc<dyn Fn(&str) -> bool>;
 
 thread_local! {
     static PICKER: RefCell<Option<Picker>> = const { RefCell::new(None) };
     static KEEPER: RefCell<Option<Keeper>> = const { RefCell::new(None) };
+    static VIEWER: RefCell<Option<Viewer>> = const { RefCell::new(None) };
     static ADDING: ServicePermission =
         const { ServicePermission::new(|| Permission::Denied, |sender| sender.send(())) };
 }
@@ -25,6 +27,9 @@ struct Saved(Vec<PathBuf>);
 
 #[derive(Default)]
 struct Photos(Vec<PathBuf>);
+
+#[derive(Default)]
+struct Opened(Vec<PathBuf>);
 
 /// Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and
 /// returns files, of which the app gets copies. Without it the user picks none.
@@ -41,6 +46,17 @@ pub fn save_files_with(is_saved: impl Fn(&str) -> bool + 'static) {
 /// Returns the files that the user of a headless app kept, in order, for tests.
 pub fn saved_files() -> Vec<PathBuf> {
     on_test_phone(|Saved(files)| files.clone())
+}
+
+/// Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows
+/// all.
+pub fn open_files_with(is_shown: impl Fn(&str) -> bool + 'static) {
+    VIEWER.set(Some(Rc::new(is_shown)));
+}
+
+/// Returns the files that a headless app opened by `open_file`, in order, for tests.
+pub fn opened_files() -> Vec<PathBuf> {
+    on_test_phone(|Opened(files)| files.clone())
 }
 
 /// Returns the photos and the videos that a headless app added to those of the user, in order, for tests.
@@ -84,11 +100,25 @@ pub(crate) fn expect(path: &Path, to: &str) {
     assert!(is_there, "there is no file to {to} at {}", path.display());
 }
 
+pub(crate) fn open(path: &Path) -> bool {
+    expect(path, "open");
+    let viewer = VIEWER.with_borrow(Clone::clone);
+    let is_shown = viewer.is_none_or(|is_shown| is_shown(&name_of(path)));
+    if is_shown {
+        on_test_phone(|Opened(files)| files.push(path.to_owned()));
+    }
+    is_shown
+}
+
+fn name_of(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 pub(crate) fn save(path: &Path) -> bool {
     expect(path, "save");
-    let name = path.file_name().unwrap_or_default();
     let keeper = KEEPER.with_borrow(Clone::clone);
-    let is_kept = keeper.is_none_or(|is_kept| is_kept(&name.to_string_lossy()));
+    let is_kept = keeper.is_none_or(|is_kept| is_kept(&name_of(path)));
     if is_kept {
         on_test_phone(|Saved(files)| keep(path, "saved", files));
     }
@@ -119,7 +149,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        answer_requests_with, cache_directory, pick_file, pick_files, save_file, save_to_photos,
+        answer_requests_with, cache_directory, open_file, pick_file, pick_files, save_file,
+        save_to_photos,
     };
 
     fn open(root: impl FnOnce() -> Element + 'static) -> Headless {
@@ -188,6 +219,25 @@ mod tests {
         });
         app.settle();
         assert_eq!(picked.get(), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_file_is_shown_by_what_the_phone_has_for_it() {
+        open_files_with(|name| name == "bill.pdf");
+        let shown = signal(Vec::new());
+        let [bill, letter] = ["bill.pdf", "letter.docx"].map(|name| file_of_test(name, "words"));
+        let there = bill.clone();
+        let mut app = open(move || {
+            spawn(async move {
+                shown.set(vec![open_file(&bill).await, open_file(&letter).await]);
+            });
+            column()
+        });
+        app.settle();
+        assert_eq!(
+            (shown.get(), opened_files()),
+            (vec![true, false], vec![there])
+        );
     }
 
     #[test]

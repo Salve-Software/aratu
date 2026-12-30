@@ -22,14 +22,21 @@ const DOCUMENTS: &JNIStr = jni_str!("dev/aratu/system/Documents");
 const PHOTOS: &JNIStr = jni_str!("dev/aratu/system/Photos");
 
 pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
-    let url = url.to_owned();
+    open(jni_str!("openUrl"), url, sender);
+}
+
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    open(jni_str!("openFile"), &path.to_string_lossy(), sender);
+}
+
+fn open(method: &'static JNIStr, what: &str, sender: ReplySender<bool>) {
+    let what = what.to_owned();
     run_on_main_thread(move |env, activity| {
         let services = env.find_class(SERVICES)?;
-        let url = env.new_string(url)?;
+        let what = env.new_string(what)?;
         let signature = jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)Z");
-        let arguments = [JValue::Object(activity), JValue::Object(&url)];
-        let is_open =
-            env.call_static_method(services, jni_str!("openUrl"), signature, &arguments)?;
+        let arguments = [JValue::Object(activity), JValue::Object(&what)];
+        let is_open = env.call_static_method(services, method, signature, &arguments)?;
         sender.send(is_open.z()?);
         Ok(())
     });

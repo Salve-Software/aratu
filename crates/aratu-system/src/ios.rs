@@ -16,7 +16,9 @@ use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, N
 
 use crate::appointments::Appointment;
 use crate::directories::created;
-use crate::{Contact, apple, contact_picker, document_picker, event_editor, photo_picker, photos};
+use crate::{
+    Contact, apple, contact_picker, document_picker, event_editor, photo_picker, photos, quick_look,
+};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -142,6 +144,10 @@ fn top_controller() -> Option<Retained<AnyObject>> {
         }
         top
     }
+}
+
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    sender.send(quick_look::show(path));
 }
 
 pub(crate) fn share_text(text: &str) {

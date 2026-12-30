@@ -29,6 +29,13 @@ final class SystemServices {
         return start(activity, new Intent(Intent.ACTION_VIEW, address));
     }
 
+    static boolean openFile(Activity activity, String path) {
+        File file = new File(path);
+        return file.exists() && start(activity, new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(SharedFiles.uriOf(activity, file), SharedFiles.typeOf(path))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+    }
+
     // Every phone has a browser, and the system does not tell of it unless the manifest asks.
     static boolean canOpenUrl(Context context, String url) {
         Uri address = Uri.parse(url).normalizeScheme();
