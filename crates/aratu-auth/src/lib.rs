@@ -15,7 +15,7 @@ mod desktop;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use aratu_ui::{Headless, Written, address_without_values, ask_outside_as};
+use aratu_ui::{Headless, Written, address_without_values, ask_outside_as, step};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -39,6 +39,10 @@ pub fn sign_in_with(responder: impl Fn(&str) -> Option<String> + 'static) {
 /// Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user
 /// leaves. For Android's older browsers, list `scheme` in the links of the app.
 pub async fn sign_in(url: &str, scheme: &str) -> Option<String> {
+    step(|| link_after(url, scheme)).await
+}
+
+async fn link_after(url: &str, scheme: &str) -> Option<String> {
     if Headless::is_asked() {
         let responder = RESPONDER.with_borrow(Clone::clone)?;
         return responder(url);

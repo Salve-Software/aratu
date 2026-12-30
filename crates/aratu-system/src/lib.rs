@@ -52,7 +52,7 @@ mod test_phone;
 use std::path::{Path, PathBuf};
 
 use aratu_ui::{
-    Headless, Reply, ask_outside, fact, set_test_clipboard, set_test_clipboard_image,
+    Headless, Reply, ask_outside, fact, set_test_clipboard, set_test_clipboard_image, step,
     test_clipboard,
 };
 
@@ -216,8 +216,13 @@ pub async fn pick_photos(limit: usize) -> Vec<PathBuf> {
     if limit == 0 {
         return Vec::new();
     }
-    if Headless::is_asked() {
-        return test_phone::pick(limit);
-    }
-    ask_for_files("pick photos", |sender| platform::pick_photos(limit, sender)).await
+    let pick = |sender| platform::pick_photos(limit, sender);
+    let pick = || async {
+        if Headless::is_asked() {
+            test_phone::pick(limit)
+        } else {
+            ask_for_files("pick photos", pick).await
+        }
+    };
+    step(pick).await
 }

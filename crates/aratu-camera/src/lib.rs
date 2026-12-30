@@ -25,7 +25,7 @@ use std::rc::Rc;
 
 pub use aratu_system::Permission;
 use aratu_system::{ServicePermission, ask_for_file};
-use aratu_ui::{Element, Headless, Signal, effect, fact_of_now, native, signal};
+use aratu_ui::{Element, Headless, Signal, effect, fact_of_now, native, signal, step};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -78,7 +78,7 @@ pub async fn open_camera() -> Option<PathBuf> {
             platform::open_camera(sender);
         }
     };
-    ask_for_file("camera", open).await
+    step(|| ask_for_file("camera", open)).await
 }
 
 type Preview = Rc<RefCell<Option<platform::Preview>>>;

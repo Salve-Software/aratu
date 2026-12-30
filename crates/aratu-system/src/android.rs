@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use aratu_android::{
-    callback, load_class, run_on_main_thread, text_array, text_of, with_activity, with_class,
-    with_context,
+    callback, kept_ask, load_class, run_on_main_thread, text_array, text_of, with_activity,
+    with_class, with_context,
 };
-use aratu_ui::ReplySender;
+use aratu_ui::{KeptAsk, ReplySender};
 use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
@@ -149,16 +149,20 @@ pub(crate) fn paste(sender: ReplySender<Option<String>>) {
 }
 
 pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
+    let ask = KeptAsk::current();
     run_on_main_thread(move |env, activity| {
         let on_picked = callback(env, |env, paths| {
             sender.send(to_paths(env, paths)?);
             Ok(())
         })?;
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
         let picker = env.find_class(PHOTO_PICKER)?;
-        let signature = jni_sig!("(Landroid/app/Activity;ILjava/util/function/Consumer;)V");
+        let signature =
+            jni_sig!("(Landroid/app/Activity;ILdev/aratu/KeptAsk;Ljava/util/function/Consumer;)V");
         let arguments = [
             JValue::Object(activity),
             JValue::Int(i32::try_from(limit).unwrap_or(i32::MAX)),
+            JValue::Object(&ask),
             JValue::Object(&on_picked),
         ];
         env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
@@ -169,6 +173,7 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
 pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
     let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
     let folder = files::directory().to_string_lossy().into_owned();
+    let ask = KeptAsk::current();
     run_on_main_thread(move |env, activity| {
         let on_picked = callback(env, |env, paths| {
             sender.send(to_paths(env, paths)?);
@@ -176,15 +181,17 @@ pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<
         })?;
         let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
         let (kinds, folder) = (text_array(env, &kinds)?, env.new_string(folder)?);
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
         let documents = env.find_class(DOCUMENTS)?;
         let signature = jni_sig!(
-            "(Landroid/app/Activity;[Ljava/lang/String;ZLjava/lang/String;Ljava/util/function/Consumer;)V"
+            "(Landroid/app/Activity;[Ljava/lang/String;ZLjava/lang/String;Ldev/aratu/KeptAsk;Ljava/util/function/Consumer;)V"
         );
         let arguments = [
             JValue::Object(activity),
             JValue::Object(&kinds),
             JValue::Bool(are_several),
             JValue::Object(&folder),
+            JValue::Object(&ask),
             JValue::Object(&on_picked),
         ];
         env.call_static_method(documents, jni_str!("pick"), signature, &arguments)?;
@@ -193,17 +200,21 @@ pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<
 }
 
 pub(crate) fn pick_contacts(are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    let ask = KeptAsk::current();
     run_on_main_thread(move |env, activity| {
         let on_picked = callback(env, |env, told| {
             let told = text_of(env, told)?.unwrap_or_default();
             sender.send(serde_json::from_str(&told).unwrap_or_default());
             Ok(())
         })?;
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
         let picker = env.find_class(CONTACT_PICKER)?;
-        let signature = jni_sig!("(Landroid/app/Activity;ZLjava/util/function/Consumer;)V");
+        let signature =
+            jni_sig!("(Landroid/app/Activity;ZLdev/aratu/KeptAsk;Ljava/util/function/Consumer;)V");
         let arguments = [
             JValue::Object(activity),
             JValue::Bool(are_several),
+            JValue::Object(&ask),
             JValue::Object(&on_picked),
         ];
         env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
@@ -218,6 +229,7 @@ pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<boo
         notes,
         time,
     } = appointment.clone();
+    let ask = KeptAsk::current();
     run_on_main_thread(move |env, activity| {
         let on_done = callback(env, |env, is_shown| {
             let is_shown =
@@ -230,13 +242,15 @@ pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<boo
         let times = env.new_long_array(2)?;
         times.set_region(env, 0, &time.unix_millis())?;
         let signature = jni_sig!(
-            "(Landroid/app/Activity;[Ljava/lang/String;[JZLjava/util/function/Consumer;)V"
+            "(Landroid/app/Activity;[Ljava/lang/String;[JZLdev/aratu/KeptAsk;Ljava/util/function/Consumer;)V"
         );
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
         let arguments = [
             JValue::Object(activity),
             JValue::Object(&texts),
             JValue::Object(&times),
             JValue::Bool(matches!(time, Span::Days(..))),
+            JValue::Object(&ask),
             JValue::Object(&on_done),
         ];
         env.call_static_method(services, jni_str!("addToCalendar"), signature, &arguments)?;
@@ -245,22 +259,30 @@ pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<boo
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
-    save(DOCUMENTS, path, sender);
+    let (path, ask) = (path.to_string_lossy().into_owned(), KeptAsk::current());
+    run_on_main_thread(move |env, activity| {
+        let (on_saved, path) = (told_whether_saved(env, sender)?, env.new_string(path)?);
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
+        let documents = env.find_class(DOCUMENTS)?;
+        let signature = jni_sig!(
+            "(Landroid/app/Activity;Ljava/lang/String;Ldev/aratu/KeptAsk;Ljava/util/function/Consumer;)V"
+        );
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&path),
+            JValue::Object(&ask),
+            JValue::Object(&on_saved),
+        ];
+        env.call_static_method(documents, jni_str!("save"), signature, &arguments)?;
+        Ok(())
+    });
 }
 
 pub(crate) fn save_to_photos(path: &Path, sender: ReplySender<bool>) {
-    save(PHOTOS, path, sender);
-}
-
-fn save(by: &'static JNIStr, path: &Path, sender: ReplySender<bool>) {
     let path = path.to_string_lossy().into_owned();
     run_on_main_thread(move |env, activity| {
-        let on_saved = callback(env, |_, place| {
-            sender.send(!place.is_null());
-            Ok(())
-        })?;
-        let path = env.new_string(path)?;
-        let class = env.find_class(by)?;
+        let (on_saved, path) = (told_whether_saved(env, sender)?, env.new_string(path)?);
+        let photos = env.find_class(PHOTOS)?;
         let signature =
             jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/util/function/Consumer;)V");
         let arguments = [
@@ -268,9 +290,19 @@ fn save(by: &'static JNIStr, path: &Path, sender: ReplySender<bool>) {
             JValue::Object(&path),
             JValue::Object(&on_saved),
         ];
-        env.call_static_method(class, jni_str!("save"), signature, &arguments)?;
+        env.call_static_method(photos, jni_str!("save"), signature, &arguments)?;
         Ok(())
     });
+}
+
+fn told_whether_saved<'local>(
+    env: &mut Env<'local>,
+    sender: ReplySender<bool>,
+) -> errors::Result<JObject<'local>> {
+    callback(env, |_, place| {
+        sender.send(!place.is_null());
+        Ok(())
+    })
 }
 
 fn to_paths(env: &mut Env, paths: &JObject) -> errors::Result<Vec<PathBuf>> {

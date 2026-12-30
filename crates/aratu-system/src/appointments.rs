@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 #[cfg(target_os = "ios")]
 use aratu_ui::Time;
-use aratu_ui::{Date, Headless, Moment, on_test_phone};
+use aratu_ui::{Date, Headless, Moment, ReplySender, ask_outside, on_test_phone, step};
 
 use crate::platform;
 
@@ -63,14 +63,19 @@ impl Appointment {
     /// Shows it in the calendar of the user, who may change it before they keep it. Returns `false` if they did not,
     /// which Android does not tell, or if nothing could show it, as on an iPhone before iOS 17.
     pub async fn add(self) -> bool {
-        let is_kept = aratu_ui::ask_outside("add to the calendar", |sender| {
+        let add = |sender: ReplySender<bool>| {
             if Headless::is_running() {
                 sender.send(keep_in_test(self));
             } else {
                 platform::add_to_calendar(&self, sender);
             }
-        });
-        is_kept.await.unwrap_or(false)
+        };
+        step(|| async {
+            ask_outside("add to the calendar", add)
+                .await
+                .unwrap_or(false)
+        })
+        .await
     }
 }
 

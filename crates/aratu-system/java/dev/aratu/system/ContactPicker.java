@@ -12,6 +12,7 @@ import android.provider.ContactsContract.Data;
 import android.util.Log;
 
 import dev.aratu.AratuDelegate;
+import dev.aratu.KeptAsk;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,8 +40,10 @@ final class ContactPicker {
 
     private ContactPicker() {}
 
-    static void pick(Activity activity, boolean areSeveral, Consumer<String> onPicked) {
-        AratuDelegate.of(activity).startForResult(intentFor(areSeveral), result -> {
+    static void pick(
+            Activity activity, boolean areSeveral, KeptAsk ask, Consumer<String> onPicked) {
+        Intent intent = intentFor(areSeveral);
+        AratuDelegate.of(activity).startForResult(intent, ask, null, null, (result, note) -> {
             Uri picked = result == null ? null : result.getData();
             ContentResolver resolver = activity.getContentResolver();
             Documents.inBackground(
