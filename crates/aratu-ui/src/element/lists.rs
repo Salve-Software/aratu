@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
-use aratu_layout::{Axis, Justify, Scrolls};
+use aratu_layout::{Axis, Scrolls};
 use aratu_reactive::{Mistake, Signal, effect, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
@@ -460,10 +460,8 @@ impl Element {
 
     /// Shows the end of the content first, and follows it as the content grows, until it is scrolled
     /// away. What is at the end of the view stays there when the view changes size.
-    pub fn stick_to_end(mut self) -> Self {
-        self = self.with_scroll("stick_to_end", |scroll| scroll.sticks_to_end = true);
-        self.layout.justify = Justify::SafeEnd;
-        self
+    pub fn stick_to_end(self) -> Self {
+        self.with_scroll("stick_to_end", |scroll| scroll.sticks_to_end = true)
     }
 
     /// Sets how dragging the content puts the soft keyboard away. By default it stays.
