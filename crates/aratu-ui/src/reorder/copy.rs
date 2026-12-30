@@ -63,7 +63,7 @@ impl Carrier {
         effect(move || carrier.feel(carrier.held.get()));
     }
 
-    // Made anew if the row is.
+    // It is made by the list that has the row now, and anew if the row is.
     fn content_of_row(self: &Rc<Self>, list: &Rc<ListOfRows>, held: Held) -> Element {
         let (asked, carrier, list) = (Rc::clone(self), Rc::clone(self), Rc::clone(list));
         let (id, last) = (list.id, Cell::new(held.index));

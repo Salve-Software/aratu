@@ -1,8 +1,10 @@
-//! Lists whose rows are put in another order by holding and dragging them.
+//! Lists whose rows are put in another order, or into another list, by holding and dragging them.
 
+mod board;
 mod carrier;
 mod copy;
 mod edges;
+mod words;
 
 use std::rc::Rc;
 
@@ -14,6 +16,9 @@ use crate::host::gestures::pans::PanAxis;
 use crate::host::gestures::touched::HitTest;
 use crate::{Element, Phrase, Spring};
 use carrier::{Carrier, ListOfRows};
+use words::Move;
+
+pub use board::{Board, Slot};
 
 const MAKE_ROOM: Spring = Spring::new(3.5, 1.0);
 
@@ -27,10 +32,18 @@ impl Element {
     /// Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one
     /// passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
     pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
-        let carrier = Carrier::new(move |from, to| {
+        let carrier = Carrier::new(false, move |from, to| {
             on_move(from.index, to.index);
         });
-        self.carried_by(&Rc::new(carrier))
+        self.carried_by(&Rc::new(carrier)).0
+    }
+
+    /// Lets the rows of a list be held and put in another place of it, or into another list of the board.
+    /// `list` is what the board calls this one: a number, a case of an enum or an id.
+    pub fn reorderable_on<L: Clone + PartialEq + 'static>(self, board: Board<L>, list: L) -> Self {
+        let (element, id) = self.carried_by(&board.carrier());
+        board.name(id, list);
+        element
     }
 
     /// Makes an element inside of a row of a `reorderable` list take the row when it is dragged,
@@ -39,12 +52,15 @@ impl Element {
         let Some(row) = context::<RowHandle>() else {
             return self;
         };
-        self.on_pan(PanAxis::Vertical, move |pan| {
-            row.carrier.take(&row.list, row.index, pan);
-        })
+        let axis = if row.carrier.is_of_a_board() {
+            PanAxis::Any
+        } else {
+            PanAxis::Vertical
+        };
+        self.on_pan(axis, move |pan| row.carrier.take(&row.list, row.index, pan))
     }
 
-    fn carried_by(self, carrier: &Rc<Carrier>) -> Self {
+    fn carried_by(self, carrier: &Rc<Carrier>) -> (Self, usize) {
         let mut list = None;
         let mut element = self.with_rows("reorderable", |rows| {
             let own = carrier.add_list(element_ref(), Rc::clone(&rows.build));
@@ -53,15 +69,16 @@ impl Element {
             rows.build = Rc::new(move |index| carrier.row(&shown, index));
             list = Some(own);
         });
-        if let Some(list) = list {
-            element.push_overlay(carrier.over_the_app(&list));
-        }
-        element
+        let Some(list) = list else {
+            return (element, 0);
+        };
+        element.push_overlay(carrier.over_the_app(&list));
+        (element, list.id)
     }
 }
 
 impl Carrier {
-    // It is dragged by its copy from the moment that it is taken.
+    // It is dragged by its copy from the moment that it is taken, as the row may go to another list.
     fn over_the_app(self: &Rc<Self>, list: &Rc<ListOfRows>) -> Element {
         let [asked, copied, dragged, left] = [(); 4].map(|()| Rc::clone(self));
         let (id, shown) = (list.id, Rc::clone(list));
@@ -78,6 +95,7 @@ impl Carrier {
     fn row(self: &Rc<Self>, list: &Rc<ListOfRows>, index: Signal<usize>) -> Element {
         let [handled, dragged, hidden, left] = [(); 4].map(|()| Rc::clone(self));
         let [held_in, taken_from] = [(); 2].map(|()| Rc::clone(list));
+        self.welcome(list, index);
         provide(RowHandle {
             carrier: handled,
             list: held_in,
@@ -99,10 +117,20 @@ impl Carrier {
         list: &Rc<ListOfRows>,
         index: Signal<usize>,
     ) -> Element {
-        [false, true].into_iter().fold(row, |row, is_forward| {
-            let (carrier, list) = (Rc::clone(self), Rc::clone(list));
+        let of_list = || (Rc::clone(self), Rc::clone(list));
+        let row = [false, true].into_iter().fold(row, |row, is_forward| {
+            let (carrier, list) = of_list();
             let step = move || carrier.step(&list, index, is_forward);
             row.accessibility_action(move || name_of_step(is_forward), step)
+        });
+        if !self.is_of_a_board() {
+            return row;
+        }
+        let aside = [(Move::ToListBefore, false), (Move::ToListAfter, true)];
+        aside.into_iter().fold(row, |row, (name, is_forward)| {
+            let (carrier, list) = of_list();
+            let step = move || carrier.step_aside(&list, index, is_forward);
+            row.accessibility_action(move || name.text(), step)
         })
     }
 }

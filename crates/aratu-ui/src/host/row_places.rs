@@ -51,6 +51,22 @@ impl RowPlaces<'_> {
         }
         to
     }
+
+    fn index_to_enter(&self, start: f64, length: f32) -> usize {
+        let Rows { heights, gap, .. } = self.rows;
+        let gone = if self.is_turned {
+            self.first - start - f64::from(length)
+        } else {
+            start - self.first
+        };
+        if gone <= 0.0 || heights.count() == 0 {
+            return 0;
+        }
+        let (at, _) = heights.visible(gone, gone, *gap);
+        let at = at.min(heights.count() - 1);
+        let middle = heights.offset(at, *gap) + self.length_of(at) / 2.0;
+        at + usize::from(gone > middle)
+    }
 }
 
 // What a row stands on: a card that takes most of it, or all of it with the color behind.
@@ -174,6 +190,25 @@ pub(crate) fn under_copy(list: ElementRef, index: usize, copy: Rect) -> Option<U
             index_there: places.index_at(index, f64::from(along([copy.x, copy.y]))),
         })
     })
+}
+
+pub(crate) fn index_to_enter(list: ElementRef, row: Rect) -> usize {
+    of_list(list, |places| {
+        let start = places.axis.component(row.x, row.y);
+        places.index_to_enter(f64::from(start), places.axis.component(row.w, row.h))
+    })
+    .unwrap_or(0)
+}
+
+pub(crate) fn key_at(list: ElementRef, index: usize) -> Option<u64> {
+    let list = list.target()?;
+    let keys = read(|host| host.keys_of(host.scroller_of(list)?))?;
+    Some(untrack(|| keys(index)))
+}
+
+pub(crate) fn index_of_key(list: ElementRef, key: u64) -> Option<usize> {
+    let keys = read(|host| host.keys_of(host.scroller_of(list.target()?)?))?;
+    untrack(|| (0..row_count(list)).find(|index| keys(*index) == key))
 }
 
 pub(crate) fn keep_mounted(list: ElementRef, index: Option<Signal<usize>>) {

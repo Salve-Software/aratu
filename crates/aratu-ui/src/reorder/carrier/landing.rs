@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use aratu_layout::Axis;
-use aratu_reactive::Signal;
 
 use super::{Carrier, Held, LAND};
 use crate::animation::spring_then;
@@ -42,7 +41,7 @@ impl Carrier {
     }
 
     fn place_to_land(&self, held: &Held) -> Option<[f32; 2]> {
-        let spot = held.spot()?;
+        let spot = self.spot_of(held)?;
         let element = self.list(spot.list)?.element;
         let start = start_of_row(element, spot.index)?;
         let row = row_of(element, held.index).and_then(window_frame);
@@ -63,16 +62,5 @@ impl Carrier {
         if let Some(list) = held.and_then(|held| self.list(held.list)) {
             keep_mounted(list.element, None);
         }
-    }
-
-    pub(crate) fn lose(&self, index: Signal<usize>) {
-        let is_held = self.held.is_alive() && self.is_away(index);
-        if !is_held {
-            return;
-        }
-        if let Some(content) = self.content.take() {
-            content.freeze(&[]);
-        }
-        self.put_down();
     }
 }

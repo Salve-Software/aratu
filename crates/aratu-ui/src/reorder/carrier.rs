@@ -1,7 +1,8 @@
-//! What a finger holds of a list. Its copy goes with the finger over the app, while the row is out of
-//! sight in the list and the others make room for it.
+//! What a finger holds of a list or of a board. Its copy goes with the finger over the app, while the
+//! row is out of sight in the list and the others make room for it.
 
 mod landing;
+mod passage;
 mod steps;
 
 use std::cell::{Cell, RefCell};
@@ -16,12 +17,17 @@ use super::edges::Edges;
 use crate::animation::{spring, stop_animation};
 use crate::element_ref::{ElementRef, element_ref};
 use crate::host::gestures::pans::{Pan, PanPhase, pass_pan};
+use crate::host::nodes::NodeRef;
 use crate::host::row_places::{
-    Ground, UnderCopy, axis_of, ground_of, keep_mounted, row_of, under_copy,
+    Ground, UnderCopy, axis_of, ground_of, index_to_enter, keep_mounted, key_at, row_of, under_copy,
 };
 use crate::{Element, Spring};
 
 const LAND: Spring = Spring::new(4.0, 1.0);
+// By how much another list has to be nearer. A finger that trembles between two of them would have
+// the row go to and fro.
+const NEARER: f32 = 12.0;
+
 type BuildRow = Rc<dyn Fn(Signal<usize>) -> Element>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +50,8 @@ pub(super) struct Held {
     pub(super) ground: Ground,
     pub(super) from: [f32; 2],
     pub(super) grip: [f32; 2],
+    dragged: NodeRef,
+    key: u64,
     goes: [bool; 2],
 }
 
@@ -65,6 +73,7 @@ pub(super) struct Hover {
 }
 
 pub(super) struct Carrier {
+    is_board: bool,
     on_move: Box<dyn Fn(Spot, Spot)>,
     lists: RefCell<Vec<Rc<ListOfRows>>>,
     last_id: Cell<usize>,
@@ -73,14 +82,17 @@ pub(super) struct Carrier {
     pub(super) at: [Signal<f32>; 2],
     pub(super) rise: Signal<f32>,
     asked: Cell<Option<[Spot; 2]>>,
+    found: Cell<Option<Spot>>,
     felt: Cell<Option<Spot>>,
+    is_new_there: Cell<bool>,
     pub(super) edges: Edges,
     pub(super) content: Cell<Option<Scope>>,
 }
 
 impl Carrier {
-    pub(super) fn new(on_move: impl Fn(Spot, Spot) + 'static) -> Self {
+    pub(super) fn new(is_board: bool, on_move: impl Fn(Spot, Spot) + 'static) -> Self {
         Self {
+            is_board,
             on_move: Box::new(on_move),
             lists: RefCell::default(),
             last_id: Cell::new(0),
@@ -89,10 +101,16 @@ impl Carrier {
             at: [(); 2].map(|()| signal(0.0)),
             rise: signal(0.0),
             asked: Cell::new(None),
+            found: Cell::new(None),
             felt: Cell::new(None),
+            is_new_there: Cell::new(false),
             edges: Edges::new(),
             content: Cell::new(None),
         }
+    }
+
+    pub(super) fn is_of_a_board(&self) -> bool {
+        self.is_board
     }
 
     fn next_id(&self) -> usize {
@@ -115,9 +133,19 @@ impl Carrier {
         self.lists.borrow_mut().retain(|list| list.id != id);
     }
 
+    pub(super) fn has(&self, id: usize) -> bool {
+        self.lists.borrow().iter().any(|list| list.id == id)
+    }
+
     pub(super) fn list(&self, id: usize) -> Option<Rc<ListOfRows>> {
         let lists = self.lists.borrow();
         lists.iter().find(|list| list.id == id).cloned()
+    }
+
+    pub(super) fn held_over(&self) -> Option<usize> {
+        let is_in_hand = self.is_in_hand.get();
+        let list = self.held.with(|held| held.map(|held| held.list));
+        list.filter(|_| is_in_hand)
     }
 
     pub(super) fn is_shown_by(&self, list: usize) -> bool {
@@ -144,8 +172,10 @@ impl Carrier {
             list: list.id,
             index: index.get_untracked(),
         };
+        let key = key_at(list.element, spot.index)?;
         let axis = axis_of(list.element)?;
-        let [x, y] = pass_pan(row, list.copy.target()?)?;
+        let dragged = list.copy.target()?;
+        let [x, y] = pass_pan(row, dragged)?;
         let from = [ground.row.x, ground.row.y];
         self.begin_anew();
         self.felt.set(Some(spot));
@@ -159,7 +189,9 @@ impl Carrier {
             ground,
             from,
             grip: [x - from[0], y - from[1]],
-            goes: [Axis::Horizontal, Axis::Vertical].map(|way| way == axis),
+            dragged,
+            key,
+            goes: [Axis::Horizontal, Axis::Vertical].map(|way| self.is_board || way == axis),
         };
         batch(|| {
             self.held.set(Some(held));
@@ -175,6 +207,8 @@ impl Carrier {
             stop_animation(moving);
         }
         self.asked.set(None);
+        self.found.set(None);
+        self.is_new_there.set(false);
         self.edges.begin();
     }
 
@@ -203,6 +237,11 @@ impl Carrier {
         let Some(held) = self.held.get_untracked() else {
             return self.edges.rest();
         };
+        let held = if self.is_new_there.get() {
+            self.fitted_to_its_list(held)
+        } else {
+            held
+        };
         let is_in_hand = self.is_in_hand.get_untracked();
         let hover = is_in_hand.then(|| self.hover(&held)).flatten();
         if self.edges.is_turning() {
@@ -218,7 +257,7 @@ impl Carrier {
     }
 
     fn hover(&self, held: &Held) -> Option<Hover> {
-        let spot = held.spot()?;
+        let spot = self.spot_of(held)?;
         let list = self.list(spot.list)?.element;
         let [x, y] = self.at.map(Signal::get_untracked);
         let copy = held.ground.row.at(x, y);
@@ -231,17 +270,52 @@ impl Carrier {
         })
     }
 
+    fn spot_of(&self, held: &Held) -> Option<Spot> {
+        held.spot().or_else(|| self.found.get())
+    }
+
     fn make_room(&self, hover: &Hover) {
-        let from = hover.spot;
+        let (from, copy) = (hover.spot, hover.copy);
+        let Some(list) = self.nearest_list(copy, from.list) else {
+            return;
+        };
+        let index = if list.id == from.list {
+            hover.under.index_there
+        } else {
+            index_to_enter(list.element, copy)
+        };
         let to = Spot {
-            index: hover.under.index_there,
-            ..from
+            list: list.id,
+            index,
         };
         if from == to {
             self.asked.set(None);
         } else if self.asked.replace(Some([from, to])) != Some([from, to]) {
             unowned(|| batch(|| (self.on_move)(from, to)));
         }
+    }
+
+    fn nearest_list(&self, copy: Rect, own: usize) -> Option<Rc<ListOfRows>> {
+        let lists = self.lists.borrow();
+        if let [only] = lists.as_slice() {
+            return Some(Rc::clone(only));
+        }
+        let middle = [copy.x + copy.w / 2.0, copy.y + copy.h / 2.0];
+        let distance = |list: &ListOfRows| {
+            let Rect { x, y, w, h } = list.element.frame()?;
+            let apart = [(x, w, middle[0]), (y, h, middle[1])].map(|(start, length, at)| {
+                let is_before = start - at;
+                is_before.max(at - start - length).max(0.0)
+            });
+            let ahead = if list.id == own { NEARER } else { 0.0 };
+            let is_there = w > 0.0 || h > 0.0;
+            is_there.then(|| apart[0] + apart[1] - ahead)
+        };
+        let near = lists
+            .iter()
+            .filter_map(|list| Some((distance(list)?, list)));
+        let nearest = near.min_by(|(one, _), (other, _)| one.total_cmp(other));
+        nearest.map(|(_, list)| Rc::clone(list))
     }
 
     pub(super) fn feel(&self, held: Option<Held>) {
