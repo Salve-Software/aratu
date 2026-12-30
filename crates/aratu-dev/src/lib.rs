@@ -27,6 +27,17 @@ pub enum ToApp {
     ToggleInspector,
 }
 
+/// A panic in the code of the framework, which whoever runs the app can report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crash {
+    /// What it said.
+    pub said: String,
+    /// The line of the sources, as `aratu-ui/src/list.rs:12`.
+    pub place: String,
+    /// The calls that led to it, the last one first. Only those of the framework have a name.
+    pub calls: String,
+}
+
 /// A message from the app to the tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromApp {
@@ -38,6 +49,8 @@ pub enum FromApp {
     Session(Vec<u8>),
     /// The color behind the app on a phone in light colors, and on a dark one.
     Backgrounds([[u8; 3]; 2]),
+    /// The framework itself broke, and not the app.
+    Broke(Crash),
 }
 
 impl ToApp {
@@ -68,6 +81,10 @@ impl FromApp {
             Self::Selected(element) => write_frame(stream, 2, element.as_bytes()),
             Self::Session(told) => write_frame(stream, 3, told),
             Self::Backgrounds(colors) => write_frame(stream, 4, colors.as_flattened()),
+            Self::Broke(Crash { said, place, calls }) => {
+                let texts = [place, calls, said].map(String::as_str);
+                write_frame(stream, 5, texts.join("\0").as_bytes())
+            }
         }
     }
 
@@ -82,6 +99,13 @@ impl FromApp {
                 [light, dark] => Ok(Self::Backgrounds([light, dark])),
                 _ => Err(unknown(4)),
             },
+            (5, texts) => {
+                let texts = text_of(&texts);
+                let mut texts = texts.splitn(3, '\0').map(str::to_owned);
+                let mut next = || texts.next().unwrap_or_default();
+                let (place, calls, said) = (next(), next(), next());
+                Ok(Self::Broke(Crash { said, place, calls }))
+            }
             (kind, _) => Err(unknown(kind)),
         }
     }
@@ -137,6 +161,11 @@ mod tests {
             FromApp::Selected("src/lib.rs:8".into()),
             FromApp::Session(b"{}\n\x01".to_vec()),
             FromApp::Backgrounds([[1, 2, 3], [4, 5, 6]]),
+            FromApp::Broke(Crash {
+                said: "a text with a \0 in it".into(),
+                place: "aratu-ui/src/list.rs:12".into(),
+                calls: "aratu_ui::list::measure\n…".into(),
+            }),
         ];
         let mut stream = Vec::new();
         for message in &to_app {

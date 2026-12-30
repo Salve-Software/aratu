@@ -42,6 +42,9 @@ If the new code does not build, the app goes on with the old one and shows the e
 something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,
 its padding and the line of the code that makes it.
 
+If Aratu itself breaks, and not your app, the terminal says so and in which line. `b` and Enter open a page of
+GitHub that reports it, filled in without a name of your code. You read it, and send it or not.
+
 All that is done in the app is kept, each time that it opens, and also if it ends in a panic. In another
 terminal, `aratu replay` plays the last session again with the code as it is now, and tells it:
 

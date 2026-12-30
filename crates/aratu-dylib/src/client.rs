@@ -13,6 +13,7 @@ use aratu_dev::{ADDRESS_VARIABLE, FromApp, ToApp};
 use aratu_ui::{Appearance, Config, Rgba};
 use libloading::Library;
 
+use crate::crash::crash_of;
 use crate::tool::{self, tell, wait_until_all_is_sent};
 use crate::{inspector, problem};
 
@@ -66,6 +67,9 @@ fn tell_of_panics() {
     panic::set_hook(Box::new(move |told| {
         before(told);
         aratu_ui::note_panic(&told.to_string());
+        if let Some(crash) = crash_of(told) {
+            tell(FromApp::Broke(crash));
+        }
         wait_until_all_is_sent();
     }));
 }

@@ -318,6 +318,7 @@ The goals beyond the phases:
 - [ ] App state kept when the framework or the manifest changes, as in a reload
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
+- [x] An error of Aratu itself, reported from the terminal of whoever meets it (ADR-0170)
 - [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
   sheets, dialogs, menus, badges, toasts, empty pages, and 74 icons
 - [x] A gallery with every component beside its code (`examples/components`)

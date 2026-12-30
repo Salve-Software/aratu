@@ -1,0 +1,31 @@
+# `aratu run` opens this form with its fields filled in, by their `id`: crates/aratu-cli/src/report.rs.
+name: Aratu broke while I was developing
+description: The framework itself panicked, and not the app. `aratu run` fills this in.
+labels: ["found in development"]
+body:
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing when it broke?
+      description: A sentence is enough. A few lines of code that show it are better still.
+  - type: textarea
+    id: said
+    attributes:
+      label: What it said
+      description: This is public. Take out what nobody else should read.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: place
+    attributes:
+      label: Where
+  - type: textarea
+    id: calls
+    attributes:
+      label: The calls that led to it
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions

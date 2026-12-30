@@ -213,6 +213,7 @@ pub(crate) struct Project {
     pub(crate) activity: String,
     pub(crate) android_sdks: AndroidSdks,
     pub(crate) framework: String,
+    pub(crate) framework_version: String,
     pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
     pub(crate) privacy: Vec<PathBuf>,
@@ -260,6 +261,7 @@ impl Project {
             activity: (settings.android.activity).unwrap_or_else(|| ACTIVITY.into()),
             android_sdks: AndroidSdks::default(),
             framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
+            framework_version: precise_version_in(&metadata).unwrap_or_default(),
             objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
@@ -347,6 +349,21 @@ fn version_in(metadata: &Metadata) -> Option<String> {
     let mut packages = metadata.packages.iter();
     let framework = packages.find(|package| package.name == FRAMEWORK)?;
     Some(framework.version.to_string())
+}
+
+// With the commit, if it comes from a repository.
+fn precise_version_in(metadata: &Metadata) -> Option<String> {
+    let version = version_in(metadata)?;
+    let mut packages = metadata.packages.iter();
+    let source = packages
+        .find(|package| package.name == FRAMEWORK)?
+        .source
+        .as_ref();
+    let commit = source.and_then(|source| source.repr.split_once('#'));
+    Some(commit.map_or_else(
+        || version.clone(),
+        |(_, commit)| format!("{version} ({commit})"),
+    ))
 }
 
 // The tool and the framework speak to each other, and are only tried in the same version.
@@ -589,6 +606,7 @@ pub(crate) mod tests {
             activity: ACTIVITY.into(),
             android_sdks: AndroidSdks::default(),
             framework: module_of(package),
+            framework_version: OF_TOOL.into(),
             objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
