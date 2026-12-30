@@ -4,6 +4,7 @@ mod app_overlay;
 mod arrange;
 mod baking;
 mod bars;
+mod board;
 mod bold_text;
 mod both_ways;
 mod box_stretch;

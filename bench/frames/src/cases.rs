@@ -1,14 +1,15 @@
 //! The screens that are counted, each at a small size and at one ten times larger.
 
 use aratu_ui::{
-    Element, Headless, Rgba, Signal, Spring, column, list, measured_list, row, scroll, show,
-    signal, spring, text, text_area, text_input,
+    Align, Board, Element, Headless, Rgba, Signal, Slot, Spring, column, list, list_of,
+    measured_list, row, scroll, show, signal, spring, text, text_area, text_input,
 };
 
 use crate::counter::Count;
 use crate::system::{Display, SCALE, SIZE, System};
 
 const FRAME: f64 = 1.0 / 120.0;
+const HOLD: f64 = 0.6;
 const INK: Rgba = Rgba::hex(0x0f_17_2a);
 const PALE: Rgba = Rgba::hex(0xe2_e8_f0);
 const NOTES: [&str; 4] = [
@@ -55,6 +56,34 @@ pub(crate) const CASES: &[Case] = &[
         [1_000, 10_000],
         |on, count, name| scrolled(on, name, 12.0, move || measured_list(count, 64.0, live_row)),
     ),
+    case(
+        "first frame, rows to drag",
+        [1_000, 10_000],
+        |on, count, name| first_frame(on, name, move || column().fill().child(to_drag(count))),
+    ),
+    case("rows to drag scroll", [1_000, 10_000], |on, count, name| {
+        scrolled(on, name, 12.0, move || to_drag(count))
+    }),
+    case("a row is dragged", [100, 1_000], |on, count, name| {
+        let rows = move || column().fill().child(to_drag(count));
+        let mut screen = Screen::open(on, rows);
+        screen.press([200.0, 160.0]);
+        screen.app.advance(HOLD);
+        screen.each(name, [20, 120], |screen, step| {
+            let way = (step * 4 % 800) as f32;
+            screen.move_finger([200.0, 160.0 + way.min(800.0 - way)]);
+        })
+    }),
+    case("a card crosses a board", [100, 1_000], |on, count, name| {
+        let mut screen = Screen::open(on, move || board(count));
+        screen.press([60.0, 160.0]);
+        screen.app.advance(HOLD);
+        screen.each(name, [20, 120], |screen, step| {
+            let way = (step * 4 % 480) as f32;
+            let aside = way.min(480.0 - way);
+            screen.move_finger([60.0 + aside, 160.0 + aside / 2.0]);
+        })
+    }),
     case("a page of cards scrolls", [20, 200], |on, count, name| {
         scrolled(on, name, 2.0, move || page(count))
     }),
@@ -336,6 +365,30 @@ fn scrolled(
         position.set(step as f64 * points_a_frame);
         screen.go_on();
     })
+}
+
+fn to_drag(count: usize) -> Element {
+    let boats = signal((0..count).collect::<Vec<usize>>());
+    let row = |boat: Signal<usize>| live_row(boat);
+    list_of(boats, |boat| *boat, row).reorderable(move |from, to| boats.move_item(from, to))
+}
+
+fn board(count: usize) -> Element {
+    let cards = [0, 1, 2].map(|list| {
+        let first = list * count;
+        signal((first..first + count).collect::<Vec<usize>>())
+    });
+    let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+        let mut moved = 0;
+        cards[from.list].update(|cards| moved = cards.remove(from.index));
+        cards[to.list].update(|cards| cards.insert(to.index, moved));
+    });
+    let lists = [0, 1, 2].map(|list| {
+        let row = |card: Signal<usize>| live_row(card);
+        let rows = list_of(cards[list], |card| *card, row);
+        rows.reorderable_on(board, list).flex(1.0)
+    });
+    row().fill().align(Align::Stretch).children(lists)
 }
 
 fn boxes(count: usize) -> Element {

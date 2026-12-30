@@ -1,5 +1,6 @@
-//! Where the rows of a list are in the window, for one that a finger carries over the others.
+//! Where the rows of a list are in the app, for one that a finger carries over the others.
 
+use aratu_layout::Axis;
 use aratu_reactive::{Signal, untrack};
 use aratu_scene::{Radii, Rect, Rgba};
 
@@ -16,28 +17,55 @@ const PASSED: f64 = 0.6;
 
 struct RowPlaces<'a> {
     rows: &'a Rows,
-    top: f64,
+    axis: Axis,
+    first: f64,
+    is_turned: bool,
 }
 
 impl RowPlaces<'_> {
-    fn top_of(&self, index: usize) -> f64 {
-        self.top + self.rows.heights.offset(index, self.rows.gap)
+    fn length_of(&self, index: usize) -> f64 {
+        f64::from(self.rows.heights.height(index))
     }
 
-    fn index_at(&self, from: usize, top: f64) -> usize {
-        let Rows { heights, gap, .. } = self.rows;
-        let height = |index| f64::from(heights.height(index));
-        let (mut to, mut passed) = (from, top - self.top_of(from));
-        let is_below = passed > 0.0;
-        while is_below && to + 1 < heights.count() && passed > PASSED * height(to + 1) {
-            to += 1;
-            passed -= height(to) + f64::from(*gap);
+    fn start_of(&self, index: usize) -> f64 {
+        let offset = self.rows.heights.offset(index, self.rows.gap);
+        if self.is_turned {
+            self.first - offset - self.length_of(index)
+        } else {
+            self.first + offset
         }
-        while !is_below && to > 0 && -passed > PASSED * height(to - 1) {
+    }
+
+    fn index_at(&self, from: usize, start: f64) -> usize {
+        let (count, gap) = (self.rows.heights.count(), f64::from(self.rows.gap));
+        let way = start - self.start_of(from);
+        let (mut to, mut passed) = (from, if self.is_turned { -way } else { way });
+        let is_after = passed > 0.0;
+        while is_after && to + 1 < count && passed > PASSED * self.length_of(to + 1) {
+            to += 1;
+            passed -= self.length_of(to) + gap;
+        }
+        while !is_after && to > 0 && -passed > PASSED * self.length_of(to - 1) {
             to -= 1;
-            passed += height(to) + f64::from(*gap);
+            passed += self.length_of(to) + gap;
         }
         to
+    }
+
+    fn index_to_enter(&self, start: f64, length: f32) -> usize {
+        let Rows { heights, gap, .. } = self.rows;
+        let gone = if self.is_turned {
+            self.first - start - f64::from(length)
+        } else {
+            start - self.first
+        };
+        if gone <= 0.0 || heights.count() == 0 {
+            return 0;
+        }
+        let (at, _) = heights.visible(gone, gone, *gap);
+        let at = at.min(heights.count() - 1);
+        let middle = heights.offset(at, *gap) + self.length_of(at) / 2.0;
+        at + usize::from(gone > middle)
     }
 }
 
@@ -56,6 +84,14 @@ impl Ground {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct UnderCopy {
+    pub(crate) axis: Axis,
+    pub(crate) list_ends: [f32; 2],
+    pub(crate) row_ends: [f32; 2],
+    pub(crate) index_there: usize,
+}
+
 impl Host {
     fn card_in(&self, row: usize) -> Option<usize> {
         let area = |node: usize| self.nodes.frames[node].w * self.nodes.frames[node].h;
@@ -68,12 +104,24 @@ impl Host {
     }
 
     fn row_places(&self, list: NodeRef) -> Option<RowPlaces<'_>> {
-        let frame = self.window_frame(list)?;
-        let pane = &self.panes[self.panes.of_node.get(list.node)?];
+        let frame = self.frame_for_app(self.window_frame(list)?);
+        let index = self.panes.of_node.get(list.node)?;
+        let pane = &self.panes[index];
         let rows = pane.rows.as_deref()?;
-        let above = self.nodes.frames[rows.spacer].y - self.nodes.frames[list.node].y;
-        let top = f64::from(frame.y + above) - pane.way.scrolled;
-        Some(RowPlaces { rows, top })
+        let [before, _] = self.start_and_room_of_rows(index)?;
+        let (axis, gone) = (pane.way.axis, before - pane.way.scrolled);
+        let is_turned = self.runs_against_the_app(index, axis);
+        let first = if is_turned {
+            f64::from(frame.x + frame.w) - gone
+        } else {
+            f64::from(axis.component(frame.x, frame.y)) + gone
+        };
+        Some(RowPlaces {
+            rows,
+            axis,
+            first,
+            is_turned,
+        })
     }
 }
 
@@ -110,29 +158,66 @@ pub(crate) fn ground_of(row: NodeRef) -> Option<Ground> {
     })
 }
 
+pub(crate) fn axis_of(list: ElementRef) -> Option<Axis> {
+    of_list(list, |places| places.axis)
+}
+
 pub(crate) fn row_count(list: ElementRef) -> usize {
     of_list(list, |places| places.rows.heights.count()).unwrap_or(0)
 }
 
-pub(crate) fn top_of_row(list: ElementRef, index: usize) -> Option<f32> {
-    of_list(list, |places| places.top_of(index) as f32)
-}
-
-pub(crate) fn index_for_row(list: ElementRef, from: usize, top_in_window: f32) -> usize {
+pub(crate) fn start_of_row(list: ElementRef, index: usize) -> Option<f32> {
     of_list(list, |places| {
-        places.index_at(from, f64::from(top_in_window))
-    })
-    .unwrap_or(from)
+        let is_there = index < places.rows.heights.count();
+        is_there.then(|| places.start_of(index) as f32)
+    })?
 }
 
-pub(crate) fn scroll_rows(list: ElementRef, by: f32) -> bool {
-    let Some(list) = list.target() else {
-        return false;
-    };
-    with(|host| {
-        let pane = host.scroller_of(list);
-        pane.is_some_and(|pane| host.scroll(pane, host.panes[pane].way.axis, by))
+pub(crate) fn under_copy(list: ElementRef, index: usize, copy: Rect) -> Option<UnderCopy> {
+    let list = list.target()?;
+    read(|host| {
+        let places = host.row_places(list)?;
+        if index >= places.rows.heights.count() {
+            return None;
+        }
+        let along = |[x, y]: [f32; 2]| places.axis.component(x, y);
+        let Rect { x, y, w, h } = host.frame_for_app(host.window_frame(list)?);
+        let start = places.start_of(index);
+        Some(UnderCopy {
+            axis: places.axis,
+            list_ends: [[x, y], [x + w, y + h]].map(along),
+            row_ends: [start, start + places.length_of(index)].map(|side| side as f32),
+            index_there: places.index_at(index, f64::from(along([copy.x, copy.y]))),
+        })
     })
+}
+
+pub(crate) fn index_to_enter(list: ElementRef, row: Rect) -> usize {
+    of_list(list, |places| {
+        let start = places.axis.component(row.x, row.y);
+        places.index_to_enter(f64::from(start), places.axis.component(row.w, row.h))
+    })
+    .unwrap_or(0)
+}
+
+pub(crate) fn key_at(list: ElementRef, index: usize) -> Option<u64> {
+    let list = list.target()?;
+    let keys = read(|host| host.keys_of(host.scroller_of(list)?))?;
+    Some(untrack(|| keys(index)))
+}
+
+pub(crate) fn index_of_key(list: ElementRef, key: u64) -> Option<usize> {
+    let keys = read(|host| host.keys_of(host.scroller_of(list.target()?)?))?;
+    untrack(|| (0..row_count(list)).find(|index| keys(*index) == key))
+}
+
+pub(crate) fn keep_mounted(list: ElementRef, index: Option<Signal<usize>>) {
+    with(|host| {
+        let pane = list.target().and_then(|list| host.scroller_of(list));
+        if let Some(rows) = pane.and_then(|pane| host.panes[pane].rows.as_mut()) {
+            rows.held = index;
+        }
+    });
 }
 
 pub(crate) fn finish_moving(row: NodeRef) {

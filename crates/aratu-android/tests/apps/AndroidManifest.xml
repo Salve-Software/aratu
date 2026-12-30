@@ -138,6 +138,9 @@
         android:name=".LottieTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".BoardTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".MediaTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation

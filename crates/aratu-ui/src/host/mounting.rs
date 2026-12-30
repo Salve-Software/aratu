@@ -406,7 +406,7 @@ impl Host {
             Some(Prop::Reactive(read)) => bindings.push(Binding::HitTest(node, read)),
             None => {}
         }
-        if let Some(reference) = handlers.reference {
+        for reference in handlers.references {
             reference.set(self.node_ref(node));
         }
         if !handlers.measured.is_empty() {

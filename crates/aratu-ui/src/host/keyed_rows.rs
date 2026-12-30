@@ -138,7 +138,7 @@ fn longest_increasing(rows: &[MatchedRow]) -> Vec<usize> {
 }
 
 impl Host {
-    fn keys_of(&self, pane: usize) -> Option<Keys> {
+    pub(super) fn keys_of(&self, pane: usize) -> Option<Keys> {
         self.panes[pane].rows.as_ref()?.keys.clone()
     }
 

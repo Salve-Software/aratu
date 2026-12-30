@@ -33,7 +33,7 @@ pub(crate) struct Handlers {
     pub(crate) step: Option<StepHandler>,
     pub(crate) named_actions: Vec<NamedAction>,
     pub(crate) hit_test: Option<Prop<HitTest>>,
-    pub(crate) reference: Option<ElementRef>,
+    pub(crate) references: Vec<ElementRef>,
     pub(crate) measured: Vec<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,
     pub(crate) is_mirrored: Option<bool>,
@@ -42,7 +42,7 @@ pub(crate) struct Handlers {
 impl Handlers {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         let is_acted_on = self.step.is_some() || !self.named_actions.is_empty();
-        let is_known_by_others = self.reference.is_some() || !self.measured.is_empty();
+        let is_known_by_others = !self.references.is_empty() || !self.measured.is_empty();
         let shares_drags = self.inner_drag.is_some() || self.contains_drags;
         if self.need_hit_area() || is_acted_on || is_known_by_others || shares_drags {
             return Err("what hears gestures");

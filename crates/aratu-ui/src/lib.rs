@@ -200,6 +200,7 @@ pub use paste::{PasteLook, copied_text, paste_control};
 pub use phrases::Phrase;
 #[doc(hidden)]
 pub use phrases::words_of_user;
+pub use reorder::{Board, Slot};
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]

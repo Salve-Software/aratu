@@ -123,6 +123,12 @@ impl Element {
         child.keep_spare();
     }
 
+    // It is seen over the app and in no layer of the element, so a list may have one beside its rows.
+    pub(crate) fn push_overlay(&mut self, mut overlay: Self) {
+        self.children.push(&mut overlay, None);
+        overlay.keep_spare();
+    }
+
     #[track_caller]
     pub(super) fn push_mask(&mut self, mask: Self) {
         assert!(

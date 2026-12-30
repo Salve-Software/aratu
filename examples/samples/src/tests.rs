@@ -1,3 +1,4 @@
+mod board;
 mod cards;
 mod chart;
 mod chat;

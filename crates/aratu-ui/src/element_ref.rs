@@ -63,7 +63,8 @@ impl ElementRef {
 impl Element {
     /// Makes the element the one that a handle refers to.
     pub fn reference(mut self, handle: ElementRef) -> Self {
-        self.handlers.get_or_insert_default().reference = Some(handle);
+        let handlers = self.handlers.get_or_insert_default();
+        handlers.references.push(handle);
         self
     }
 }
@@ -72,6 +73,18 @@ impl Element {
 mod tests {
     use super::*;
     use crate::{Headless, column, row, scroll, show};
+
+    #[test]
+    fn an_element_may_have_several_handles() {
+        let handles = [(); 2].map(|()| element_ref());
+        let [mine, of_a_component] = handles;
+        let _app = Headless::new(100.0, 100.0, 1.0, move || {
+            let target = row().size(60.0, 40.0);
+            column().child(target.reference(mine).reference(of_a_component))
+        });
+        let frames = handles.map(ElementRef::frame);
+        assert_eq!(frames, [Some(Rect::new(0.0, 0.0, 60.0, 40.0)); 2]);
+    }
 
     #[test]
     fn a_handle_knows_where_its_element_is() {

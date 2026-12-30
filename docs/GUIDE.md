@@ -554,6 +554,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | load a list again when it is pulled                 | `refreshable`, or `pull` for a look of your own      | `components`   |
 | delete or archive a row with a swipe                | `swipeable`, `swipe_action`                          | `notes`        |
 | let the user put rows in order                      | `reorderable`, `reorder_handle`                      | `tasks`        |
+| let cards go from list to list, or into the trash   | `Board`, `reorderable_on`, `drop_zone`               | `samples`      |
 | close the gap that a row leaves                     | `animate_layout`, `Transition::height_fraction`      | `notes`        |
 | close a menu when something else is pressed         | `on_press_outside`                                   |                |
 | open a sheet, half or whole, over a list            | `sheet`, `stops`, `on_inner_drag`                    | `components`   |

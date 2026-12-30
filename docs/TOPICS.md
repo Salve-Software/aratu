@@ -74,6 +74,22 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
+screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
+
+```rust
+let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+    jobs.update(|jobs| {
+        let job = jobs[from.list].remove(from.index);
+        jobs[to.list].insert(to.index, job);
+    });
+});
+list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
+```
+
+An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
+holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
