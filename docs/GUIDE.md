@@ -575,6 +575,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | share a receipt or a card as a picture              | `images::picture`, `system::share_file`              | `samples`      |
 | add a picture to the photos, or copy it             | `system::save_to_photos`, `system::copy_image`       | `services`     |
 | play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |
+| record a note that is spoken                        | feature `microphone`: `Recorder`                     | `services`     |
 | have addresses open the app, also those of a site   | `links` in `Cargo.toml`, `on_link`                   | `services`     |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
