@@ -8,13 +8,15 @@ mod words;
 
 use std::rc::Rc;
 
+use aratu_layout::Axis;
 use aratu_reactive::{Ignorable, Signal, context, on_cleanup, provide};
 
 use crate::element::lists::overlay;
 use crate::element_ref::element_ref;
 use crate::host::gestures::pans::PanAxis;
 use crate::host::gestures::touched::HitTest;
-use crate::{Element, Phrase, Spring};
+use crate::host::row_places::axis_of;
+use crate::{Element, Phrase, Spring, is_right_to_left};
 use carrier::{Carrier, ListOfRows};
 use words::Move;
 
@@ -52,10 +54,10 @@ impl Element {
         let Some(row) = context::<RowHandle>() else {
             return self;
         };
-        let axis = if row.carrier.is_of_a_board() {
-            PanAxis::Any
-        } else {
-            PanAxis::Vertical
+        let axis = match axis_of(row.list.element) {
+            _ if row.carrier.is_of_a_board() => PanAxis::Any,
+            Some(Axis::Horizontal) => PanAxis::Horizontal,
+            _ => PanAxis::Vertical,
         };
         self.on_pan(axis, move |pan| row.carrier.take(&row.list, row.index, pan))
     }
@@ -117,11 +119,12 @@ impl Carrier {
         list: &Rc<ListOfRows>,
         index: Signal<usize>,
     ) -> Element {
+        let is_level = axis_of(list.element) == Some(Axis::Horizontal);
         let of_list = || (Rc::clone(self), Rc::clone(list));
         let row = [false, true].into_iter().fold(row, |row, is_forward| {
             let (carrier, list) = of_list();
             let step = move || carrier.step(&list, index, is_forward);
-            row.accessibility_action(move || name_of_step(is_forward), step)
+            row.accessibility_action(move || name_of_step(is_level, is_forward), step)
         });
         if !self.is_of_a_board() {
             return row;
@@ -135,10 +138,11 @@ impl Carrier {
     }
 }
 
-fn name_of_step(is_forward: bool) -> &'static str {
-    if is_forward {
-        Phrase::MoveDown.text()
-    } else {
-        Phrase::MoveUp.text()
+fn name_of_step(is_level: bool, is_forward: bool) -> &'static str {
+    match (is_level, is_forward != (is_level && is_right_to_left())) {
+        (false, false) => Phrase::MoveUp.text(),
+        (false, true) => Phrase::MoveDown.text(),
+        (true, false) => Move::Left.text(),
+        (true, true) => Move::Right.text(),
     }
 }

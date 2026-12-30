@@ -144,10 +144,6 @@ impl Host {
                 spec.keys.is_some(),
                 "a list that is reorderable needs `keys`"
             );
-            assert!(
-                axis == Axis::Vertical,
-                "a list that is reorderable is not horizontal"
-            );
             list.set(self.node_ref(node));
         }
         let gap = self.nodes.tree.style(node).gaps()[axis as usize].max(0.0);

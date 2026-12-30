@@ -628,3 +628,70 @@ fn a_board_works_from_right_to_left() {
     assert_eq!(kanban.cards()[0], [0, 1, 2, 3, 4]);
     assert_eq!(kanban.corner_of(0), [290.0, TOP]);
 }
+
+struct Stages {
+    app: Headless,
+    order: Signal<Vec<usize>>,
+    cards: [Cards; 5],
+}
+
+// The columns are rows themselves, of a list from left to right that builds only those near sight.
+fn columns_to_order() -> Stages {
+    let order = signal((0..5).collect::<Vec<usize>>());
+    let cards = [0, 1, 2, 3, 4].map(|stage| signal(vec![stage * 10, stage * 10 + 1]));
+    let app = Headless::new(300.0, 400.0, 3.0, move || {
+        let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+            let mut card = None;
+            cards[from.list].update(|cards| card = Some(cards.remove(from.index)));
+            let card = card.expect("a card");
+            cards[to.list].update(|cards| cards.insert(to.index, card));
+        });
+        let column = move |stage: Signal<usize>| {
+            let stage = stage.get_untracked();
+            let name = text(format!("Stage {stage}")).font_size(12.0);
+            let header = row().height(TOP).shrink(0.0).child(name);
+            let rows = list_of(cards[stage], |id| *id, card).reorderable_on(board, stage);
+            let header = header.reorder_handle();
+            column().width(120.0).child(header).child(rows.flex(1.0))
+        };
+        let columns = list_of(order, |stage| *stage, column).horizontal();
+        columns
+            .reorderable(move |from, to| order.move_item(from, to))
+            .fill()
+    });
+    Stages { app, order, cards }
+}
+
+#[test]
+fn the_columns_of_a_board_are_put_in_order_as_well() {
+    let Stages {
+        mut app,
+        order,
+        cards,
+    } = columns_to_order();
+    app.drag([60.0, 20.0], [170.0, 30.0], 0.3);
+    app.settle();
+    assert_eq!(order.get(), [1, 0, 2, 3, 4]);
+    let left = |app: &Headless, label: &str| app.find(label).expect(label).frame[0];
+    assert_eq!([left(&app, "Stage 1"), left(&app, "Card 1")], [0.0, 130.0]);
+
+    app.drag_held([60.0, 70.0], [180.0, 70.0], 0.3);
+    app.settle();
+    assert_eq!(cards[0].get(), [10, 0, 1]);
+    assert_eq!(cards[1].get(), [11]);
+}
+
+#[test]
+fn a_card_goes_on_to_columns_that_were_not_there_yet() {
+    let Stages { mut app, cards, .. } = columns_to_order();
+    app.press([60.0, 70.0]);
+    app.advance(0.6);
+    app.move_finger([292.0, 75.0], 0.3);
+    app.advance(3.0);
+    assert!(app.find("Stage 0").is_none(), "its first column is gone");
+    app.lift();
+    app.settle();
+    assert_eq!(cards[4].get(), [0, 40, 41]);
+    let all = cards.map(Signal::get).concat();
+    assert_eq!(all.len(), 10);
+}
