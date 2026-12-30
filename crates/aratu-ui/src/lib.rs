@@ -15,6 +15,7 @@ mod date;
 mod editing;
 mod element;
 mod element_ref;
+mod first_answer;
 mod headless;
 mod heights;
 mod held;
@@ -130,6 +131,7 @@ pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
+pub use first_answer::FirstAnswer;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
@@ -210,7 +212,7 @@ pub use resume::on_active_again;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
-pub use root::{code_version, is_opening, reload};
+pub use root::{code_version, reload};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use selection::Selection;

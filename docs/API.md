@@ -648,6 +648,10 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `struct ReplySender`: Completes a `Reply`, from any thread.
 - `.send(value: T)`
 - `.is_awaited() -> bool`: Returns whether the `Reply` still exists.
+- `struct FirstAnswer`: The first answer of a thread of its own, as that of a database, for which the UI thread waits a moment. So it is there in the first frame, and no page says that there is nothing before that is known.
+- `FirstAnswer::new() -> Arc<Self>`: Makes one for the UI thread, which waits, and for the thread that answers, which gets a clone of the `Arc`.
+- `.offer(answer: T) -> Result<(), T>`: Gives the answer. It comes back if nobody waits for it any more, to be sent by the `Sender` of a `listen`.
+- `.wait(later: impl FnOnce(T)) -> Option<T>`: Returns the answer if it comes within a frame, or within 100 ms while the app opens. `later` sends it as if `offer` had given it back: a session that is played again needs that for an answer which was late.
 - `after(delay: Duration, run: impl FnOnce()) -> Timer`: Calls `run` after a delay, unless its scope ends first.
 - `struct Timer`: A handle to a scheduled call. Dropping it does not cancel the call.
 - `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.

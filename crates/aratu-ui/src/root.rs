@@ -67,9 +67,8 @@ pub(crate) fn stop_before_opening(run: impl FnOnce()) {
     result.unwrap_or_else(|panic| resume_unwind(panic));
 }
 
-/// Returns whether the app has not shown anything yet, so that its user still sees the launch screen of
-/// the system.
-pub fn is_opening() -> bool {
+// Its user still sees the launch screen of the system.
+pub(crate) fn is_opening() -> bool {
     IS_OPENING.get()
 }
 

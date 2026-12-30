@@ -1,7 +1,6 @@
 //! SQLite on a thread of its own, with queries whose results follow the changes of the tables.
 
 mod error;
-mod first_answer;
 mod live;
 mod row;
 #[cfg(feature = "hosted")]
