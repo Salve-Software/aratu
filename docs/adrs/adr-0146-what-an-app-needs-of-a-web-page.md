@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -118,6 +118,11 @@ page would. Nothing of the page is drawn, and nothing of this is in an app that 
 A session (ADR-0133) has what a page told and plays it again without a web view. Of each address it has the names of
 the values and no value, for one of them may let somebody in.
 
+### WebKit comes with the first page, since version 1.1
+
+An iPhone loads what an app is linked to before the first line of the app, and WebKit brings 89 libraries of
+the system along. So the app is not linked to it, and the first page that is shown loads it.
+
 ## Alternatives Considered
 
 - **A signal, `left_for() -> Option<String>`.** A signal that gets the value that it has tells nobody, so the second
@@ -143,9 +148,14 @@ the values and no value, for one of them may let somebody in.
   2026-12-28: redirects, windows, forms and forms that are sent on do not lead out of a site, a private page finds
   nothing of the usual one and nothing of the last. On Android that is so after the app was ended in the middle too.
   These are tests of the project.
+- With WebKit loaded late, an app that may show a page has its first frame after 442 ms, where it was 632 ms. One
+  without `web` takes 420 ms. These are the medians of 16 starts of each, in turns, on the simulator of iOS 27.0 on
+  an M4.
 
 ### Negative
 
+- The first page waits for WebKit instead, for some 0.14 s on the simulator. The first web view holds the main
+  thread there for 1.2 s anyway, as the system makes it.
 - **On Android a form that a server sends on by 307 or 308 gets to the other server.** The app hears of it, and the
   page goes back at once.
 - On Android what a private page keeps is on the disk while it is open. If the system ends the app, it stays there

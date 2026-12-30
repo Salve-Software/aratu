@@ -74,6 +74,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
   brings a dependency, a permission or a change to the manifest
 - What the system tells an app, from any of them → `listen_outside`, `ask_outside`, `background_outside`
   or `fact`, by a name, so that a session has it (ADR-0133)
+- A framework of Apple that UIKit does not bring along → `load_system_framework` where it is first needed, and
+  no `#[link]`: an app would open later for it, whether it uses it or not (ADR-0146)
 - An example → `examples/<name>/`: `run` in `lib.rs` takes the arguments, `main.rs` calls it
 - A measurement → `docs/benchmarks/`
 
