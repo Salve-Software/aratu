@@ -199,7 +199,7 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
-still: the moment to count a visit, or to load what the next screen shows.
+still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:

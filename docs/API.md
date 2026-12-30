@@ -606,7 +606,7 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
-still: the moment to count a visit, or to load what the next screen shows.
+still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
@@ -634,7 +634,7 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
-- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
+- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves or is on its way, and nobody writes. It is for what can wait, as numbers of use. After 10 seconds it only waits for who writes to pause for 2.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
 - `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
