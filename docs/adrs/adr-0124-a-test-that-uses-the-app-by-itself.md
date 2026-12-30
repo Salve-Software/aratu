@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -113,6 +113,11 @@ byte as before.
 
 - What an app is meant to do is not known here. A button that does the wrong thing, a value that is old, and
   a page that stays open are for the tests of the app.
+- Of a material of the system the picture has only the tint, painted over what is behind it. On iOS 27.2 the
+  glass was photographed over white, black and green. With an opaque tint it has that color to within 16 of 255
+  for black and white, while a red or a blue gets darker over black, by 46 in light mode. With half a tint over black
+  it is lighter than the picture, by 65 in light mode and 15 in the dark. Without a tint it is judged as what is
+  behind it. Where the system has no material, as on Linux, the `background` is judged.
 - An app that asks a server is explored without an answer until its test gives one. It is told so.
 - `aratu-explorer` reads what the inspector tells, so both change together.
 - A rule can still be wrong in an app that nobody tried. Then `allow` leaves it out, and the rule gets a

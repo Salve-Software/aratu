@@ -316,6 +316,15 @@ impl Host {
         areas
     }
 
+    fn tints_of_materials(&self) -> Vec<(LayerId, QuadId, Rgba)> {
+        let views = self.native_views.by_node.values();
+        let tint = |view: &MountedView| {
+            let tint = view.material.as_ref()?.shown.tint?;
+            view.shown().map(|(_, quad)| (view.layer, quad, tint))
+        };
+        views.filter_map(tint).collect()
+    }
+
     fn native_view_node(&self, number: u32) -> Option<(usize, &MountedView)> {
         let mut views = self.native_views.by_node.iter();
         let (node, view) = views.find(|(_, view)| view.number == number)?;
@@ -341,6 +350,10 @@ pub(crate) fn can_drag_around(number: u32, travel: [f32; 2]) -> bool {
 
 pub(crate) fn color_under(number: u32) -> Rgba {
     read(|host| host.color_under(number))
+}
+
+pub(crate) fn tints_of_materials() -> Vec<(LayerId, QuadId, Rgba)> {
+    read(Host::tints_of_materials)
 }
 
 pub(crate) fn native_view_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {

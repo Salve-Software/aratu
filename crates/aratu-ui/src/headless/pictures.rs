@@ -6,19 +6,20 @@ use std::{env, fs, io};
 use aratu_image::{Size, decode, encode_png};
 use aratu_raster::Bitmap;
 use aratu_render::Viewport;
-use aratu_scene::Image;
+use aratu_scene::{Image, LayerId, QuadId, Rgba};
 
 use super::Headless;
 use crate::clock;
 use crate::host::environment::window_color;
+use crate::host::native_views::tints_of_materials;
 
 const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
 // Edges are computed in floating point, which not every processor rounds alike.
 const SLACK: u8 = 2;
 
 impl Headless {
-    /// Returns what is on the screen, drawn by the processor. Native views are not in it, and for
-    /// the keyboard of a phone there are plain keys.
+    /// Returns what is on the screen, drawn by the processor. Native views are not in it, of a
+    /// material there is only its tint, and for the keyboard of a phone there are plain keys.
     pub fn picture(&mut self) -> Image {
         self.flush();
         self.picture_as_it_is()
@@ -34,10 +35,25 @@ impl Headless {
         };
         let mut bitmap = Bitmap::new(width, height);
         let now = clock::now();
+        let tints = tints_of_materials();
+        self.fill_boxes(tints.iter().copied());
         self.raster.sync_at(&mut self.scene, viewport, now);
         self.raster.draw_at(&mut bitmap, window_color(), now);
+        let clear = |(layer, quad, _)| (layer, quad, Rgba::TRANSPARENT);
+        self.fill_boxes(tints.into_iter().map(clear));
         let pixels = self.draw_phone(bitmap.as_bytes().to_vec());
         Image::new(width, height, pixels).expect("a screen with a size")
+    }
+
+    // Not in the scene of a window: its box is under the glass, which would be colored twice.
+    fn fill_boxes(&mut self, boxes: impl Iterator<Item = (LayerId, QuadId, Rgba)>) {
+        for (layer, quad, fill) in boxes {
+            let quads = &mut self.scene[layer].quads;
+            if let Some(mut style) = quads.style(quad) {
+                style.fill = fill;
+                quads.set_style(quad, style);
+            }
+        }
     }
 
     /// Writes what is on the screen to a PNG file, and makes its folder.
@@ -112,10 +128,8 @@ fn difference(expected: &Image, shown: &Image) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use aratu_scene::Rgba;
-
     use super::*;
-    use crate::{Appearance, column, light_dark, row, scroll, signal, text};
+    use crate::{Appearance, Material, column, light_dark, row, scroll, signal, text};
 
     const RED: Rgba = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba = Rgba([0, 0, 255, 255]);
@@ -180,6 +194,32 @@ mod tests {
         let picture = app.picture();
         let dark = |texel: &&[u8]| texel[0] < 128;
         assert!(picture.pixels().chunks_exact(4).filter(dark).count() > 50);
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_picture_has_the_tint_of_a_material_and_what_is_around_it() {
+        let half = Rgba([255, 0, 0, 128]);
+        let tint = signal(RED);
+        let mut app = Headless::new(40.0, 30.0, 1.0, move || {
+            let glass = move || Material::GLASS.tint(tint.get());
+            let badge = row().size(4.0, 4.0).background(Rgba::WHITE);
+            let bar = row().size(20.0, 30.0).material(glass).child(badge);
+            row().fill().background(BLUE).child(bar)
+        });
+        let seen = |app: &mut Headless| {
+            let picture = app.picture();
+            [[2, 2], [10, 15], [30, 15]].map(|at| pixel(&picture, at))
+        };
+        let expected = [Rgba::WHITE, RED, BLUE].map(|Rgba(color)| color);
+        assert_eq!(seen(&mut app), expected);
+        assert_eq!(seen(&mut app), expected, "once more");
+        tint.set(half);
+        app.settle();
+        assert_eq!(seen(&mut app)[1], half.over(BLUE).0);
+        tint.set(Rgba::TRANSPARENT);
+        app.settle();
+        assert_eq!(seen(&mut app)[1], BLUE.0);
     }
 
     #[test]
