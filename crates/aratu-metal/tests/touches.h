@@ -127,13 +127,13 @@ __attribute__((unused)) static void tapTwice(UIWindow *window, CGPoint point) {
     dispatch_group_wait(all, DISPATCH_TIME_FOREVER);
 }
 
-// Moves a finger at an even speed, a step on each frame, and lifts it after resting some frames.
-__attribute__((unused)) static void drag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
+static void dragAfter(int hold, UIWindow *window, CGPoint from, CGPoint to, int rest) {
     enum { STEPS = 12, FRAME = 16000 };
     __block UITouch *touch;
     dispatch_sync(dispatch_get_main_queue(), ^{
         touch = touchDown(window, from);
     });
+    usleep(hold);
     for (int step = 1; step <= STEPS + rest; step++) {
         usleep(FRAME);
         dispatch_sync(dispatch_get_main_queue(), ^{
@@ -146,4 +146,14 @@ __attribute__((unused)) static void drag(UIWindow *window, CGPoint from, CGPoint
     dispatch_sync(dispatch_get_main_queue(), ^{
         sendTouch(touch, to, UITouchPhaseEnded);
     });
+}
+
+// Moves a finger at an even speed, a step on each frame, and lifts it after resting some frames.
+__attribute__((unused)) static void drag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
+    dragAfter(0, window, from, to, rest);
+}
+
+__attribute__((unused)) static void holdAndDrag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
+    enum { HOLD = 700000 };
+    dragAfter(HOLD, window, from, to, rest);
 }
