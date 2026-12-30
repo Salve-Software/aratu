@@ -9,7 +9,8 @@ use aratu_shell::AccessAction;
 use crate::host::{access, flush, mounting, testing};
 use crate::{
     Element, Headless, Insets, Section, SectionRow, Signal, column, effect, fling,
-    horizontal_scroll, list, one_of, row, scroll, section_list, signal, text, text_input,
+    horizontal_scroll, list, measured_list, one_of, row, scroll, section_list, signal, text,
+    text_input,
 };
 
 const VIEW: f32 = 300.0;
@@ -390,6 +391,50 @@ fn a_few_lines_at_the_end_follow_the_bar_and_the_lines_that_come() {
         app.settle();
         let last = format!("line {}", lines - 1);
         assert_eq!(top_of(&app, &last) + LINE, VIEW - covered, "{lines} lines");
+    }
+}
+
+// The heights of rows that are measured add up to a little more or less than the pixels of a phone.
+#[test]
+fn a_few_lines_stay_at_the_end_on_the_pixels_of_each_phone() {
+    let bars = Insets::top(47.3) + Insets::bottom(83.7);
+    for (scale, tenths) in [1.0, 1.5, 2.625, 3.0]
+        .into_iter()
+        .flat_map(|scale| (0..40).map(move |tenths| (scale, tenths)))
+    {
+        let height = 17.0 + tenths as f32 / 10.0;
+        let position = signal(0.0);
+        let row_of = move |index: Signal<usize>| {
+            text(move || format!("line {}", index.get())).line_height(height)
+        };
+        let rows = move || measured_list(|| 3, 20.0, row_of).fill();
+        let page = move || rows().content_insets(bars).stick_to_end();
+        let mut app = Headless::new(200.0, VIEW, scale, move || page().position(position));
+        app.settle();
+        let (end, top) = (position.get(), top_of(&app, "line 2"));
+        position.set(-10_000.0);
+        app.settle();
+        let is_there = position.get() == end && top_of(&app, "line 2") == top;
+        assert!(is_there, "lines of {height} at {scale} pixels a point");
+    }
+}
+
+#[test]
+fn a_few_lines_go_with_the_bar_in_each_frame_whatever_else_is_there() {
+    let bottom = signal(60.0);
+    let badge = row().size(9.0, 9.0).absolute().top(0.0);
+    let page = scroll().fill().children(lines(2)).child(badge);
+    let page = page.content_insets(move || Insets::top(20.0) + Insets::bottom(bottom.get()));
+    let mut app = open(|| page.stick_to_end());
+    for step in 0..60 {
+        let covered = 60.0 + (step % 20) as f32;
+        bottom.set(covered);
+        app.advance(1.0 / 120.0);
+        assert_eq!(
+            top_of(&app, "line 1") + LINE,
+            VIEW - covered,
+            "frame {step}"
+        );
     }
 }
 
