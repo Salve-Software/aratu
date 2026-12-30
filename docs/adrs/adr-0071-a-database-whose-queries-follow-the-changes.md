@@ -1,8 +1,8 @@
 # ADR-0071: A database whose queries follow the changes
 
 **Status:** Accepted
-**Date:** 2026-12-22, amended 2026-12-27
-**Version:** 1.1
+**Date:** 2026-12-22, amended 2026-12-30
+**Version:** 1.2
 
 ---
 
@@ -40,6 +40,15 @@ until the first frame its user sees the launch screen of the system.
 nothing yet. A query that fails keeps the rows that it had, and `error` has the reason until it can
 be read again.
 
+**The statement can follow signals too**, since version 1.2. The closure of `live_with` returns it with its parameters,
+as a filter that is turned off has one less. It takes the place of the one before: the rows stay until the new ones
+are read, and are not sent if they are the same. With a second `live` a page would make its list anew, and the user
+would lose their place in it.
+
+**Who needs more than rows hears of the tables**, since version 1.2. `on_change` tells which ones were written, once
+for a burst, after the live queries have run. The authorizer gave these names already, so nothing is added to a
+write. It is for what is no list: an inspector, a server that has to be told, a layer on top with queries of its own.
+
 **Rows become structures by `serde`**, the columns by name, with JSON inside a column for lists and
 structures. The migrations are scripts in a constant, and `user_version` counts those that ran.
 
@@ -53,6 +62,9 @@ link. There it is built for size and without what no app of ours can use.
 - **A query builder or an ORM.** SQL is known by more people, and checks of types at build time need
   a database during the build.
 - **Comparing the rows as values** needs `PartialEq` on every structure and a copy of the last rows.
+- **A closure for the statement and another one for the parameters.** Both would have to agree on which filters are
+  on, at each change.
+- **Triggers that note what was written**, for a layer outside of this crate. Each write would cost more.
 - **A pool of connections.** WAL allows reads during a write. Nothing measured needs it.
 - **`Signal<Option<Vec<T>>>`** for rows that are on their way. Each reader would have to unwrap it,
   and a list would not take it.
@@ -64,6 +76,9 @@ link. There it is built for size and without what no app of ours can use.
 On an M4, `--release`: 10,000 inserts in a transaction take 11.9 ms, and one insert 23.8 µs. Opening
 and reading 100, 1,000 and 10,000 notes take 0.26, 0.39 and 1.56 ms. A write reaches a live list of
 100 rows in 25.6 µs.
+
+Nobody pays for version 1.2 who does not use it: timed in turns with the one before, 16 times each, an insert and a
+write that reaches a list take as long as they did.
 
 SQLite adds this much to an app for Android, by how it is built:
 
@@ -89,6 +104,11 @@ The tool uses the fourth. An app that needs full-text search has to build it by 
 - [Observable queries](https://developer.android.com/training/data-storage/room/async-queries) in
   Room, and `ValueObservation` in [GRDB](https://github.com/groue/GRDB.swift): queries that give new
   values as their tables change.
+
+- [`InvalidationTracker.Observer`](https://developer.android.com/reference/androidx/room/InvalidationTracker.Observer)
+  of Room is given the set of the tables that changed, by name.
+- [`tableUpdates`](https://drift.simonbinder.eu/dart_api/streams/) of Drift is a stream of them. What a statement
+  that is written by hand reads has to be told there.
 
 ## References
 
