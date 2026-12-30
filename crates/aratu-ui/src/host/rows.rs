@@ -30,7 +30,7 @@ pub(super) struct Rows {
     pub(super) keys: Option<Keys>,
     pub(super) kinds: Option<Keys>,
     pub(super) known_kinds: KnownKinds,
-    keep_items: bool,
+    pub(super) keep_items: bool,
     pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
@@ -42,7 +42,6 @@ pub(super) struct Rows {
     pub(super) mounted: Vec<Row>,
     pub(super) window: (usize, usize),
     pub(super) anchor: RowAnchor,
-    pub(super) headers: Option<Rc<[usize]>>,
     pub(super) sticky: Option<&'static Sticky>,
     pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
@@ -168,7 +167,7 @@ impl Host {
     ) {
         let axis = self.panes[pane].way.axis;
         assert!(
-            axis == Axis::Vertical || !(spec.sticky.is_some() && spec.headers.is_some()),
+            axis == Axis::Vertical || spec.sticky.is_none(),
             "the headers of a list that is horizontal are not sticky"
         );
         if let Some(list) = spec.reordered {
@@ -179,9 +178,9 @@ impl Host {
             list.set(self.node_ref(node));
         }
         let gap = self.nodes.tree.style(node).gaps()[axis as usize].max(0.0);
-        let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
+        let (heights, read) = spec.heights.split(Heights::default());
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
-        if matches!(heights, Heights::Measured(_)) || self.panes[pane].across.is_some() {
+        if heights.is_measured() || self.panes[pane].across.is_some() {
             self.panes.measured.push(pane);
         }
         let extent = heights.extent(gap) as f32;
@@ -208,8 +207,7 @@ impl Host {
             mounted: Vec::new(),
             window: (0, 0),
             anchor: RowAnchor::default(),
-            sticky: spec.sticky.filter(|_| spec.headers.is_some()),
-            headers: spec.headers,
+            sticky: spec.sticky,
             pinned: Vec::new(),
             pinned_for: None,
             held: None,
@@ -234,15 +232,14 @@ impl Host {
         if let Some((list, node)) = spec.reordered.zip(self.panes[pane].node) {
             list.set(self.node_ref(node));
         }
-        let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
+        let (heights, read) = spec.heights.split(Heights::default());
         let has_fixed_heights = read.is_none();
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
         self.bind_anchor(pane, spec.anchor, bindings);
         if let Some(rows) = &mut self.panes[pane].rows {
             (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
             rows.keep_items = spec.keep_items;
-            rows.sticky = spec.sticky.filter(|_| spec.headers.is_some());
-            rows.headers = spec.headers;
+            rows.sticky = spec.sticky;
             rows.pinned_for = None;
         }
         if has_fixed_heights {
@@ -267,7 +264,7 @@ impl Host {
         let axis = self.panes[pane].way.axis;
         let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
-        let is_measured = matches!(rows.heights, Heights::Measured(_));
+        let is_measured = rows.heights.is_measured();
         let height = (!is_measured).then_some(height);
         let goes_both_ways = self.panes[pane].across.is_some();
         self.restyle_draft(node, |style| {
@@ -321,13 +318,13 @@ impl Host {
         if heights == rows.heights {
             return;
         }
-        if let (Heights::Measured(live), Heights::Measured(_)) = (&mut rows.heights, &heights) {
-            if count == old_count {
+        if rows.heights.goes_on_as(&heights) {
+            if rows.heights.is_of_as_many_as(&heights) {
                 return;
             }
-            live.resize(count);
+            rows.heights.go_on_as(&heights);
         } else {
-            if matches!(heights, Heights::Measured(_)) && !self.panes.measured.contains(&pane) {
+            if heights.is_measured() && !self.panes.measured.contains(&pane) {
                 self.panes.measured.push(pane);
             }
             rows.heights = heights;
@@ -483,7 +480,7 @@ impl Host {
             }
             let origin = (pane.way.axis, pane.way.base, self.view.2);
             let have_all_moved = before == (0, 0) || rebase;
-            let measured = matches!(rows.heights, Heights::Measured(_));
+            let measured = rows.heights.is_measured();
             let comes_with_the_list = rows.mounted.is_empty();
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
                 let kind = rows.kind_of(shows);

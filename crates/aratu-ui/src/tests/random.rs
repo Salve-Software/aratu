@@ -10,7 +10,7 @@ use aratu_shell::{Key, Modifiers};
 
 use self::pad::Painted;
 use self::screen::{Item, Live, Page, SCROLLERS, say, screen};
-use super::marks::{shown, torn_mask};
+use super::marks::{left_over, shown, torn_mask};
 use super::seeds;
 use crate::editing::Editing;
 use crate::host::fields::selection::tell_selections;
@@ -381,11 +381,7 @@ fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
     if marks == marks_anew {
         return;
     }
-    let missing_in = |all: &[[i64; 11]], from: &[[i64; 11]]| {
-        let others = from.iter().filter(|mark| !all.contains(mark));
-        others.take(4).copied().collect::<Vec<_>>()
-    };
-    let (extra, missing) = (missing_in(marks_anew, marks), missing_in(marks, marks_anew));
+    let (extra, missing) = (left_over(marks, marks_anew), left_over(marks_anew, marks));
     panic!(
         "{when}: {} marks and {} anew\nonly here: {extra:?}\nonly anew: {missing:?}\n{page:#?}",
         marks.len(),

@@ -2,7 +2,7 @@ mod deltas;
 
 use deltas::Deltas;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MeasuredHeights {
     estimate: f64,
     deltas: Deltas,

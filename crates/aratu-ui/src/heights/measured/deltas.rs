@@ -2,27 +2,27 @@
 
 const BLOCK_ROWS: usize = 64;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Deltas {
     count: usize,
     span: usize,
     root: Option<Node>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Node {
     Branch(Box<Branch>),
     Block(Box<Block>),
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Branch {
     left: Option<Node>,
     right: Option<Node>,
     total: f64,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Block([f64; BLOCK_ROWS]);
 
 impl Deltas {

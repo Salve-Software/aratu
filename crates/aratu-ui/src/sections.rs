@@ -31,18 +31,16 @@ pub fn section_list(
     }
     let headers: Rc<[usize]> = headers.into();
     let heads = Rc::clone(&headers);
-    let mut list = variable_list(heights, move |index| {
+    let list = variable_list(heights, move |index| {
         let headers = Rc::clone(&headers);
         row(memo(move || locate(&headers, index.get())))
     });
-    if let Some(rows) = list.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
-        let is_header = Rc::clone(&heads);
-        rows.kinds = Some(Rc::new(move |index| {
-            u64::from(is_header.binary_search(&index).is_ok())
-        }));
-        rows.headers = Some(heads);
-    }
-    list
+    list.with_rows("headers", |rows| {
+        let known = Rc::clone(&heads);
+        let kinds = move |index| u64::from(known.binary_search(&index).is_ok());
+        rows.kinds = Some(Rc::new(kinds));
+        rows.change_heights(move |heights| heights.with_headers(Rc::clone(&heads)));
+    })
 }
 
 fn locate(headers: &[usize], flat: usize) -> SectionRow {

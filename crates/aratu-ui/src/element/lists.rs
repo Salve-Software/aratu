@@ -133,10 +133,22 @@ pub(crate) struct RowSpec {
     pub(crate) kinds: Option<Keys>,
     pub(crate) keep_items: bool,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
-    pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: Option<&'static Sticky>,
     pub(crate) anchor: Prop<Option<Anchor>>,
     pub(crate) reordered: Option<ElementRef>,
+}
+
+impl RowSpec {
+    fn take_heights(&mut self) -> Prop<Heights> {
+        std::mem::replace(&mut self.heights, Prop::Fixed(Heights::default()))
+    }
+
+    pub(crate) fn change_heights(&mut self, change: impl Fn(Heights) -> Heights + 'static) {
+        self.heights = match self.take_heights() {
+            Prop::Fixed(heights) => Prop::Fixed(change(heights)),
+            Prop::Reactive(heights) => Prop::Reactive(Box::new(move || change(heights()))),
+        };
+    }
 }
 
 /// A column that scrolls vertically.
@@ -217,10 +229,7 @@ pub fn list<Kind>(
     row_height: f32,
     row: impl Fn(Signal<usize>) -> Element + 'static,
 ) -> Element {
-    let uniform = move |count| Heights::Uniform {
-        count,
-        height: row_height,
-    };
+    let uniform = move |count| Heights::uniform(count, row_height);
     virtualized(count.into_prop().0, uniform, row)
 }
 
@@ -246,12 +255,7 @@ pub fn measured_list<Kind>(
     );
     virtualized(
         count.into_prop().0,
-        move |count| {
-            Heights::Measured(crate::heights::measured::MeasuredHeights::new(
-                count,
-                estimated_height,
-            ))
-        },
+        move |count| Heights::measured(count, estimated_height),
         row,
     )
 }
@@ -274,7 +278,6 @@ pub(crate) fn virtualized<T: 'static>(
             kinds: None,
             keep_items: false,
             build: Rc::new(row),
-            headers: None,
             sticky: None,
             anchor: Prop::Fixed(None),
             reordered: None,
@@ -307,7 +310,24 @@ impl Element {
         self
     }
 
-    /// Keeps the header of the current section at the top of a `section_list`.
+    /// Tells which rows are headers, for `sticky_headers`. All rows are asked for whenever the list
+    /// changes, each with an index that is there.
+    pub fn headers(self, is_header: impl Fn(usize) -> bool + 'static) -> Self {
+        self.with_rows("headers", |rows| {
+            let is_header = Rc::new(is_header);
+            let (of_kind, heights) = (Rc::clone(&is_header), rows.take_heights().reader());
+            let kinds = Rc::new(move |index| u64::from(of_kind(index)));
+            rows.kinds.get_or_insert(kinds);
+            rows.heights = Prop::Reactive(Box::new(move || {
+                let heights = heights();
+                let headers = (0..heights.count()).filter(|index| is_header(*index));
+                let headers = headers.collect();
+                heights.with_headers(headers)
+            }));
+        })
+    }
+
+    /// Keeps the last of the `headers` that went by at the top of the list, until the next one comes.
     pub fn sticky_headers(self) -> Self {
         self.with_rows("sticky_headers", |rows| {
             rows.sticky = Some(&Sticky::OF_HEADERS);

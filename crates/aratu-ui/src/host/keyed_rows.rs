@@ -6,6 +6,7 @@ use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
 use super::dynamic::DeferredWork;
+use super::pinned::Sticky;
 use super::rows::Row;
 use super::{Host, read, with};
 use crate::element::lists::Keys;
@@ -46,20 +47,27 @@ struct MatchedRow {
     index: usize,
 }
 
+pub(super) type KnownKey = (Option<u64>, usize);
+
 #[derive(Default)]
-struct KeyUpdate {
-    moved: Vec<(Signal<usize>, usize)>,
-    ended_scopes: Vec<(Scope, Option<Effect>)>,
+pub(super) struct KeyUpdate {
+    pub(super) moved: Vec<(Signal<usize>, usize)>,
+    pub(super) ended_scopes: Vec<(Scope, Option<Effect>)>,
 }
 
 pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
-    let (count, shown) = read(|host| host.mounted_keys(pane));
+    let mut update = KeyUpdate::default();
+    let (count, shown, sticky) = read(|host| host.mounted_keys(pane));
     let count = heights.as_ref().map_or(count, Heights::count);
     let found = find_keys(&shown, count, &**keys);
+    if let Some(sticky) = sticky {
+        (sticky.follow_keys)(pane, count, keys, &mut update);
+    }
+    with(|host| host.move_rows_by_key(pane, heights, &found, &mut update));
     let KeyUpdate {
         moved,
         ended_scopes: ended,
-    } = with(|host| host.move_rows_by_key(pane, heights, &found));
+    } = update;
     for (scope, matched) in ended {
         match matched {
             Some(matched) => scope.freeze(&[matched]),
@@ -73,12 +81,12 @@ pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
     });
 }
 
-fn find_keys(
-    shown: &[(Option<u64>, usize)],
+pub(super) fn find_keys(
+    shown: &[KnownKey],
     count: usize,
     key: &dyn Fn(usize) -> u64,
 ) -> Vec<Option<usize>> {
-    let stays = |(known, index): &(Option<u64>, usize)| {
+    let stays = |(known, index): &KnownKey| {
         let stays = *index < count && Some(key(*index)) == *known;
         stays.then_some(*index)
     };
@@ -143,19 +151,22 @@ impl Host {
     }
 
     fn set_row_key(&mut self, pane: usize, node: usize, key: u64) {
-        let rows = self.panes[pane].rows.as_mut();
-        let row = rows.and_then(|rows| rows.mounted.iter_mut().find(|row| row.node == node));
-        if let Some(row) = row {
+        let Some(rows) = &mut self.panes[pane].rows else {
+            return;
+        };
+        if let Some(row) = rows.mounted.iter_mut().find(|row| row.node == node) {
             row.key = Some(key);
+        } else if let Some(copy) = rows.pinned.iter_mut().find(|copy| copy.node == node) {
+            copy.key = Some(key);
         }
     }
 
-    fn mounted_keys(&self, pane: usize) -> (usize, Vec<(Option<u64>, usize)>) {
+    fn mounted_keys(&self, pane: usize) -> (usize, Vec<KnownKey>, Option<&'static Sticky>) {
         let Some(rows) = &self.panes[pane].rows else {
-            return (0, Vec::new());
+            return (0, Vec::new(), None);
         };
         let shown = rows.mounted.iter().map(|row| (row.key, row.shown_index));
-        (rows.heights.count(), shown.collect())
+        (rows.heights.count(), shown.collect(), rows.sticky)
     }
 
     fn move_rows_by_key(
@@ -163,12 +174,12 @@ impl Host {
         pane: usize,
         heights: Option<Heights>,
         found: &[Option<usize>],
-    ) -> KeyUpdate {
-        let mut update = KeyUpdate::default();
+        update: &mut KeyUpdate,
+    ) {
         let (base, axis) = (self.panes[pane].way.base, self.panes[pane].way.axis);
         let sticks_to_end = self.panes[pane].end.is_some();
         let Some(rows) = &mut self.panes.all[pane].rows else {
-            return update;
+            return;
         };
         let before = rows.heights.count();
         let count = heights.as_ref().map_or(before, Heights::count);
@@ -206,12 +217,12 @@ impl Host {
                 }
                 rows.mounted.push(row);
             }
-            if let Heights::Measured(measured) = &rows.heights {
+            if rows.heights.is_measured() {
                 let mut matched: Vec<(usize, usize)> = (rows.mounted.iter())
                     .filter_map(|row| Some((row.origin?.index, row.shown_index)))
                     .collect();
                 matched.sort_unstable();
-                rows.heights = Heights::Measured(measured.remapped(count, &matched));
+                rows.heights.remap_measured(heights.as_ref(), &matched);
                 rows.trim = true;
             }
             self.pending.regions = true;
@@ -223,7 +234,6 @@ impl Host {
         if let Some(heights) = heights {
             self.set_heights(pane, heights);
         }
-        update
     }
 
     fn matched_rows(&self, pane: usize) -> Vec<MatchedRow> {

@@ -5,11 +5,11 @@ use std::rc::Rc;
 use super::pad::{Ink, pad};
 use crate::{
     Anchor, Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Selection,
-    Shadow, Signal, Spring, Transition, column, list, native, overlay, rich, row, scroll,
-    section_list, show, signal, span, text, text_area, variable_list,
+    Shadow, Signal, Spring, Transition, column, list, measured_list, native, overlay, rich, row,
+    scroll, section_list, show, signal, span, text, text_area, variable_list,
 };
 
-pub(super) const SCROLLERS: usize = 14;
+pub(super) const SCROLLERS: usize = 15;
 
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
@@ -249,6 +249,26 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     }
 }
 
+// Each row is as tall as was guessed, on all screens, or what was seen of the list before would count.
+fn people(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let person = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        row()
+            .height(16.0)
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .child(text(move || format!("one {}", shown())).font_size(9.0))
+    };
+    measured_list(move || page.with(|page| page.entries.len()), 16.0, person)
+        .keys(entry)
+        .headers(move |index| entry(index) % 5 == 2)
+        .sticky_headers()
+        .height(66.0)
+        .shrink(0.0)
+        .position(position)
+}
+
 fn shelf(page: Signal<Page>, position: Signal<f64>) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let widths = move || {
@@ -399,6 +419,10 @@ fn viewer(page: Signal<Page>) -> Element {
         .bottom(4.0)
 }
 
+fn side_by_side<const N: usize>(lists: [Element; N]) -> Element {
+    row().shrink(0.0).children(lists.map(|list| list.flex(1.0)))
+}
+
 pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
     let Live {
         scrolled,
@@ -465,21 +489,20 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                 .shrink(0.0)
                 .position(scrolled[1]),
         )
-        .child(entries(page, scrolled[3]))
-        .child(talk(page, scrolled[4], [near[0], near[1]]))
+        .child(side_by_side([
+            entries(page, scrolled[3]),
+            talk(page, scrolled[4], [near[0], near[1]]),
+        ]))
         .child(shelf(page, scrolled[5]))
-        .child(
-            row()
-                .shrink(0.0)
-                .child(map(page, [scrolled[6], scrolled[7]]).flex(1.0))
-                .child(board(page, [scrolled[10], scrolled[11]]).flex(1.0)),
-        )
-        .child(
-            row()
-                .shrink(0.0)
-                .child(table(page, [scrolled[8], scrolled[9]]).flex(1.0))
-                .child(columns(page, [scrolled[12], scrolled[13]]).flex(1.0)),
-        )
+        .child(people(page, scrolled[14]))
+        .child(side_by_side([
+            map(page, [scrolled[6], scrolled[7]]),
+            board(page, [scrolled[10], scrolled[11]]),
+        ]))
+        .child(side_by_side([
+            table(page, [scrolled[8], scrolled[9]]),
+            columns(page, [scrolled[12], scrolled[13]]),
+        ]))
         .child(column().shrink(0.0).each_value(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             move |shape| sections(shape, scrolled[2]),

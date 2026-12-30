@@ -4,7 +4,6 @@ use aratu_layout::Length;
 
 use super::Host;
 use super::rows::sides_across;
-use crate::heights::Heights;
 
 impl Host {
     pub(super) fn measure_rows(&mut self) {
@@ -21,6 +20,7 @@ impl Host {
         let Some(across) = self.breadth_of_rows(index) else {
             return;
         };
+        let ends_of_copies = self.ends_of_copies(index);
         let pane = &mut self.panes[index];
         let (depth, axis) = (pane.anchor_depth(), pane.way.axis);
         let Some(rows) = &mut pane.rows else {
@@ -28,7 +28,7 @@ impl Host {
         };
         let measured = rows.measured_across.replace(across);
         let mut changed = measured.is_some_and(|before| before != across);
-        let Heights::Measured(heights) = &mut rows.heights else {
+        let Some(heights) = rows.heights.measured_lines() else {
             return;
         };
         let [left, top, ..] = self.nodes.tree.rect(rows.spacer);
@@ -39,14 +39,13 @@ impl Host {
         if changed {
             heights.clear();
         }
-        for row in &rows.mounted {
-            if row.shown_index < heights.count() {
-                let [right, bottom] = self.nodes.tree.end(row.node);
-                let end = axis.component(right, bottom);
-                if end.is_finite() {
-                    changed |= heights.set(row.shown_index, end.max(1.0));
-                }
-            }
+        let count = heights.count();
+        let ends = rows.mounted.iter().filter_map(|row| {
+            let end = self.nodes.end_along(row.node, axis)?;
+            Some((row.shown_index, end))
+        });
+        for (row, end) in ends.chain(ends_of_copies) {
+            changed |= row < count && heights.set(row, end);
         }
         if changed {
             if anchor >= 0.0 && anchored_row < heights.count() {
@@ -56,6 +55,16 @@ impl Host {
             }
             self.resize_spacer(index);
         }
+    }
+
+    fn ends_of_copies(&self, index: usize) -> Vec<(usize, f32)> {
+        let rows = self.panes[index].rows.as_ref();
+        let measured = rows.filter(|rows| rows.heights.is_measured());
+        let mut ends = Vec::new();
+        if let Some(sticky) = measured.and_then(|rows| rows.sticky) {
+            (sticky.tell_ends_of_copies)(self, index, &mut ends);
+        }
+        ends
     }
 
     // What the heights of the rows depend on. That of the list, if its rows may be wider.
@@ -97,7 +106,7 @@ impl Host {
 
     pub(super) fn measured_overflow(&self, pane: usize, node: usize) -> Option<f64> {
         let rows = self.panes[pane].rows.as_ref()?;
-        if !matches!(rows.heights, Heights::Measured(_)) {
+        if !rows.heights.is_measured() {
             return None;
         }
         let axis = self.panes[pane].way.axis;

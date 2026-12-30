@@ -14,7 +14,6 @@ use super::less_motion::is_asked;
 use super::momentum::Momentum;
 use super::way::Way;
 use crate::clock;
-use crate::heights::Heights;
 
 const MOUNT_LEAD: Duration = Duration::from_millis(50);
 pub(super) const MOUNT_WINDOW: Duration = Duration::from_millis(100);
@@ -223,7 +222,7 @@ impl Host {
         let scrolling: Vec<usize> = panes.filter(|pane| self.has_inertia(*pane)).collect();
         let is_measured = |pane: &usize| {
             let rows = self.panes[*pane].rows.as_ref();
-            rows.is_some_and(|rows| matches!(rows.heights, Heights::Measured(_)))
+            rows.is_some_and(|rows| rows.heights.is_measured())
         };
         (!scrolling.iter().any(is_measured)).then_some(scrolling)
     }

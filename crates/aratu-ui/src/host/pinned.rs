@@ -4,12 +4,14 @@ use aratu_layout::Axis;
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
-use super::Host;
 use super::another_item::Renewed;
 use super::bindings::Binding;
 use super::coordinates::to_edge;
 use super::dynamic::DeferredWork;
+use super::keyed_rows::{KeyUpdate, find_keys};
 use super::rows::{Rows, give_length, make_absolute};
+use super::{Host, read, with};
+use crate::element::lists::Keys;
 use crate::element::{Element, column};
 
 type AddRow = fn(&mut Host, &mut Scene, usize, usize, Signal<usize>, usize, Scope) -> Vec<Binding>;
@@ -20,7 +22,9 @@ pub(crate) struct Sticky {
     pub(super) update: fn(&mut Host, usize, [f64; 2], &mut Vec<DeferredWork>),
     pub(super) copy: fn(Element) -> Element,
     pub(super) add: AddRow,
+    pub(super) follow_keys: fn(usize, usize, &Keys, &mut KeyUpdate),
     pub(super) take_past: fn(&mut Rows, usize) -> Vec<(usize, Scope)>,
+    pub(super) tell_ends_of_copies: fn(&Host, usize, &mut Vec<(usize, f32)>),
     pub(super) has_copy_at: fn(&Host, usize, f64) -> bool,
     pub(super) hold: fn(&mut Host, usize, StickyRange, (f32, bool)),
 }
@@ -30,7 +34,9 @@ impl Sticky {
         update: Host::update_pinned,
         copy: pinned_copy,
         add: Host::add_pinned,
+        follow_keys: move_copies_by_key,
         take_past: Rows::take_pinned_past,
+        tell_ends_of_copies: Host::tell_ends_of_copies,
         has_copy_at: Host::has_copy_at,
         hold: Host::hold_copy,
     };
@@ -39,9 +45,10 @@ impl Sticky {
 pub(super) struct PinnedHeader {
     pub(super) node: usize,
     pane: usize,
-    index: Signal<usize>,
+    pub(super) index: Signal<usize>,
     pub(super) shows: usize,
-    scope: Scope,
+    pub(super) key: Option<u64>,
+    pub(super) scope: Scope,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +62,20 @@ fn pinned_copy(header: Element) -> Element {
     let mut copy = column().child(header).offset([0.0, 0.0]);
     copy.floats = true;
     copy
+}
+
+// Each by itself, as one that waits may be far from the one at the top.
+fn move_copies_by_key(pane: usize, count: usize, keys: &Keys, update: &mut KeyUpdate) {
+    let copied = read(|host| {
+        let copies = host.panes[pane].rows.iter().flat_map(|rows| &rows.pinned);
+        copies
+            .map(|copy| (copy.key, copy.shows))
+            .collect::<Vec<_>>()
+    });
+    let copied = copied.chunks(1);
+    let found = copied.flat_map(|copy| find_keys(copy, count, &**keys));
+    let found = found.collect::<Vec<_>>();
+    with(|host| host.move_copies(pane, &found, update));
 }
 
 impl Rows {
@@ -104,7 +125,7 @@ impl Host {
         };
         let top = scrolled - above + f64::from(way.content_insets[0]);
         let first = rows.heights.visible(top, top, rows.gap).0;
-        let heads = rows.headers.as_deref().unwrap_or_default();
+        let heads = rows.heights.headers();
         let before = heads.partition_point(|head| *head <= first);
         let head = before.checked_sub(1).map(|at| heads[at]);
         head.is_none_or(|head| rows.pinned.iter().any(|pin| pin.shows == head))
@@ -116,11 +137,9 @@ impl Host {
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
-        let Some(heads) = rows.headers.clone() else {
-            return;
-        };
         let topmost = |top: f64| rows.heights.visible(top, top, rows.gap).0;
         let [first, last] = tops.map(topmost);
+        let heads = rows.heights.headers();
         if rows.pinned_for.replace((first, last, base)) == Some((first, last, base)) {
             return;
         }
@@ -141,10 +160,14 @@ impl Host {
             if copied[at] {
                 continue;
             }
-            match free.pop() {
+            let reused = if rows.keep_items { None } else { free.pop() };
+            match reused {
                 Some(slot) => {
                     let pin = &mut rows.pinned[slot];
-                    pin.shows = *head;
+                    (pin.shows, pin.key) = (*head, None);
+                    if rows.keys.is_some() {
+                        self.lists.without_key.push((pane, pin.node, *head));
+                    }
                     self.lists.renewed.push(Renewed {
                         node: pin.node,
                         scope: pin.scope,
@@ -167,6 +190,7 @@ impl Host {
             .map(|slot| rows.pinned.remove(*slot))
             .collect();
         let (gap, total) = (rows.gap, rows.heights.extent(rows.gap));
+        let is_measured = rows.heights.is_measured();
         let places: Vec<(usize, usize, StickyRange, f32, f32)> = rows
             .pinned
             .iter()
@@ -195,16 +219,50 @@ impl Host {
                 self.panes[own].stick = Some(stick);
                 self.place_again(own);
             }
-            self.place_row(node, lift, height);
+            let header = self.nodes.tree.first_child(node).into_iter();
+            for part in header.chain([node]).filter(|_| !is_measured) {
+                self.set_length_along(part, Axis::Vertical, height);
+            }
+            self.lift_copy(node, [0.0, lift]);
         }
     }
 
-    fn place_row(&mut self, node: usize, lift: f32, height: f32) {
-        let header = self.nodes.tree.first_child(node).into_iter();
-        for part in header.chain([node]) {
-            self.set_length_along(part, Axis::Vertical, height);
+    fn move_copies(&mut self, pane: usize, found: &[Option<usize>], update: &mut KeyUpdate) {
+        let Some(rows) = &mut self.panes.all[pane].rows else {
+            return;
+        };
+        for (mut copy, found) in std::mem::take(&mut rows.pinned).into_iter().zip(found) {
+            if *found != Some(copy.shows) {
+                rows.pinned_for = None;
+            }
+            let Some(index) = *found else {
+                self.lists.scratch.unpinned.push(copy.node);
+                update.ended_scopes.push((copy.scope, None));
+                continue;
+            };
+            if copy.shows != index {
+                update.moved.push((copy.index, index));
+                copy.shows = index;
+            }
+            rows.pinned.push(copy);
         }
-        let lift = [0.0, lift];
+    }
+
+    // Of those whose row is out of sight, as it tells of itself otherwise.
+    fn tell_ends_of_copies(&self, index: usize, lines: &mut Vec<(usize, f32)>) {
+        let (axis, rows) = (self.panes[index].way.axis, self.panes[index].rows.iter());
+        let ends = rows.flat_map(|rows| {
+            let has_row = |shows| rows.mounted.iter().any(|row| row.shown_index == shows);
+            let alone = rows.pinned.iter().filter(move |copy| !has_row(copy.shows));
+            alone.filter_map(move |copy| {
+                let end = self.nodes.end_along(copy.node, axis)?;
+                Some((copy.shows, end))
+            })
+        });
+        lines.extend(ends);
+    }
+
+    fn lift_copy(&mut self, node: usize, lift: [f32; 2]) {
         if self.nodes.lifts[node] != lift {
             self.nodes.lifts[node] = lift;
             self.touch(node);
@@ -227,13 +285,11 @@ impl Host {
         };
         let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let (_, height) = rows.heights.place(shows, rows.gap, base, scale);
-        let spacer = rows.spacer;
-        self.restyle_draft(node, |style| {
-            make_absolute(style, Axis::Vertical);
-            give_length(style, Axis::Vertical, height);
-        });
-        if let Some(head) = self.nodes.tree.first_child(node) {
-            self.restyle_draft(head, |style| give_length(style, Axis::Vertical, height));
+        let (spacer, is_measured) = (rows.spacer, rows.heights.is_measured());
+        self.restyle_draft(node, |style| make_absolute(style, Axis::Vertical));
+        let header = self.nodes.tree.first_child(node).into_iter();
+        for part in header.chain([node]).filter(|_| !is_measured) {
+            self.restyle_draft(part, |style| give_length(style, Axis::Vertical, height));
         }
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));
@@ -249,9 +305,13 @@ impl Host {
                 pane: own,
                 index,
                 shows,
+                key: None,
                 scope,
             });
             rows.pinned_for = None;
+            if rows.keys.is_some() {
+                self.lists.without_key.push((pane, node, shows));
+            }
         }
         self.pending.layout = true;
         self.touch(node);
