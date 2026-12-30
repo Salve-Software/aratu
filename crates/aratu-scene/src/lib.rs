@@ -47,7 +47,7 @@ pub use images::{Image, ImageId, Images, SharedPixels};
 pub use layer::{Layer, NativeViewFrame};
 pub use lazy_store::LazyStore;
 pub use mask::{MaskPart, Masking};
-pub use material::{Material, MaterialKind};
+pub use material::{GlassGroup, Material, MaterialKind};
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{QuadKind, QuadStyle};
 pub use radii::Radii;

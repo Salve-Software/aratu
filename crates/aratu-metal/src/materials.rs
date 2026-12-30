@@ -2,8 +2,9 @@
 
 use std::cell::{Cell, OnceCell};
 
-use aratu_scene::{Material, MaterialKind, Rgba};
+use aratu_scene::{GlassGroup, Material, MaterialKind, Rgba};
 use objc2::MainThreadMarker;
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_core_graphics::CGColor;
 
@@ -13,6 +14,36 @@ use crate::rounding::{self, Rounding};
 
 fn is_glass(kind: MaterialKind) -> bool {
     matches!(kind, MaterialKind::Glass | MaterialKind::ClearGlass) && system::has_glass()
+}
+
+// The system leaves out the `zPosition` of a view that joins glass, so a plain one around it has it.
+pub(crate) struct JoinedGlass {
+    around: Retained<View>,
+    inside: Retained<View>,
+}
+
+impl JoinedGlass {
+    pub(crate) fn new(group: GlassGroup, main: MainThreadMarker) -> Option<Self> {
+        let (view, inside) = system::joined_glass(f64::from(group.spacing()), main)?;
+        let around = plain_view(main);
+        add_subview(&around, &view, FLEXIBLE_SIZE);
+        Some(Self { around, inside })
+    }
+
+    pub(crate) fn around(&self) -> &View {
+        &self.around
+    }
+
+    pub(crate) fn inside(&self) -> &View {
+        &self.inside
+    }
+}
+
+impl Drop for JoinedGlass {
+    fn drop(&mut self) {
+        // SAFETY: `UIView` and `NSView` have it, and views are let go of where they were created.
+        let _: () = unsafe { msg_send![&*self.around, removeFromSuperview] };
+    }
 }
 
 pub(crate) struct MaterialView {
@@ -36,6 +67,11 @@ impl MaterialView {
 
     pub(crate) fn view(&self) -> &View {
         &self.view
+    }
+
+    pub(crate) fn group(&self) -> Option<GlassGroup> {
+        let shown = self.shown.get();
+        shown.group.filter(|_| is_glass(shown.kind))
     }
 
     pub(crate) fn try_show(&self, material: Material) -> bool {
@@ -104,6 +140,22 @@ pub(crate) mod system {
             let view: Allocated<View> = msg_send![class!(UIVisualEffectView), alloc];
             msg_send![view, initWithEffect: None::<&AnyObject>]
         }
+    }
+
+    pub(super) fn joined_glass(
+        spacing: f64,
+        main: MainThreadMarker,
+    ) -> Option<(Retained<View>, Retained<View>)> {
+        let class = AnyClass::get(c"UIGlassContainerEffect")?;
+        let view = view_for(true, main);
+        // SAFETY: the class was found, and has the setter, and the view is a `UIVisualEffectView`.
+        unsafe {
+            let effect: Retained<AnyObject> = msg_send![class, new];
+            let _: () = msg_send![&*effect, setSpacing: spacing];
+            let _: () = msg_send![&*view, setEffect: &*effect];
+        }
+        let inside = inside(&view);
+        Some((view, inside))
     }
 
     pub(super) fn inside(view: &View) -> Retained<View> {
@@ -186,7 +238,9 @@ mod system {
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{Message, class, msg_send};
 
-    use super::{MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View};
+    use super::{
+        MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View, plain_view,
+    };
 
     // Blurs what is in the window, and not what is behind it.
     const WITHIN_WINDOW: isize = 1;
@@ -220,6 +274,24 @@ mod system {
         unsafe {
             msg_send![class!(NSColor), colorWithSRGBRed: red, green: green, blue: blue, alpha: alpha]
         }
+    }
+
+    pub(super) fn joined_glass(
+        spacing: f64,
+        main: MainThreadMarker,
+    ) -> Option<(Retained<View>, Retained<View>)> {
+        let class = AnyClass::get(c"NSGlassEffectContainerView")?;
+        let inside = plain_view(main);
+        // SAFETY: the class was found, and is a view with both setters, created on the main thread.
+        let view: Retained<View> = unsafe {
+            let view: Allocated<View> = msg_send![class, alloc];
+            let view: Retained<View> = msg_send![view, init];
+            let _: () = msg_send![&*view, setSpacing: spacing];
+            let _: () = msg_send![&*view, setContentView: &*inside];
+            view
+        };
+        view.setWantsLayer(true);
+        Some((view, inside))
     }
 
     pub(super) fn inside(view: &View) -> Retained<View> {

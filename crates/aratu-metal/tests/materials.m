@@ -3,8 +3,21 @@
 #import "app_test.h"
 #import "touches.h"
 
+static BOOL joinsGlass(UIView *view) {
+    Class group = NSClassFromString(@"UIGlassContainerEffect");
+    return group && [view isKindOfClass:UIVisualEffectView.class] &&
+           [((UIVisualEffectView *)view).effect isKindOfClass:group];
+}
+
+static UIView *groupAround(UIView *view) {
+    while (view && !joinsGlass(view)) {
+        view = view.superview;
+    }
+    return view;
+}
+
 static void addMaterials(UIView *root, NSMutableArray<UIVisualEffectView *> *found) {
-    if ([root isKindOfClass:UIVisualEffectView.class]) {
+    if ([root isKindOfClass:UIVisualEffectView.class] && !joinsGlass(root)) {
         [found addObject:(UIVisualEffectView *)root];
         return;
     }
@@ -63,6 +76,20 @@ static void runTests(void) {
         Class glass = NSClassFromString(@"UIGlassEffect");
         return [button().effect isKindOfClass:glass ?: UIBlurEffect.class];
     });
+    check(@"it is in one group with the glass of the title", ^BOOL {
+        NSMutableArray<UIVisualEffectView *> *found = [NSMutableArray array];
+        UIView *group = groupAround(button());
+        if (group) {
+            addMaterials(group, found);
+        }
+        return found.count == (NSClassFromString(@"UIGlassContainerEffect") ? 2 : 0);
+    });
+    waitUntil(@"it is seen over the color of its screen", ^BOOL {
+        CGRect place = elementLabeled(@"Back").accessibilityFrame;
+        CGFloat middle = CGRectGetMidY(place);
+        int glass = brightnessAt(CGPointMake(CGRectGetMinX(place) + 8, middle));
+        return glass > brightnessAt(CGPointMake(CGRectGetMinX(place) / 2, middle)) + 10;
+    });
     __block CGPoint middle;
     check(@"a finger is on the glass, and not on what is around it", ^BOOL {
         CGRect place = elementLabeled(@"Back").accessibilityFrame;
@@ -76,6 +103,6 @@ static void runTests(void) {
     waitUntil(@"it goes with its screen", ^BOOL {
         NSMutableArray<UIVisualEffectView *> *found = [NSMutableArray array];
         addMaterials(aratuView(), found);
-        return found.count == 1 && bar();
+        return found.count == 1 && bar() && !groupAround(found.firstObject);
     });
 }

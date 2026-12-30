@@ -226,11 +226,15 @@ image(ImageSource::url(photo))
 - `enum ImageState { Loading, Shown, Failed }`: Whether an image is there, as `image_state` tells.
 - `preload_image(source: impl Into<ImageSource>, size: [f32; 2])`: Loads an image before anything shows it, such as that of the next page, for a box of `size` points. An element that shows it then has it at once.
 - `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
-- `struct Material { kind: MaterialKind, tint: Option<Rgba>, is_interactive: bool }`: What the system shows behind its bars, menus and sheets, made of what is under it.
+- `struct Material { kind: MaterialKind, tint: Option<Rgba>, group: Option<GlassGroup>, is_interactive: bool }`: What the system shows behind its bars, menus and sheets, made of what is under it.
 - `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`
 - `.tint(color: Rgba)`: Gives it a color. Over a blur the color is painted, so it has to let some of it through.
+- `.group(group: GlassGroup)`: Puts glass in a group, which is painted where its lowest glass is. Only iOS 26 and macOS 26 have them.
 - `.interactive()`: Lets glass light up and grow under a finger, for buttons and other controls. Only iOS has it.
 - `enum MaterialKind { Glass, ClearGlass, Bar, UltraThin, Thin, Regular, Thick }`: How a material lets what is under it through.
+- `struct GlassGroup`: Glass that is one piece where it is close together, and that the system draws at once.
+- `GlassGroup::new(spacing: f32)`: Makes a group whose glass begins to join when it is as close as this, in points.
+- `.spacing() -> f32`
 
 ## gestures: Taps, drags, pinches and fingers
 

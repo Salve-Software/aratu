@@ -41,6 +41,14 @@ ways:
   taken to a layer above, and a box that its content gets later goes to the lowest layer over the
   material (`layer_right_over`).
 
+**Glass that is close together is put in a group**: `Material::GLASS.group(group)`, with a
+`GlassGroup::new(spacing)` that the elements share. Apple asks for it, as glass cannot show other glass, and
+the glass of a group is drawn at once. Closer than the spacing, two pieces join, and one that moves away
+comes off. The views of a group are in one `UIGlassContainerEffect` or `NSGlassEffectContainerView`, as
+large as the window, so each stays where it was. The system leaves out the `zPosition` of such a view, so a
+plain one is around it, and that is where the lowest glass of the group is. What is painted between two
+pieces of a group is over both, which shows only if they overlap it.
+
 **It takes the place of the `background`**, which is what shows where the system has no material, as
 on Android and Linux. So a bar is described once:
 `row().background(theme::surface).material(Material::GLASS)`.
@@ -55,6 +63,9 @@ on Android and Linux. So a bar is described once:
   over it with its round corners, or let the touches through.
 - **A color of ours where the system has no material.** The app knows the color of its bars, and
   this crate does not.
+- **An element that groups the glass in it**, as `GlassEffectContainer` does. A bar and what floats over a list
+  are seldom in one element that has nothing else in it, and a value needs no node.
+- **One group for all the glass of a window.** Glass that is far apart in the tree would join when it passes.
 - **To tell the app whether there are materials**, and let it choose. Every bar would have two
   descriptions.
 
