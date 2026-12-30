@@ -70,6 +70,7 @@ if "$adb" emu virtualscene-image wall "$here/tests/fixtures/code.png" 2>/dev/nul
 fi
 drive form TextMenuTest KeysTest LifeTest
 drive samples LottieTest
+drive samples BoardTest
 drive views TouchTest MenuTest
 drive shopping WidgetTest
 
