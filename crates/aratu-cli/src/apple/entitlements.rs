@@ -10,6 +10,7 @@ use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
 use super::variables::fill;
+use super::widgets;
 use crate::project::Project;
 
 pub(super) const DOMAINS: &str = "com.apple.developer.associated-domains";
@@ -23,6 +24,12 @@ pub(super) fn of_app(project: &Project, prefix: &str) -> Result<Dictionary> {
     let domains = domains(project);
     if !domains.is_empty() {
         entitlements.insert(DOMAINS.into(), Value::Array(domains));
+    }
+    if let Some(group) = widgets::group(project) {
+        let groups = entitlements.remove(widgets::GROUPS);
+        let mut groups = groups.and_then(Value::into_array).unwrap_or_default();
+        groups.push(group.into());
+        entitlements.insert(widgets::GROUPS.into(), Value::Array(groups));
     }
     Ok(entitlements)
 }

@@ -8,12 +8,14 @@ mod entitlements;
 mod extension;
 mod framework;
 mod languages;
+mod libraries;
 mod privacy;
 mod sdks;
 pub(crate) mod signing;
 pub(crate) mod simulator;
 mod store;
 mod variables;
+mod widgets;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -136,22 +138,19 @@ pub(crate) fn build(
     let toolchain = system.toolchain(project)?;
     let executable = toolchain.build_for_release(project, Output::Executable, profile)?;
     let directory = executable.parent().unwrap_or(Path::new("."));
-    keep_symbols(project, &executable, directory)?;
-    let bundle = bundle::create(project, &executable, system, directory)?;
+    keep_symbols(project, &executable.with_extension("dSYM"), directory)?;
+    let bundle = bundle::create(project, &executable, (system, profile), directory)?;
     match to {
         Destination::Store => store::pack(project, &bundle, directory),
         Destination::Devices | Destination::AnotherApp => Ok(bundle),
     }
 }
 
-fn keep_symbols(project: &Project, executable: &Path, directory: &Path) -> Result<()> {
-    let made = executable
-        .with_extension("dSYM")
-        .join("Contents/Resources/DWARF");
+fn keep_symbols(project: &Project, made: &Path, directory: &Path) -> Result<()> {
     let kept = symbols::directory_for(project, directory);
     fs::create_dir_all(&kept)?;
-    for file in crate::cache::files_in(&made)? {
-        let name = executable.file_name().unwrap_or_default();
+    for file in crate::cache::files_in(&made.join("Contents/Resources/DWARF"))? {
+        let name = made.file_stem().unwrap_or_default();
         fs::copy(file, kept.join(name))?;
     }
     Ok(())

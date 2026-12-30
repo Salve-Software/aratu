@@ -95,7 +95,7 @@ enum Command {
         platform: Platform,
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
-        #[arg(long, default_value = "release", help = "The profile of cargo")]
+        #[arg(long, default_value = cargo::DEFAULT_PROFILE, help = "The profile of cargo")]
         profile: String,
         #[arg(long, help = "Build what the store takes: an `.aab` or an `.ipa`")]
         store: bool,

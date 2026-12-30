@@ -1,7 +1,6 @@
 //! The static libraries of an SDK as one framework. In the executable of the app they would bring all
 //! that they need into its start.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,12 +9,9 @@ use plist::{Dictionary, Value};
 
 use super::xcframework::Slice;
 use super::{Sdks, copy};
+use crate::apple::libraries::{all_of_the_system, ask_xcrun};
 use crate::apple::{OLDEST_IOS, System, privacy};
 use crate::command::run;
-
-const LIBRARIES: [&str; 8] = [
-    "c++", "z", "sqlite3", "xml2", "resolv", "icucore", "bz2", "iconv",
-];
 
 pub(super) fn make(sdks: &Sdks, name: &str, parts: &[&Slice], framework: &Path) -> Result<()> {
     let (system, binary) = (sdks.system, framework.join(name));
@@ -67,32 +63,4 @@ fn link(
     link.arg(format!("-L{sysroot}/usr/lib/swift"));
     link.arg(format!("-Wl,-install_name,@rpath/{name}.framework/{name}"));
     run(link.arg("-o").arg(binary)).map(drop)
-}
-
-fn ask_xcrun(system: System, arguments: &[&str]) -> Result<String> {
-    let mut xcrun = Command::new("xcrun");
-    let told = run(xcrun.args(["--sdk", system.sdk()]).args(arguments))?;
-    Ok(told.trim().to_owned())
-}
-
-// Most libraries say what they need of the system. For one that does not, the linker chooses from all.
-fn all_of_the_system(system: System) -> Result<Vec<String>> {
-    let sysroot = ask_xcrun(system, &["--show-sdk-path"])?;
-    let mut all = Vec::new();
-    for entry in fs::read_dir(Path::new(&sysroot).join("System/Library/Frameworks"))? {
-        let path = entry?.path();
-        let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        let list = fs::read_to_string(path.join(format!("{name}.tbd")));
-        if list.is_ok_and(|list| is_for_all(&list)) {
-            all.extend(["-framework".to_owned(), name.into_owned()]);
-        }
-    }
-    all.extend(LIBRARIES.map(|library| format!("-l{library}")));
-    Ok(all)
-}
-
-// After the first, the list has the libraries that this one shows as its own.
-fn is_for_all(list: &str) -> bool {
-    let own = list.split("\n--- ").next().unwrap_or(list);
-    !own.contains("\nallowable-clients:")
 }

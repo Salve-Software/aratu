@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use plist::{Dictionary, Value};
 
-use super::code::{Code, Kind, is_of_kind, module_of};
+use super::code::{Code, Kind, is_of_kind, module_of, split_names};
 use super::sdks::{Sdks, copy};
 use super::variables::fill;
-use super::{OLDEST_IOS, System, entitlements, signing};
+use super::{OLDEST_IOS, System, entitlements, keep_symbols, libraries, signing, widgets};
 use crate::cache::{files_in, remake_folder};
 use crate::project::Project;
 
@@ -24,18 +24,24 @@ struct Extension<'a> {
     folder: &'a Path,
     name: String,
     files: Vec<PathBuf>,
+    library: Option<PathBuf>,
 }
 
-pub(super) fn add_all(project: &Project, system: System, sdks: &Sdks, app: &Path) -> Result<()> {
+pub(super) fn add_all(
+    project: &Project,
+    (system, profile): (System, &str),
+    sdks: &Sdks,
+    app: &Path,
+) -> Result<()> {
     for folder in &project.embedded.extensions {
-        let extension = Extension::of(project, system, folder)?;
-        let made = extension.build(sdks);
-        let made = made.with_context(|| format!("the extension {}", extension.name))?;
-        let information: Dictionary = plist::from_file(made.join(INFORMATION))?;
-        let is_of_extension_kit = information.contains_key("EXAppExtensionAttributes");
-        let place = app.join(PLACES[usize::from(is_of_extension_kit)]);
-        let place = place.join(made.file_name().unwrap_or_default());
-        copy(&files_in(&made)?, &made, &place)?;
+        Extension::of(project, system, folder)?.add_to(app, sdks)?;
+    }
+    if let Some(folder) = widgets::write_sources(project)? {
+        let extension = Extension {
+            library: Some(widgets::library(project, system, profile)?),
+            ..Extension::of(project, system, &folder)?
+        };
+        extension.add_to(app, sdks)?;
     }
     Ok(())
 }
@@ -52,7 +58,8 @@ pub(super) fn identifier_in(made: &Path) -> Result<String> {
 }
 
 pub(super) fn entitlements_of(project: &Project, made: &Path) -> Result<Vec<PathBuf>> {
-    let mut folders = project.embedded.extensions.iter();
+    let own = widgets::folder(project);
+    let mut folders = project.embedded.extensions.iter().chain(&own);
     let folder = folders.find(|folder| folder.file_name() == made.file_stem());
     let mut files = folder.map_or_else(|| Ok(Vec::new()), |folder| files_in(folder))?;
     files.retain(|file| is_of_kind(file, "entitlements"));
@@ -72,15 +79,40 @@ impl<'a> Extension<'a> {
             folder,
             name: name.to_string_lossy().into_owned(),
             files,
+            library: None,
         })
     }
 
-    fn build(&self, sdks: &Sdks) -> Result<PathBuf> {
+    fn add_to(&self, app: &Path, sdks: &Sdks) -> Result<()> {
+        let made = self.build(sdks);
+        let made = made.with_context(|| format!("the extension {}", self.name))?;
+        let information: Dictionary = plist::from_file(made.join(INFORMATION))?;
+        let is_of_extension_kit = information.contains_key("EXAppExtensionAttributes");
+        let place = app.join(PLACES[usize::from(is_of_extension_kit)]);
+        let place = place.join(made.file_name().unwrap_or_default());
+        copy(&files_in(&made)?, &made, &place)?;
+        if self.library.is_some() {
+            let around = app.parent().unwrap_or(app);
+            keep_symbols(self.project, &self.names_in(&self.work()), around)?;
+        }
+        Ok(())
+    }
+
+    fn work(&self) -> PathBuf {
         let work = self.project.target_directory.join("extensions");
-        let work = work.join(&self.project.package).join(self.system.sdk());
+        work.join(&self.project.package).join(self.system.sdk())
+    }
+
+    fn names_in(&self, work: &Path) -> PathBuf {
+        work.join(format!("{}.dSYM", self.name))
+    }
+
+    fn build(&self, sdks: &Sdks) -> Result<PathBuf> {
+        let work = self.work();
         let made = work.join(format!("{}.appex", self.name));
         let mut inputs = self.files.clone();
         inputs.extend(sdks.records());
+        inputs.extend(self.library.clone());
         remake_folder(&made, &self.project.stamp(), &inputs, || {
             self.make(&work, &made, sdks)?;
             match self.system {
@@ -101,8 +133,13 @@ impl<'a> Extension<'a> {
             oldest: &oldest,
         };
         let mut arguments = sdks.search_paths();
-        let objects = code.compile(&self.files, &arguments, work)?;
+        let mut objects = code.compile(&self.files, &arguments, work)?;
         arguments.extend(["-e", "_NSExtensionMain"].map(String::from));
+        if let Some(library) = &self.library {
+            objects.push(library.clone());
+            arguments.push("-dead_strip_dylibs".to_owned());
+            arguments.extend(libraries::all_of_the_system(self.system)?);
+        }
         for folder in ["Frameworks", "../../Frameworks"] {
             let folder = format!("@executable_path/{folder}");
             arguments.extend(["-rpath".to_owned(), folder]);
@@ -116,7 +153,12 @@ impl<'a> Extension<'a> {
             let asked = entitlements::of(files, "", identifier)?;
             arguments.extend(entitlements::link_arguments(work, asked)?);
         }
-        code.link(&objects, &arguments, &made.join(&self.name))?;
+        let binary = made.join(&self.name);
+        let linked = code.link(&objects, &arguments, &binary);
+        linked.map_err(|error| widgets::explained(error, self.project))?;
+        if self.library.is_some() {
+            split_names(&binary, &self.names_in(work))?;
+        }
         information.extend(code.add_resources(&self.files, self.folder, work, made)?);
         Value::Dictionary(information).to_file_xml(made.join(INFORMATION))?;
         Ok(())
@@ -221,7 +263,7 @@ mod tests {
         let (folder, project) = extension("");
         let sdks = Sdks::prepare(&project, System::Simulator).expect("none");
         let app = folder.0.join("App.app");
-        add_all(&project, System::Simulator, &sdks, &app).expect("an extension");
+        add_all(&project, (System::Simulator, "dev"), &sdks, &app).expect("an extension");
         let made = all_in(&app).expect("a folder");
         assert_eq!(made, [app.join("PlugIns/Push-Service.appex")]);
         assert_eq!(

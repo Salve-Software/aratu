@@ -26,8 +26,8 @@ pub(crate) fn build(project: &Project, profile: &str) -> Result<PathBuf> {
     if !project.embedded.is_empty() {
         warn(
             "Not in it",
-            "the frameworks, extensions, files and entitlements of [package.metadata.aratu.ios] are for \
-             the app that shows it",
+            "its widgets, and the frameworks, extensions, files and entitlements of \
+             [package.metadata.aratu.ios], are for the app that shows it",
         );
     }
     let mut create = Command::new("xcodebuild");
