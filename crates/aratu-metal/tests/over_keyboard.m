@@ -87,6 +87,13 @@ static UIBarButtonItem *key(void) {
     return ((UIToolbar *)focused().inputAccessoryView).items.lastObject;
 }
 
+static UIView *hitInBar(CGFloat part) {
+    UIView *bar = focused().inputAccessoryView;
+    CGRect place = [bar convertRect:bar.bounds toView:nil];
+    CGFloat x = CGRectGetMinX(place) + CGRectGetWidth(place) * part;
+    return [bar.window hitTest:CGPointMake(x, CGRectGetMidY(place)) withEvent:nil];
+}
+
 static void pressKey(void) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         UIBarButtonItem *item = key();
@@ -190,6 +197,11 @@ static void testBar(void) {
     check(@"which has no bar", ^BOOL { return focused() && !focused().inputAccessoryView; });
     go(@"it goes straight to its place over the bar", ^{ touch(@"Pages"); }, YES);
     check(@"with the word for the last field", ^BOOL { return [key().title isEqualToString:@"Done"]; });
+    check(@"a finger beside its key goes to what shows through it", ^BOOL {
+        BOOL isClear = NSClassFromString(@"UIGlassEffect") != nil;
+        UIView *bar = focused().inputAccessoryView;
+        return hitInBar(0.2) == (isClear ? nil : bar) && [hitInBar(0.85) isDescendantOfView:bar];
+    });
     check(@"which is a part of the keyboard", ^BOOL {
         UIView *bar = focused().inputAccessoryView;
         CGRect place = [bar convertRect:bar.bounds toView:nil];

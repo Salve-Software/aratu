@@ -17,6 +17,9 @@ TYPE = re.compile(r"\s*(pub(\([^)]*\))? )?(struct|enum|union|trait) (\w+)")
 IMPL = re.compile(r"(unsafe )?impl(<.*?>)? (.* for )?&?(\w+::)*(?P<type>\w+)")
 HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|push|refresh|system|web)/src/")
 HEARS_WITHOUT_A_NAME = re.compile(r"\b(listen|reply)\(")
+LINKS = re.compile(r'#\[link\(name = "(\w+)", kind = "framework"\)\]')
+# UIKit and AppKit bring the others along, but for `BackgroundTasks`, which has to be there as an app opens.
+LINKED = set("AppKit AVFoundation BackgroundTasks CoreText ImageIO Network Security UIKit UserNotifications".split())
 JAVA_DECLARES = re.compile(r"(@\w+|public|protected|private|static|final|abstract|class|interface|enum|[\w<>\[\], .?]+ \w+ ?(\(|=|;))")
 
 
@@ -131,6 +134,14 @@ def check_doors(path, lines):
             yield f"{path}:{at + 1}", "no session has this: use `listen_outside` or `ask_outside`", line.strip()
 
 
+def check_links(path, lines):
+    """The system loads what an app is linked to before the first line of the app, used or not."""
+    for at, line in enumerate(lines):
+        link = LINKS.search(line)
+        if link and link[1] not in LINKED and "/src/" in str(path):
+            yield f"{path}:{at + 1}", "each app would open later: use `load_system_framework`", line.strip()
+
+
 def main():
     chosen = sys.argv[1:]
     paths = [p for p in sources() if not chosen or any(str(p).startswith(c) for c in chosen)]
@@ -151,6 +162,7 @@ def main():
             found.extend(check_rust(path, lines, {**types[crate_of(path)], **own}))
             found.extend(check_modules(path, lines))
             found.extend(check_doors(path, lines))
+            found.extend(check_links(path, lines))
     for where, problem, what in found:
         print(f"{where}: {problem}: {what}")
     if found:

@@ -13,7 +13,7 @@ pub(crate) struct ScrollerAround {
     pub(crate) axis: Axis,
     pub(crate) view: [f32; 2],
     pub(crate) has_way: [bool; 2],
-    pub(crate) is_paged: bool,
+    pub(crate) has_stops: bool,
 }
 
 impl Host {
@@ -51,7 +51,7 @@ impl Host {
                     axis,
                     view: [start, start + axis.component(frame.w, frame.h)],
                     has_way,
-                    is_paged: way.paged,
+                    has_stops: way.stops.are_any(),
                 }
             }));
         }

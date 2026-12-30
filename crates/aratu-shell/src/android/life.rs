@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use aratu_android::{ActivityEvent, Bridge, ThreadRole};
 
@@ -14,7 +15,7 @@ pub(super) type Outcome = Result<Report, Error>;
 pub(super) struct Life {
     pub(super) has_started: bool,
     pub(super) goes_on: bool,
-    was_in_front: bool,
+    state: AppState,
     failure: Option<Error>,
     outcome: Rc<Cell<Option<Outcome>>>,
 }
@@ -24,7 +25,7 @@ impl Life {
         Self {
             has_started: false,
             goes_on: true,
-            was_in_front: false,
+            state: AppState::default(),
             failure: None,
             outcome: Rc::default(),
         }
@@ -65,11 +66,7 @@ fn tell_outcome(outcome: Outcome) {
 impl<A: App> Runner<A> {
     pub(super) fn handle_activity_event(&mut self, event: ActivityEvent) {
         let state = match event {
-            ActivityEvent::Resumed => {
-                self.life.was_in_front = true;
-                AppState::Active
-            }
-            ActivityEvent::Started if !self.life.was_in_front => return,
+            ActivityEvent::Resumed => AppState::Active,
             ActivityEvent::Started | ActivityEvent::Paused => AppState::Inactive,
             ActivityEvent::Stopped => AppState::Hidden,
             ActivityEvent::StateNeeded => return self.save_state(),
@@ -79,6 +76,7 @@ impl<A: App> Runner<A> {
             }
         };
         take_role_of_thread(&self.bridge, state);
+        self.life.state = state;
         self.dispatch(Input::AppState(state));
     }
 
@@ -108,6 +106,10 @@ impl<A: App> Runner<A> {
         self.place.keep_view(Some(view));
         if !std::mem::replace(&mut self.life.has_started, true) {
             self.session.set_preferences(self.place.preferences());
+            if self.life.state != AppState::default() {
+                let state = Input::AppState(self.life.state);
+                self.session.input(view, state, Instant::now());
+            }
             self.session.start(view);
         }
     }

@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::Scene;
 use aratu_shell::{
-    Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance, set_appearance,
+    AppState, Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance,
+    set_appearance,
 };
 
 use crate::element::source::Source;
@@ -34,7 +35,8 @@ use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
 use crate::{
-    Element, animation, back, background, clock, first_frame, link, locale, task, timer, work,
+    Element, animation, app_state, back, background, clock, link, locale, settled, task, timer,
+    untrack, work,
 };
 use phone::Phone;
 
@@ -119,7 +121,7 @@ impl Headless {
 
     fn mount(&mut self, root: impl FnOnce() -> Element) {
         MOUNTED.set(Some((self.epoch, Root::mount(&mut self.scene, root))));
-        self.flush();
+        self.set_app_state(AppState::Active);
     }
 
     fn end_process(&mut self) {
@@ -248,6 +250,9 @@ impl Headless {
                 continue;
             }
             if !is_waiting {
+                if untrack(app_state) == AppState::Active && settled::tell() {
+                    continue;
+                }
                 return gestures::end_streak();
             }
             let waited = began.elapsed().as_secs_f64();
@@ -275,15 +280,13 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
-        first_frame::begin_frame();
         server::answer_due();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);
         animation::advance_by(dt as f32);
         self.flush();
-        let is_moving = coasting || animation::is_any_ending() || rest::has_work_left();
-        is_moving || first_frame::is_awaited()
+        coasting || animation::is_any_ending() || rest::has_work_left()
     }
 
     fn flush(&mut self) {

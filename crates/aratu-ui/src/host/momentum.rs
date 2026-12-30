@@ -5,19 +5,14 @@ const SPRING_RATE: f32 = 25.0;
 const ARRIVAL_DISTANCE: f32 = 0.25;
 const ARRIVAL_SPEED: f32 = 5.0;
 
-#[derive(Clone, Copy)]
-struct Arrival {
-    away: f32,
-    speed: f32,
-    goal: Option<Goal>,
-}
-
-// An offset may be farther away than it was: the end of rows, as they are measured or more come. One
+// The offset may be farther away than it was: the end of rows, as they are measured or more come. One
 // that is asked for along with those rows waits until they are there.
 #[derive(Clone, Copy)]
-struct Goal {
+struct Arrival {
     offset: f64,
     waits: bool,
+    away: f32,
+    speed: f32,
 }
 
 impl Arrival {
@@ -56,7 +51,7 @@ pub(super) struct MomentumStep {
 }
 
 impl Momentum {
-    pub(super) fn toward(&mut self, by: f32, velocity: f32) -> bool {
+    pub(super) fn toward(&mut self, offset: f64, by: f32, velocity: f32) -> bool {
         self.stop();
         let most = SPRING_RATE * by.abs();
         let speed = if velocity * by > 0.0 {
@@ -67,7 +62,8 @@ impl Momentum {
         self.toward = (by.abs() >= ARRIVAL_DISTANCE).then_some(Arrival {
             away: -by,
             speed,
-            goal: None,
+            offset,
+            waits: false,
         });
         self.toward.is_some()
     }
@@ -77,18 +73,14 @@ impl Momentum {
         self.toward = Some(Arrival {
             away: 0.0,
             speed: 0.0,
-            goal: Some(Goal {
-                offset,
-                waits: true,
-            }),
+            offset,
+            waits: true,
         });
     }
 
     pub(super) fn aim(&mut self, distance_to: impl FnOnce(f64) -> f64) {
-        if let Some(arrival) = &mut self.toward
-            && let Some(goal) = arrival.goal
-        {
-            arrival.away = -distance_to(goal.offset) as f32;
+        if let Some(arrival) = &mut self.toward {
+            arrival.away = -distance_to(arrival.offset) as f32;
         }
     }
 
@@ -117,8 +109,7 @@ impl Momentum {
 
     pub(super) fn advance(&mut self, dt: f32) -> Option<MomentumStep> {
         if let Some(arrival) = &mut self.toward
-            && let Some(goal) = &mut arrival.goal
-            && std::mem::take(&mut goal.waits)
+            && std::mem::take(&mut arrival.waits)
         {
             return Some(MomentumStep {
                 distance: 0.0,

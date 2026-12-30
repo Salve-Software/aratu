@@ -85,6 +85,7 @@ mod shared_elements;
 mod sight;
 mod stack;
 mod sticky;
+mod stops;
 mod taller;
 mod tape;
 mod taps;

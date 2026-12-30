@@ -108,6 +108,14 @@ let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry
 list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
 ```
 
+A shelf of cards goes across and stops at each of them. They are narrower than the screen, so the next one shows,
+and a fast finger goes past some. `paged` stops at the size of the scroll itself, as for photos over the whole screen:
+
+```rust
+let shelf = horizontal_scroll().snap_every(CARD + GAP).gap(GAP);
+shelf.content_insets(Insets::horizontal(16.0)).children(cards)
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -134,7 +142,8 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
@@ -188,6 +197,9 @@ again. What a tap or another handler spawns goes on to its end, also when its sc
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
+
+A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
+still: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
@@ -324,7 +336,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is

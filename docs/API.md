@@ -318,6 +318,14 @@ let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry
 list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
 ```
 
+A shelf of cards goes across and stops at each of them. They are narrower than the screen, so the next one shows,
+and a fast finger goes past some. `paged` stops at the size of the scroll itself, as for photos over the whole screen:
+
+```rust
+let shelf = horizontal_scroll().snap_every(CARD + GAP).gap(GAP);
+shelf.content_insets(Insets::horizontal(16.0)).children(cards)
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -345,6 +353,7 @@ one on a tab do so by themselves.
 - `.columns_at_least(points: f32)`: Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet and on a phone that is turned.
 - `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
+- `.snap_every(step: ~f32)`: Makes the scroll stop at multiples of `step`, for a shelf of cards that are narrower than it: the width of a card and the gap after it. A fast finger goes past more than one.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
 - `.content_insets(insets: ~Insets)`: Has the content rest this far inside of the edges that it scrolls to, and go on under what covers them, as a header or a tab bar. At its start the position is under zero by the first.
 - `.content_insets_within(insets: ~Insets)`: Gives `content_insets` to what scrolls down in the element, however deep, if it has none of its own, as to a list that is there only at times. The element clips what is in it.
@@ -394,7 +403,8 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
@@ -590,6 +600,9 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
+still: the moment to count a visit, or to load what the next screen shows.
+
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
 
@@ -616,6 +629,7 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
+- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
 - `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
@@ -852,7 +866,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
@@ -861,7 +875,7 @@ with them, so what is laid out by it does not jump.
 The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
 or a header with a color goes up to the edge, as in `aratu docs header`.
 
-- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
+- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. It opens as inactive, until the system makes it active. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
 - `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
@@ -1393,6 +1407,7 @@ or a `button`, has its padding.
 - `struct PasteButton`
 - `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
 - `.small()`
+- `.icon_only()`: Shows an icon in a circle in place of the word, as beside a field. A screen reader says the word.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
@@ -1578,7 +1593,7 @@ or a `button`, has its padding.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
-- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
+- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PASTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. For a user who asked for more contrast, texts have at least 7:1 on the colors they are on, and borders 3:1, as WCAG has it. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`
@@ -1666,12 +1681,12 @@ app for iPhones: `aratu docs sdks`.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
-- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once its first screen is there, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`, so that it opens as if it had none. In a test and on other systems there is none to load.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
-- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
 - `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
 - `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.

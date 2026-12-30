@@ -18,12 +18,13 @@ use super::{Responder, View, app_of};
 use crate::materials::system::color;
 use crate::native_views::FLEXIBLE_SIZE;
 
+const ONLY_ICON: usize = 1;
 const ONLY_WORDS: usize = 2;
 const CORNERS_AS_TOLD: isize = -1;
 
 type OnPaste = Arc<dyn Fn(String) + Send + Sync>;
 
-/// The colors of the words and behind them, the radius of the corners, and whether it is on.
+/// The colors of the word or icon and behind it, the radius of the corners, and whether it is on.
 pub type PasteLook = ([Rgba; 2], f32, bool);
 
 struct Shown {
@@ -33,6 +34,7 @@ struct Shown {
 
 struct PasteIvars {
     on_paste: OnPaste,
+    is_icon: bool,
     shown: RefCell<Option<Shown>>,
 }
 
@@ -82,9 +84,15 @@ impl PasteView {
 pub struct PasteButton(Retained<PasteView>);
 
 impl PasteButton {
-    pub fn new(main: MainThreadMarker, on_paste: impl Fn(String) + Send + Sync + 'static) -> Self {
+    /// Makes one with an icon, or else with a word.
+    pub fn new(
+        main: MainThreadMarker,
+        is_icon: bool,
+        on_paste: impl Fn(String) + Send + Sync + 'static,
+    ) -> Self {
         let view = PasteView::alloc(main).set_ivars(PasteIvars {
             on_paste: Arc::new(on_paste),
+            is_icon,
             shown: RefCell::default(),
         });
         // SAFETY: UIKit methods with these signatures, called on the main thread.
@@ -118,10 +126,15 @@ impl PasteButton {
     }
 
     fn button(&self, ([ink, ground], radius, is_enabled): PasteLook) -> Retained<AnyObject> {
+        let shows = if self.0.ivars().is_icon {
+            ONLY_ICON
+        } else {
+            ONLY_WORDS
+        };
         // SAFETY: UIKit has these since iOS 16, with these signatures.
         unsafe {
             let look: Retained<AnyObject> = msg_send![class!(UIPasteControlConfiguration), new];
-            let _: () = msg_send![&*look, setDisplayMode: ONLY_WORDS];
+            let _: () = msg_send![&*look, setDisplayMode: shows];
             let _: () = msg_send![&*look, setCornerStyle: CORNERS_AS_TOLD];
             let _: () = msg_send![&*look, setCornerRadius: CGFloat::from(radius)];
             let _: () = msg_send![&*look, setBaseForegroundColor: &*color(ink)];

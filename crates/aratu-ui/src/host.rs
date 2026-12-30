@@ -77,6 +77,7 @@ mod shadows;
 mod shared_elements;
 pub(crate) mod sight;
 pub(crate) mod sketches;
+pub(crate) mod stops;
 pub(crate) mod templates;
 #[cfg(test)]
 pub(crate) mod testing;

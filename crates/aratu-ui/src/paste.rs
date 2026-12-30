@@ -8,7 +8,7 @@ use crate::system::{System, system};
 use crate::tape::private::hidden;
 use crate::{Element, Headless, Rgba, Sender};
 
-/// How the button of an iPhone looks: its words, what is behind them, the radius of its corners, and
+/// How the button of an iPhone looks: its word or icon, what is behind it, the radius of its corners, and
 /// whether it is on.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,11 +19,12 @@ pub struct PasteLook {
     pub is_enabled: bool,
 }
 
-/// Returns the button that an iPhone draws, which hands over the text that was copied last. There is none
-/// on other systems, in a test, and where an app is played again.
+/// Returns the button that an iPhone draws, with an icon or a word, which hands over the text that was copied
+/// last. There is none on other systems, in a test, and where an app is played again.
 #[doc(hidden)]
 #[track_caller]
 pub fn paste_control(
+    is_icon: bool,
     look: impl Fn() -> PasteLook + 'static,
     on_paste: impl Fn(String) + 'static,
 ) -> Option<Element> {
@@ -41,7 +42,11 @@ pub fn paste_control(
         },
         read: |text| String::from_utf8(text.to_vec()).ok(),
     };
-    shown(look, listen_outside_as("paste", as_told, on_paste)?)
+    shown(
+        is_icon,
+        look,
+        listen_outside_as("paste", as_told, on_paste)?,
+    )
 }
 
 #[cfg(target_os = "ios")]
@@ -50,11 +55,15 @@ pub fn paste_control(
     reason = "other systems have no such button"
 )]
 #[track_caller]
-fn shown(look: impl Fn() -> PasteLook + 'static, pasted: Sender<String>) -> Option<Element> {
+fn shown(
+    is_icon: bool,
+    look: impl Fn() -> PasteLook + 'static,
+    pasted: Sender<String>,
+) -> Option<Element> {
     use aratu_shell::{NativeView, PasteButton};
 
     let view = NativeView::new(move |main| {
-        let button = PasteButton::new(main, move |text| pasted.send(text));
+        let button = PasteButton::new(main, is_icon, move |text| pasted.send(text));
         let view = button.view();
         crate::effect(move || {
             let now = look();
@@ -66,7 +75,11 @@ fn shown(look: impl Fn() -> PasteLook + 'static, pasted: Sender<String>) -> Opti
 }
 
 #[cfg(not(target_os = "ios"))]
-fn shown(_look: impl Fn() -> PasteLook + 'static, _pasted: Sender<String>) -> Option<Element> {
+fn shown(
+    _is_icon: bool,
+    _look: impl Fn() -> PasteLook + 'static,
+    _pasted: Sender<String>,
+) -> Option<Element> {
     None
 }
 

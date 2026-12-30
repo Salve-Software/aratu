@@ -218,6 +218,10 @@ pub(crate) fn is_taken(pointer: Pointer) -> bool {
     })
 }
 
+pub(crate) fn is_any_finger_down() -> bool {
+    read(|host| !host.pointers.fingers.is_empty())
+}
+
 #[cfg(feature = "hosted")]
 pub(crate) fn takes_drag(scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
     read(|host| host.takes_drag(scene, at, travel))

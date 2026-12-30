@@ -212,8 +212,8 @@ impl Config {
 /// Whether the app is active, visible without the focus, or hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppState {
-    #[default]
     Active,
+    #[default]
     Inactive,
     Hidden,
 }

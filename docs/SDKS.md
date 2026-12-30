@@ -45,10 +45,10 @@ spawn(async {
 });
 ```
 
-Wherever it is called, it begins after the first screen is there, on another thread. The name is that
-of the framework that the app calls, and those that it needs come with it. Until then its classes do
-not exist: what is meant for it, such as who signed in, has to wait. In a test and on Android it is an
-error, and the app goes on without it.
+Wherever it is called, it begins on another thread once the app has been open for two seconds and
+stands still, so no screen waits for it. The name is that of the framework that the app calls, and those
+that it needs come with it. Until then its classes do not exist: what is meant for it, such as who
+signed in, has to wait. In a test and on Android it is an error, and the app goes on without it.
 
 Most SDKs can be called from Objective-C, and so from Rust, with the crates `objc2` and
 `objc2-foundation` under `[target.'cfg(target_os = "ios")'.dependencies]`:

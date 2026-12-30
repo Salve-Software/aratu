@@ -7,9 +7,9 @@ use aratu_ui::{
     Element, Ignorable, IntoProp, PasteLook, column, copied_text, paste_control, words_of_user,
 };
 
-use crate::button::{ButtonKind, button};
+use crate::button::{ButtonKind, button, height, round_button};
 use crate::disabled::Condition;
-use crate::theme;
+use crate::{icons, theme};
 
 // A line for each language, with the word that an iPhone has on its own button.
 const TABLE: &str = "\
@@ -44,6 +44,7 @@ zh-Hant|貼上
 pub struct PasteButton {
     kind: ButtonKind,
     is_small: bool,
+    is_icon: bool,
     disabled: Option<Condition>,
     on_paste: Rc<RefCell<dyn FnMut(String)>>,
 }
@@ -54,6 +55,7 @@ pub fn paste_button<R: Ignorable>(mut on_paste: impl FnMut(String) -> R + 'stati
     PasteButton {
         kind: ButtonKind::Secondary,
         is_small: false,
+        is_icon: false,
         disabled: None,
         on_paste: Rc::new(RefCell::new(move |text| {
             on_paste(text);
@@ -73,6 +75,12 @@ impl PasteButton {
         self
     }
 
+    /// Shows an icon in a circle in place of the word, as beside a field. A screen reader says the word.
+    pub fn icon_only(mut self) -> Self {
+        self.is_icon = true;
+        self
+    }
+
     /// Ignores taps while `disabled` is true.
     pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
         self.disabled = Some(disabled.into_reader());
@@ -86,18 +94,25 @@ impl From<PasteButton> for Element {
         let PasteButton {
             kind,
             is_small,
+            is_icon,
             disabled,
             on_paste,
         } = paste;
         let is_disabled = Rc::new(move || disabled.as_ref().is_some_and(|disabled| disabled()));
-        let drawn = button(words_of_user(TABLE)).kind(kind);
+        let drawn = if is_icon {
+            round_button(icons::PASTE, words_of_user(TABLE))
+        } else {
+            button(words_of_user(TABLE))
+        };
+        let drawn = drawn.kind(kind);
         let drawn = if is_small { drawn.small() } else { drawn };
         let look = {
             let is_disabled = Rc::clone(&is_disabled);
-            move || look(kind, is_disabled())
+            let radius = is_icon.then(|| height(is_small) / 2.0);
+            move || look(kind, is_disabled(), radius.unwrap_or_else(theme::radius))
         };
         let pasted = Rc::clone(&on_paste);
-        if let Some(control) = paste_control(look, move |text| pasted.borrow_mut()(text)) {
+        if let Some(control) = paste_control(is_icon, look, move |text| pasted.borrow_mut()(text)) {
             let room = Element::from(drawn.disabled(true)).opacity(0.0);
             return column()
                 .shrink(0.0)
@@ -113,7 +128,7 @@ impl From<PasteButton> for Element {
     }
 }
 
-fn look(kind: ButtonKind, is_disabled: bool) -> PasteLook {
+fn look(kind: ButtonKind, is_disabled: bool, radius: f32) -> PasteLook {
     let [ground, ink] = kind.colors();
     let is_bare = ground.0[3] == 0;
     PasteLook {
@@ -127,14 +142,14 @@ fn look(kind: ButtonKind, is_disabled: bool) -> PasteLook {
         } else {
             ground
         },
-        radius: theme::radius(),
+        radius,
         is_enabled: !is_disabled,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, set_test_clipboard, signal};
+    use aratu_ui::{Headless, row, set_test_clipboard, signal};
 
     use super::*;
 
@@ -157,14 +172,28 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_has_the_name_of_the_word() {
+        let code = signal(String::new());
+        let mut app = Headless::new(400.0, 300.0, 1.0, move || {
+            let paste = paste_button(move |text| code.set(text)).small();
+            row().fill().child(paste.icon_only())
+        });
+        let [_, _, width, height] = app.find("Paste").expect("the button").frame;
+        assert_eq!([width, height], [36.0, 36.0]);
+        set_test_clipboard("314159", None);
+        app.tap("Paste");
+        assert_eq!(code.get(), "314159");
+    }
+
+    #[test]
     fn a_button_of_the_system_has_words_that_can_be_read() {
         Headless::new(400.0, 300.0, 1.0, || {
             let colors = theme::colors();
-            let plain = look(ButtonKind::Plain, false);
+            let plain = look(ButtonKind::Plain, false, 8.0);
             assert_eq!([plain.ground, plain.ink], [colors.field, colors.accent]);
-            let main = look(ButtonKind::Primary, false);
+            let main = look(ButtonKind::Primary, false, 8.0);
             assert_eq!([main.ground, main.ink], [colors.accent, colors.on_accent]);
-            let off = look(ButtonKind::Primary, true);
+            let off = look(ButtonKind::Primary, true, 8.0);
             assert_eq!((off.ground, off.is_enabled), (colors.field, false));
             column()
         });

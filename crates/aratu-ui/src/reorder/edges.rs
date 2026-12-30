@@ -9,7 +9,7 @@ use aratu_reactive::{Signal, signal};
 use super::carrier::Hover;
 use crate::animation::{repeat, stop_animation};
 use crate::clock;
-use crate::host::gestures::drags::flick_to_next_page;
+use crate::host::gestures::drags::flick_to_next_stop;
 use crate::host::nodes::NodeRef;
 use crate::host::scrollers_around::{scroll_content, scrollers_around};
 use crate::host::sight::is_coasting;
@@ -27,7 +27,7 @@ struct Pull {
     scroller: NodeRef,
     axis: Axis,
     part_of_fastest: f32,
-    is_paged: bool,
+    has_stops: bool,
 }
 
 pub(super) struct Edges {
@@ -85,7 +85,7 @@ impl Edges {
             );
         }
         match around {
-            Some(pull) if pull.is_paged => self.turn(pull),
+            Some(pull) if pull.has_stops => self.turn(pull),
             Some(pull) => {
                 let by = pull.part_of_fastest * FASTEST_AROUND * seconds;
                 scroll_content(pull.scroller, pull.axis, by);
@@ -103,7 +103,7 @@ impl Edges {
         }
         self.page_due.set(Some(now + BETWEEN_PAGES));
         self.is_turning.set(true);
-        flick_to_next_page(pull.scroller, pull.axis, pull.part_of_fastest > 0.0);
+        flick_to_next_stop(pull.scroller, pull.axis, pull.part_of_fastest > 0.0);
     }
 
     // Only while the place of the item is in sight: an app that keeps it there would lose its row.
@@ -127,7 +127,7 @@ impl Edges {
             scroller: hover.list.target()?,
             axis,
             part_of_fastest: (past / EDGE).clamp(-1.0, 1.0),
-            is_paged: false,
+            has_stops: false,
         })
     }
 
@@ -153,7 +153,7 @@ impl Edges {
                 scroller: around.scroller,
                 axis: around.axis,
                 part_of_fastest: (past / edge).clamp(-1.0, 1.0),
-                is_paged: around.is_paged,
+                has_stops: around.has_stops,
             })
         })
     }

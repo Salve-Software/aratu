@@ -177,10 +177,11 @@ impl From<Button> for Element {
             let state = Rc::clone(&state);
             move || read(&state)
         };
-        let (height, side, size) = if button.is_small {
-            (36.0, 14.0, 15.0)
+        let height = height(button.is_small);
+        let (side, size) = if button.is_small {
+            (14.0, 15.0)
         } else {
-            (48.0, 20.0, 16.0)
+            (20.0, 16.0)
         };
 
         let element = if button.label.is_some() {
@@ -230,6 +231,10 @@ impl From<Button> for Element {
         }
         element
     }
+}
+
+pub(crate) fn height(is_small: bool) -> f32 {
+    if is_small { 36.0 } else { 48.0 }
 }
 
 pub(crate) fn show_press(press: Signal<f32>, is_down: bool) {

@@ -14,6 +14,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
+use aratu_system::load_system_framework;
 use aratu_ui::net::{Method, Request};
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use block2::RcBlock;
@@ -31,9 +32,6 @@ use crate::source::Source;
 use crate::{Error, LoadError};
 use delegate::Delegate;
 
-#[link(name = "WebKit", kind = "framework")]
-unsafe extern "C" {}
-
 const OBSERVED_KEYS: [&str; 6] = [
     "URL",
     "title",
@@ -49,6 +47,7 @@ pub(crate) fn native_view(
     events: Sender<PageEvent>,
 ) -> NativeView {
     NativeView::new(move |main| {
+        load_system_framework("WebKit");
         let web_view = {
             let controller = controller.borrow();
             let store = controller.store.as_ref().map(Store::get);

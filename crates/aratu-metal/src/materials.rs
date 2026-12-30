@@ -94,7 +94,7 @@ pub(crate) mod system {
         AnyClass::get(c"UIGlassEffect")
     }
 
-    pub(super) fn has_glass() -> bool {
+    pub(crate) fn has_glass() -> bool {
         glass_class().is_some()
     }
 

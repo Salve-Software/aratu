@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 const STAGES: [&str; 3] = ["To do", "Under way", "Done"];
 const TRASH: usize = STAGES.len();
+const LIST_WIDTH: f32 = 260.0;
+const GAP: f32 = 12.0;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Job {
@@ -26,7 +28,8 @@ pub(crate) fn sample() -> Element {
         });
     });
     let lists = [0, 1, 2].map(|stage| list_of_jobs(jobs, board, stage));
-    let lists = horizontal_scroll().gap(12.0).padding(16.0).children(lists);
+    let shelf = horizontal_scroll().snap_every(LIST_WIDTH + GAP).gap(GAP);
+    let lists = shelf.padding(16.0).children(lists);
     let trash = show(move || board.held_over().is_some(), move || trash(board));
     let all = column().fill().child(lists.flex(1.0)).child(trash);
     page("Shipyard").filled_by(all).into()
@@ -71,7 +74,7 @@ fn list_of_jobs(jobs: Jobs, board: Board<usize>, stage: usize) -> Element {
         }
     };
     column()
-        .width(260.0)
+        .width(LIST_WIDTH)
         .shrink(0.0)
         .radius(16.0)
         .background(color)

@@ -545,7 +545,8 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
 | put a panel of your own in place of the keyboard    | `hide_keyboard`, `show_keyboard`                     | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
-| show a shelf of cards, from left to right           | `horizontal`, `paged`                                |                |
+| show a shelf of cards, from left to right           | `horizontal`, `snap_every`                           |                |
+| show photos over the whole screen, one by one       | `horizontal`, `paged`                                |                |
 | show a table or a plan that scrolls both ways       | `both_ways`, `position_across`                       |                |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |

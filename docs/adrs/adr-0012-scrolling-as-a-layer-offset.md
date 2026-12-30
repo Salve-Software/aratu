@@ -1,8 +1,8 @@
 # ADR-0012: Scrolling as a Layer Offset
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-27
-**Version:** 1.14
+**Date:** 2026-12-20, amended 2026-12-30
+**Version:** 1.15
 
 ---
 
@@ -83,6 +83,20 @@ test finds frames on the way that was told, never past the page, and the last on
 Since version 1.13 the page in sight stays there when the element takes another size, as when a
 phone turns, for its pages take that size too. Its offset stayed in points before, between two of
 them. Content that did not grow with the element goes back to the start of the page that it is in.
+
+### Cards on a shelf (version 1.15)
+
+`snap_every(step)` stops at multiples of a length that the app gives, for cards that are narrower than the shelf: the
+width of one and the gap after it. It counts from where the content rests at its start, so with the same
+`content_insets` on both sides each card stops in the middle. The end of the content is a stop as well.
+
+A throw goes to the stop that is nearest to where it would rest at the `fast` rate of a `UIScrollView`, a tenth of its
+speed a second away, and one on at least. At the usual rate it went five times as far, past cards that nobody could
+see. The way there is that of the pages. The step may follow a signal, as the width of the window, and the card in
+sight stays there as the phone turns.
+
+A screen reader goes as many cards on as were seen whole, and a whole page where there are pages. It went 85% of the
+view before, and rested between two of them.
 
 ### To a place that the app names (version 1.14)
 
@@ -270,6 +284,8 @@ offscreen pass, which nothing has asked for yet.
   page.
 - [`RecyclerView`](https://developer.android.com/develop/ui/views/layout/recyclerview) of Android: a
   list that makes only the rows it needs, and shows another item in the one that scrolled away.
+- [`snapToInterval`](https://reactnative.dev/docs/scrollview#snaptointerval) of React Native: stops at multiples of a
+  length, "typically used" with the fast rate.
 
 ---
 

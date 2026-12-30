@@ -56,6 +56,10 @@ pub(crate) fn forget() {
     LOOK.take();
 }
 
+pub(crate) fn changed_at() -> Option<Instant> {
+    LOOK.get().at
+}
+
 fn set(is_hidden: bool) {
     if !Headless::is_running() {
         aratu_shell::set_bars_hidden(is_hidden);
