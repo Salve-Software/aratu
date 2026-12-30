@@ -109,7 +109,8 @@ fn origin_of(source: &ImageSource, size: [f32; 2], density: f32) -> Origin {
         ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
         ImageSource::System(name, weight) => Origin::System(Arc::clone(name), *weight),
         ImageSource::Drawing(sketch) => {
-            Origin::Canvas(sketch.id, scale_in(size, density).to_bits())
+            let reach = sketch.reach.unwrap_or(size);
+            Origin::Canvas(sketch.id, scale_in(reach, density).to_bits())
         }
     }
 }

@@ -1,4 +1,4 @@
-//! The macros that check the words of an app in each of its languages.
+//! The macros that check the words of an app in each of its languages, and its widgets.
 
 mod input;
 mod manifest;
@@ -20,6 +20,17 @@ pub fn write_words(tokens: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(tokens as Input);
     let manifest = Manifest::of_this_crate();
     output::words(&input, &manifest).into()
+}
+
+/// Does not compile unless these are the widgets that the `Cargo.toml` of the crate has, for the macro `widgets` of
+/// `aratu`.
+#[proc_macro]
+pub fn check_widgets(functions: TokenStream) -> TokenStream {
+    let manifest = Manifest::of_this_crate();
+    let problems = manifest.problems_of_widgets(functions.into());
+    let problems = problems.iter().map(syn::Error::to_compile_error);
+    let follows = manifest.followed();
+    quote!(#(#problems)* #follows).into()
 }
 
 /// Returns the languages that the `Cargo.toml` of the crate has, as `&'static [&'static str]`.

@@ -1,5 +1,6 @@
 //! Skips the steps whose files did not change.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,20 @@ pub(crate) fn remake_folder(
     make()?;
     fs::write(record, state)?;
     Ok(())
+}
+
+pub(crate) fn write_folder(folder: &Path, files: &BTreeMap<String, String>) -> Result<()> {
+    let told = files
+        .iter()
+        .map(|(place, text)| format!("{place}\n{text}\n"));
+    remake_folder(folder, &told.collect::<String>(), &[], || {
+        for (place, text) in files {
+            let file = folder.join(place);
+            fs::create_dir_all(file.parent().unwrap_or(folder))?;
+            fs::write(file, text)?;
+        }
+        Ok(())
+    })
 }
 
 // For what is made each time, and is seldom another one.

@@ -6,6 +6,7 @@ pub(crate) mod corners;
 pub(crate) mod holder;
 pub(crate) mod images;
 mod layer_nodes;
+mod leeway;
 pub(crate) mod need;
 pub(crate) mod nodes;
 pub(crate) mod placement;
@@ -647,6 +648,28 @@ mod tests {
         let stats = LayerTree::new().sync(&mut scene, 1.0);
 
         assert!(stats.writes > 0);
+    }
+
+    #[test]
+    fn a_picture_in_the_place_of_one_that_left_has_its_own_image() {
+        for rows in [0, 1] {
+            let (mut scene, layer, mut tree) = long_page(rows);
+            for time in 0..3 {
+                let image = Image::new(1, 1, vec![255; 4]).expect("one texel");
+                let id = scene.images.insert(image);
+                let style = ImageStyle::new(id.slot(), [0, 0, 1, 1]);
+                let rect = Rect::new(0.0, 0.0, 8.0, 8.0);
+                let picture = scene[layer].pictures.insert(rect, style);
+                tree.sync(&mut scene, 1.0);
+                let nodes = tree.layers[0].shown.as_ref().and_then(Shown::nodes);
+                let node = nodes.and_then(|nodes| nodes.picture_at(0));
+                let has_image = node.is_some_and(|node| ImageSurfaces::is_any_on(&node.layer));
+                assert!(has_image, "{time}, beside {rows} boxes");
+                scene[layer].pictures.remove(picture);
+                scene.images.remove(id);
+                tree.sync(&mut scene, 1.0);
+            }
+        }
     }
 
     fn runs(tree: &LayerTree) -> &Runs {

@@ -36,7 +36,7 @@ CORE = [
     ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
     ("layout", "Sizes, room and places", "layout.rs edges.rs Align Justify Side Length Insets"),
     ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
-    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
+    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs live_drawing.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
     ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Autofill Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
@@ -62,7 +62,7 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField masked_field masked form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
 ]
 FEATURES = [
@@ -71,10 +71,12 @@ FEATURES = [
     ("notifications", "Notifications that the app shows"),
     ("push", "Notifications that a server sends"),
     ("refresh", "What the app does while nobody sees it"),
+    ("widgets", "What the app shows on the home screen of a phone"),
     ("camera", "Photos and a live preview"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
     ("charts", "Charts of lines, areas, bars and parts"),
+    ("lottie", "Animations of Lottie files"),
     ("writing", "Texts with styles, and the field in which they are written"),
     ("media", "Sounds and films"),
     ("transfers", "Files that come and go while the app is out of sight, and after it has ended"),

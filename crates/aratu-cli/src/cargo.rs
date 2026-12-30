@@ -13,8 +13,10 @@ use cargo_metadata::{Artifact, Message, TargetKind};
 use crate::project::Project;
 use crate::{command, sqlite};
 
+pub(crate) const DEFAULT_PROFILE: &str = "release";
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
-const BUILT_FOR_SIZE: [&str; 17] = [
+const PAINTER: &str = "aratu-raster";
+const BUILT_FOR_SIZE: [&str; 18] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
@@ -29,6 +31,7 @@ const BUILT_FOR_SIZE: [&str; 17] = [
     "aratu-system",
     "aratu-transfers",
     "aratu-web",
+    "aratu-widgets",
     "harfrust",
     "jni",
     sqlite::PACKAGE,
@@ -48,6 +51,7 @@ pub(crate) struct Toolchain {
 pub(crate) enum Output {
     Executable,
     Library,
+    StaticLibrary,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,10 +109,8 @@ impl Toolchain {
         let sources = [&sources_of_the_standard_library()?];
         let folders = project.folders_of_packages.iter().chain(sources);
         command.args(["--config", &flags_that_leave_out(folders)]);
-        let is_used = |package: &&str| project.dependencies.contains(*package);
-        for package in BUILT_FOR_SIZE.iter().filter(|package| is_used(package)) {
-            let for_size = format!("profile.{profile}.package.{package}.opt-level='s'");
-            command.args(["--config", &for_size]);
+        for level in levels(project, output, profile) {
+            command.args(["--config", &format!("profile.{profile}.{level}")]);
         }
         Ok(self.build(command, project, output)?.file)
     }
@@ -124,7 +126,7 @@ impl Toolchain {
                 "split-debuginfo='packed'",
                 match output {
                     Output::Executable => "strip='symbols'",
-                    Output::Library => "strip='none'",
+                    Output::Library | Output::StaticLibrary => "strip='none'",
                 },
             ]
         } else {
@@ -171,6 +173,7 @@ impl Toolchain {
         match output {
             Output::Executable => command.args(["--bin", &project.package]),
             Output::Library => command.args(["--lib", "--crate-type", "cdylib"]),
+            Output::StaticLibrary => command.args(["--lib", "--crate-type", "staticlib"]),
         };
         if let Some(target) = self.target {
             command.args(["--target", target]);
@@ -231,10 +234,28 @@ impl Output {
     fn file_of(self, artifact: &Artifact) -> Option<PathBuf> {
         match self {
             Self::Executable => artifact.executable.clone().map(Into::into),
-            Self::Library if artifact.target.kind.contains(&TargetKind::Bin) => None,
+            _ if artifact.target.kind.contains(&TargetKind::Bin) => None,
             Self::Library => dynamic_library(artifact),
+            Self::StaticLibrary => {
+                let mut files = artifact.filenames.iter();
+                let library = files.find(|file| file.extension() == Some("a"));
+                library.map(|file| file.clone().into())
+            }
         }
     }
+}
+
+// An extension draws one picture now and then, and its code is in the app a second time. A profile that somebody
+// chose is left as it is.
+fn levels(project: &Project, output: Output, profile: &str) -> Vec<String> {
+    if output == Output::StaticLibrary && profile == DEFAULT_PROFILE {
+        let painter = format!("package.{PAINTER}.opt-level=3");
+        return vec!["opt-level='z'".into(), painter];
+    }
+    let is_used = |package: &&&str| project.dependencies.contains(**package);
+    let for_size = BUILT_FOR_SIZE.iter().filter(is_used);
+    let level = |package| format!("package.{package}.opt-level='s'");
+    for_size.map(level).collect()
 }
 
 fn sources_of_the_standard_library() -> Result<PathBuf> {
@@ -271,6 +292,7 @@ fn is_dynamic_library(file: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::tests::project;
 
     #[test]
     fn paths_of_sources_start_at_their_packages() {
@@ -292,6 +314,17 @@ mod tests {
             "error[E0425]: cannot find `total`\n"
         );
         assert_eq!(without_colors("plain"), "plain");
+    }
+
+    #[test]
+    fn an_extension_is_as_small_as_can_be_unless_a_profile_is_chosen() {
+        let mut project = project("boats");
+        project.dependencies.insert("aratu-web".into());
+        let of_app = levels(&project, Output::Executable, DEFAULT_PROFILE);
+        assert_eq!(of_app, ["package.aratu-web.opt-level='s'"]);
+        let of_extension = levels(&project, Output::StaticLibrary, DEFAULT_PROFILE);
+        assert_eq!(of_extension[0], "opt-level='z'");
+        assert_eq!(levels(&project, Output::StaticLibrary, "quick"), of_app);
     }
 
     #[test]

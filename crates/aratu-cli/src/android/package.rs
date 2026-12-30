@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Result, ensure};
 use object::{NameOrOrdinal, Object};
 
 use super::code::{self, Code, Told};
@@ -14,8 +14,10 @@ use crate::cache::write_if_changed;
 use crate::command::run;
 use crate::project::Project;
 use crate::symbols;
+use crate::widgets::told_of_missing_code;
 
 const ENTRY: &[u8] = b"Java_dev_aratu_Native_run";
+const WIDGETS: &[u8] = b"Java_dev_aratu_widgets_WidgetProvider_register";
 
 pub(super) struct Contents {
     pub(super) libraries: Vec<PathBuf>,
@@ -23,14 +25,20 @@ pub(super) struct Contents {
     pub(super) is_debuggable: bool,
 }
 
-pub(super) fn check_entry(library: &Path) -> Result<()> {
+pub(super) fn check_entries(project: &Project, library: &Path) -> Result<()> {
     let data = fs::read(library)?;
+    let (mut has_entry, mut has_widgets) = (false, project.widgets.is_empty());
     for export in object::File::parse(&*data)?.exports()? {
-        if export?.name() == NameOrOrdinal::Name(ENTRY) {
-            return Ok(());
-        }
+        let export = export?;
+        has_entry |= export.name() == NameOrOrdinal::Name(ENTRY);
+        has_widgets |= export.name() == NameOrOrdinal::Name(WIDGETS);
     }
-    bail!("the app would not start on Android: `src/lib.rs` needs the line `aratu::main!(run);`")
+    ensure!(
+        has_entry,
+        "the app would not start on Android: `src/lib.rs` needs the line `aratu::main!(run);`"
+    );
+    ensure!(has_widgets, told_of_missing_code(&project.widgets));
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,11 +153,12 @@ pub(super) fn parts_of(project: &Project, directory: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::tests::project;
 
     #[test]
     fn a_library_without_an_entry_is_refused_with_the_line_that_it_needs() {
         let program = std::env::current_exe().expect("this test");
-        let refused = check_entry(&program).expect_err("it is no app");
+        let refused = check_entries(&project("boats"), &program).expect_err("it is no app");
         assert!(refused.to_string().contains("aratu::main!(run);"));
     }
 }

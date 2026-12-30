@@ -175,7 +175,7 @@ impl<S> Group<S> {
 }
 
 pub(crate) struct Nodes<S> {
-    container: Retained<CALayer>,
+    pub(super) container: Retained<CALayer>,
     lowest: f64,
     shift: u32,
     waits_for_sight: bool,
@@ -308,6 +308,10 @@ impl<S> Nodes<S> {
 
     pub(super) fn has_all_made(&self) -> bool {
         self.unmade_groups == 0
+    }
+
+    pub(super) fn is_loose(&self) -> bool {
+        self.slots <= MAX_LOOSE
     }
 
     pub(super) fn groups_made(&self) -> usize {

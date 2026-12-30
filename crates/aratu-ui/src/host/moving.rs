@@ -15,6 +15,7 @@ pub(super) enum Part {
     Scale,
     Rotation,
     Slide,
+    Map,
     ClipRadius,
     Layout,
     Closed,

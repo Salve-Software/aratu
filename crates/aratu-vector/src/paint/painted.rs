@@ -41,7 +41,8 @@ impl Painted {
         now: &Drawing,
         rasterizer: &mut Rasterizer,
     ) -> Option<Self> {
-        if before.size != now.size || before.origin != now.origin {
+        let has_pixels = self.canvas.texels().len() == self.canvas.width * self.canvas.height;
+        if !has_pixels || before.size != now.size || before.origin != now.origin {
             return Self::new(now, self.scale, rasterizer);
         }
         let map = now.map_at(self.scale);
@@ -82,8 +83,7 @@ impl Painted {
     }
 
     pub fn size(&self) -> [u32; 2] {
-        let height = self.canvas.texels.len() / self.canvas.width;
-        [self.canvas.width, height].map(|side| side as u32)
+        [self.canvas.width, self.canvas.height].map(|side| side as u32)
     }
 
     /// Iterates over the parts that were painted last, each in pixels from its corner, and its size.
@@ -96,16 +96,27 @@ impl Painted {
 
     /// Returns premultiplied RGBA rows.
     pub fn bytes(&self) -> &[u8] {
-        self.canvas.texels.as_flattened()
+        &self.canvas.bytes
+    }
+
+    /// Takes the pixels out for something that shows them, until `take_back`. Without them, `update`
+    /// paints all of it.
+    pub fn lend(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.canvas.bytes)
+    }
+
+    /// Takes back what `lend` gave, to change it.
+    pub fn take_back(&mut self, bytes: Vec<u8>) {
+        self.canvas.bytes = bytes;
     }
 
     /// Iterates over the rows of a part, given as `changed` gives them.
     pub fn rows(&self, [corner, size]: [[u32; 2]; 2]) -> impl Iterator<Item = &[u8]> {
         let [left, top] = corner.map(|side| side as usize);
         let [width, height] = size.map(|side| side as usize);
-        let rows = self.canvas.texels.chunks_exact(self.canvas.width);
+        let rows = self.canvas.bytes.chunks_exact(4 * self.canvas.width);
         let rows = rows.skip(top).take(height);
-        rows.map(move |row| row[left..left + width].as_flattened())
+        rows.map(move |row| &row[4 * left..4 * (left + width)])
     }
 }
 
@@ -311,6 +322,7 @@ mod tests {
             let stencil = Stencil {
                 items: vec![Item::Shape(self.shape())],
                 kind: StencilKind::Alpha,
+                is_inverted: self.below(3) == 0,
             };
             let shapes = vec![Item::Shape(self.shape()), Item::Shape(self.shape())];
             Item::Group(Group {
@@ -388,14 +400,18 @@ mod tests {
     const VIEW: [usize; 2] = [120, 80];
 
     fn whole(painted: Option<&Painted>) -> Vec<[u8; 4]> {
-        let mut texels = vec![[0; 4]; VIEW[0] * VIEW[1]];
+        whole_in(VIEW, painted)
+    }
+
+    fn whole_in(view: [usize; 2], painted: Option<&Painted>) -> Vec<[u8; 4]> {
+        let mut texels = vec![[0; 4]; view[0] * view[1]];
         let Some(painted) = painted else {
             return texels;
         };
         let [left, top] = painted.corner().map(|side| side as usize);
-        let rows = texels.chunks_exact_mut(VIEW[0]).skip(top);
-        let width = painted.canvas.width.min(VIEW[0] - left);
-        for (row, painted) in rows.zip(painted.canvas.texels.chunks_exact(painted.canvas.width)) {
+        let rows = texels.chunks_exact_mut(view[0]).skip(top);
+        let width = painted.canvas.width.min(view[0] - left);
+        for (row, painted) in rows.zip(painted.canvas.texels().chunks_exact(painted.canvas.width)) {
             row[left..left + width].copy_from_slice(&painted[..width]);
         }
         texels
@@ -445,6 +461,43 @@ mod tests {
         }
         let anew = Painted::new(&before, 2.0, &mut rasterizer);
         assert_eq!(whole(Some(&painted)), whole(anew.as_ref()));
+    }
+
+    #[test]
+    fn a_line_that_moves_along_its_way_is_painted_only_around_its_ends() {
+        let part = |from: usize, to: usize| {
+            let mut whole = signature(to);
+            let Some(Item::Shape(line)) = whole.items.first_mut() else {
+                unreachable!("a line");
+            };
+            line.steps.drain(..from);
+            if let Some(PathCommand::Line(start)) = line.steps.first().copied() {
+                line.steps[0] = PathCommand::Move(start);
+            }
+            whole
+        };
+        let mut rasterizer = Rasterizer::default();
+        let mut before = part(20, 200);
+        let mut painted = Painted::new(&before, 8.0, &mut rasterizer).expect("a line");
+        for (from, to) in [
+            (23, 196),
+            (21, 199),
+            (28, 199),
+            (24, 191),
+            (24, 192),
+            (25, 192),
+        ] {
+            let now = part(from, to);
+            painted = (painted.update(&before, &now, &mut rasterizer)).expect("a line");
+            let pixels = |[_, [width, height]]: [[u32; 2]; 2]| width * height;
+            let changed: u32 = painted.changed().map(pixels).sum();
+            let all: u32 = painted.size().iter().product();
+            assert!(changed < all / 8, "{changed} of {all} pixels");
+            let anew = Painted::new(&now, 8.0, &mut rasterizer);
+            let both = [Some(&painted), anew.as_ref()].map(|own| whole_in([480, 320], own));
+            assert!(both[0] == both[1], "{from} to {to}");
+            before = now;
+        }
     }
 
     fn dots(size: [f32; 2], places: impl IntoIterator<Item = [f32; 2]>) -> Drawing {

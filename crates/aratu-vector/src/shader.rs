@@ -1,6 +1,6 @@
-//! Gradients: linear, radial and conic.
+//! What a shape is filled with: linear, radial and conic gradients, and pictures.
 
-use crate::{Affine, Point};
+use crate::{Affine, Picture, Point};
 
 /// Red, green, blue and alpha from 0 to 1, premultiplied.
 pub type Color = [f32; 4];
@@ -66,6 +66,7 @@ pub enum Shader {
         turn: f32,
         line: ColorStops,
     },
+    Picture(Picture),
 }
 
 impl Shader {
@@ -83,6 +84,7 @@ impl Shader {
     pub fn color_at(&self, at: Point) -> Color {
         match (self, self.line()) {
             (Self::Solid(color), _) => *color,
+            (Self::Picture(picture), _) => picture.color_at(at),
             (_, None) => [0.0; 4],
             (_, Some(line)) => (self.position_at(at)).map_or([0.0; 4], |at| line.color_at(at)),
         }
@@ -96,6 +98,7 @@ impl Shader {
                 (x - left).hypot(y - top) + inner < outer
             }
             Self::Solid(_) | Self::Linear { .. } | Self::Sweep { .. } => true,
+            Self::Picture(_) => false,
         };
         let is_whole = |[.., alpha]: Color| alpha >= 1.0;
         is_everywhere
@@ -111,7 +114,7 @@ impl Shader {
 
     pub(crate) fn line(&self) -> Option<&ColorStops> {
         match self {
-            Self::Solid(_) => None,
+            Self::Solid(_) | Self::Picture(_) => None,
             Self::Linear { line, .. } | Self::Radial { line, .. } | Self::Sweep { line, .. } => {
                 Some(line)
             }
@@ -120,7 +123,7 @@ impl Shader {
 
     pub(crate) fn position_at(&self, [x, y]: Point) -> Option<f32> {
         match self {
-            Self::Solid(_) => None,
+            Self::Solid(_) | Self::Picture(_) => None,
             Self::Linear { from, slope, .. } => {
                 Some((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
             }
@@ -149,7 +152,7 @@ impl Shader {
             Self::Linear { slope, .. } => {
                 Some([a * slope[0] + b * slope[1], c * slope[0] + d * slope[1]])
             }
-            Self::Radial { .. } | Self::Sweep { .. } => None,
+            Self::Radial { .. } | Self::Sweep { .. } | Self::Picture(_) => None,
         }
     }
 }

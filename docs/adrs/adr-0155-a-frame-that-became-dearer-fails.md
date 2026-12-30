@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.1
+**Version:** 1.3
 
 ---
 
@@ -47,6 +47,24 @@ cost 18 to 31% more in the same five days.
 run on the same machine, one after the other. No number is kept from one day to the next, as a new image of the machine
 has other fonts and another C library. The table has the screens that changed most first.
 
+### Built as an app is shipped (version 1.2)
+
+The program was a release build at first, which the compiler optimizes a crate at a time, and an app is shipped as one
+piece. A branch that adds Lottie files showed what comes of that. In three screens that have nothing of it the release
+build took 3.5 to 4.8% more: a letter in a field, one in a long text, and the first frame of a text. In the build that
+is shipped they took 1.6% and 0.1% more, and 1.2% less. Both sides are built with `ship` now, and all of it still takes
+two minutes on a Mac.
+
+### Large blocks from the system (version 1.3)
+
+A branch that did less for the first frame of a chart failed with 17.4% more. The canvas of the chart takes 2.7 MB that
+have to be empty. When they come from the system they are. When they are a block that was used before, the C library
+empties it with the instructions of the program: 906,000 in this frame, and 266,000 before the branch. Which of the two
+it is depends on all that was asked for earlier, since glibc raises its limit for large blocks as it goes.
+
+The limit is set for both sides now, so that each block above 128 KB comes from the system. The same frame has 13.0%
+less then. For four other screens the two ways are 1.2 to 2.2% apart, and for the rest less than 0.7%.
+
 ### Past 3% for one screen, and 1% for all
 
 Eleven commits that follow each other were counted, none of which was about a frame. From one to the next 99 of 100
@@ -87,9 +105,9 @@ Some work is worth what it costs. Then a commit of the branch says so, and the c
 ### Negative
 
 - **An instruction is not a nanosecond.** Work that waits for memory costs more than it counts, and what the GPU or the
-  system does is not there. Before each stable version the suites on the phones have to run (`docs/ROADMAP.md`).
-  `scripts/cost.py cold` tells the cycles of frames that find nothing in the caches, on a Mac. They move by up to 10%
-  by themselves, which is too much for a limit.
+  system does is not there, such as to empty a large block. Before each stable version the suites on the phones have to
+  run (`docs/ROADMAP.md`). `scripts/cost.py cold` tells the cycles of frames that find nothing in the caches, on a Mac.
+  They move by up to 10% by themselves, which is too much for a limit.
 - **2% in one screen pass**, and are only seen in the table.
 - A frame of Core Animation is only counted on a Mac, and not in the CI.
 - Three more machines for each pull request, which run beside the others.
@@ -105,6 +123,8 @@ Some work is worth what it costs. Then a commit of the branch says so, and the c
 - Valgrind, [Callgrind](https://valgrind.org/docs/manual/cl-manual.html): the requests by which a program zeroes the
   counters and names what was counted.
 - [Gungraun](https://github.com/gungraun/gungraun): benchmarks of Rust under Valgrind that run once each.
+- Linux, [mallopt(3)](https://man7.org/linux/man-pages/man3/mallopt.3.html): "Nowadays, glibc uses a dynamic mmap
+  threshold by default", which is raised to the size of what is freed, and stays where it is once it was set.
 
 ## References
 

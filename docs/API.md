@@ -355,9 +355,12 @@ the colors of the theme, as it asks its user each time that an app pastes by any
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
-signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
-caret behind its digit: `aratu docs phone_number`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
+A `masked_field(phone, "(##) ####-####|(##) #####-####")` is for what is written with signs that nobody
+types, as a phone number, a card or a plate. In its mask `#` is a digit, `A` a letter and `*` either. A `|`
+leads on to a longer mask, as from the number of a house to that of a mobile phone. The signal has what was
+typed alone, "11987654321", and `masked(&phone, mask)` shows it in the same way elsewhere.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -1082,6 +1085,7 @@ of the app unless it is told others. The function runs on another thread, so it 
 
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
+- `.for_renderer()`: Returns a copy for a renderer, which `is_held_elsewhere` does not count.
 - `.width() -> u32`
 - `.height() -> u32`
 - `.pixels() -> Cow<'_, [u8]>`: Returns the pixels, copied if they are shared with the system.
@@ -1415,6 +1419,8 @@ or a `button`, has its padding.
 - `.error(error: ~text)`: Shows what is wrong with the number, while there is such a text. That it is none, or not in the range, the field tells by itself.
 - `.required(form: Form)`: Has `form.check()` find the field wrong while it has no number in the range, also if it is empty.
 - `.check(form: Form, problem_in: impl Fn(V) -> Option<text>)`: Shows what `problem_in` returns for the number, once the user left the field or `form.check()` was called, which also finds wrong what is not in the range.
+- `masked_field(value: Signal<String>, mask: &str) -> TextField`: A field that puts signs between what is typed, as `(##) #####-####`: `#` is a digit, `A` a letter, which becomes a capital, `*` one of both, and `|` leads on to a longer mask. Its signal has only what was typed.
+- `masked(text: &str, mask: &str) -> String`: Puts the signs of a mask between the letters of a text, as `masked_field` shows them: `masked("01310100", "#####-###")` is "01310-100".
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
@@ -1713,6 +1719,70 @@ A list that is pulled to load it again is another thing: `aratu docs refreshable
 - `refreshes_every() -> Option<Duration>`: Returns how often a headless app asked to be woken, for tests.
 - `wake<const N: usize>(app: &mut Headless, run: impl FnOnce() -> Result<(), Error>, data: [(&str, &str); N])`: Closes a headless app and wakes it by its `run`, for tests: `wake(&mut app, run, [("chat", "7")])`, or with `[]` as its time had come. It returns when the work is done, and `app.relaunch(run)` opens the app again.
 
+## widgets: What the app shows on the home screen of a phone, in `aratu::widgets`, with the feature `widgets`
+
+What the app shows on the home screen of a phone, also while it is closed. A widget is a function, as a component
+is, and a table in `Cargo.toml`, which the phone reads before anything runs:
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "tide"
+title = "Next tide"
+about = "When it comes, and how high"
+sizes = ["small", "medium"]
+```
+
+```rust
+aratu::main!(run);
+aratu::widgets!(look, tide);
+
+fn tide(place: &mut Place) -> Element {
+    let next: Tide = get("tide").unwrap_or_default();
+    place.changes_at(next.time);
+    place.opens("boats://tides");
+    let buoy = link("boats://buoys/7", caption(next.buoy));
+    column().padding(16.0).gap(4.0).child(heading(next.height)).child(buoy)
+}
+```
+
+`look` returns the `Config` that `run` uses too, for the colors, the font and the languages. An app with a theme of
+its own calls `set_theme` in it.
+
+Nothing of the app is there, as a widget is drawn apart from it, on an iPhone even by another program. It has what
+the app gave by `put("tide", &tide)`, which has the phone draw it again: `effect(move || put("tide", &tide.get()))`
+in the app, and in `on_refresh` while nobody sees that. `T` is anything that `serde` writes.
+
+It is a picture. Nothing in it moves, and a tap opens the app, whose `on_link` gets the link of the part that was
+tapped, or that of `opens`. Android has links of parts since version 12. An image from the net is waited for, five
+seconds at most, so one in a file is better.
+
+An iPhone has the three sizes of `place.size()`. A user of Android pulls a widget to any size, which is told as the
+nearest of them, and `place.room()` has its points. The first of `sizes` is the one that it is put there with.
+
+`changes_at` has it drawn again for a moment, as for when the next tide comes. `Moment::now()` and `local_time()` are
+at that moment then, also where an iPhone draws it hours before. No widget is drawn each minute: a phone does that a
+few dozen times in a day.
+
+`shown(look, tide, Size::Medium).read()` tells in a test what it says, with what the app of the test gave it, and its
+`save_picture("tide.png")` what it looks like.
+
+For iPhones, the tool makes the extension that has the widgets, and an App Group with the name `group.` and the
+identifier of the app, where both find what was given. Before it goes to a phone, the site for developers of Apple
+wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
+`aratu docs sdks`. A widget in Swift is told there too.
+
+- `get<T: DeserializeOwned>(name: &str) -> Option<T>`: Returns what the app gave last under this name, or `None` before that. A field that is new in `T` needs `#[serde(default)]`.
+- `put<T: Serialize + ?Sized>(name: &str, value: &T)`: Gives the widgets something to show, under a name that `get` finds it by, and has the phone draw them again if it is another one than before. A push message or a `refresh` can do that while the app is closed.
+- `shown(look: fn() -> Config, widget: Describe, size: Size) -> Headless`: Shows a widget in a test in place of the app, as large as on an iPhone 16 and with what the app gave it: `shown(look, tide, Size::Medium).read()`.
+- `link(link: impl Into<String>, element: impl Into<Element>) -> Element`: Opens the app by one of its links when this part of a widget is tapped. Android has that since version 12, and opens the link of the whole widget before.
+- `struct Place`: The place of a widget on the home screen. The clocks of the app, as `local_time` and `Moment::now`, stand at the time at which the widget is seen, which may be later.
+- `.size() -> Size`
+- `.room() -> [f32; 2]`: Returns the width and the height, in points, which are others on each phone.
+- `.background(color: Rgba)`: Sets the color behind all of it, which is that of the window of the app without this. An iPhone leaves it out where its user has the home screen tinted or clear.
+- `.opens(link: impl Into<String>)`: Opens the app by one of its links when the widget is tapped, as `my-app://tides/today`. `link` is for a part.
+- `.changes_at(moment: Moment)`: Has it described again for this moment, as for when the next tide comes. The phone may be some minutes late.
+- `enum Size { Small, Medium, Large }`: How large a widget is, by the choice of its user: a square, one twice as wide, or a square of four.
+
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
@@ -1881,6 +1951,57 @@ as a gauge, is drawn on a `canvas`.
 - `struct Sparkline`
 - `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
 - `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
+
+## lottie: Animations of Lottie files, in `aratu::lottie`, with the feature `lottie`
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space
+that it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
+plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
+less motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect,
+is printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie`
+file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+
+- `lottie(source: ~LottieSource) -> Lottie`: Plays a Lottie file once, when it comes into view. It has the size that the file says, but is never wider than the space that it is given.
+- `struct Lottie`: An animation of a Lottie file. It becomes an element when it is added to a parent.
+- `.looping()`: Plays it in a loop.
+- `.speed(times: f32)`: Sets the speed: 2.0 is twice as fast, and -1.0 plays it backwards.
+- `.between(from: impl Into<String>, to: impl Into<String>)`: Plays only from the start of one marker of the file to the end of another, by their names. Both may be the same marker.
+- `.playing(playing: ~bool)`: Pauses it while this is `false`. Then it goes on, or starts again if it had ended.
+- `.progress(part: ~f32)`: Follows a value instead of the time: 0.0 is the start and 1.0 the end, as for a scroll or a drag.
+- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent` makes it follow the theme.
+- `.fit(fit: Fit)`: Sets how it fills a box with another aspect ratio. By default all of it is visible.
+- `.size(width: f32, height: f32)`
+- `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
+- `.height(points: f32)`: Sets the height in points. Without a `width`, the aspect ratio of the file sets that.
+- `.label(label: ~text)`: Describes it for screen readers, which skip it without a label.
+- `.on_end(over: impl FnMut())`: Calls `over` whenever it has played to its end. With `looping` or `progress` that never happens.
+- `enum Error { NoJson, Archive, Missing(&'static str), TooLarge, Unreachable(String) }`: Why a file cannot be shown.
+- `struct LottieFile`: A Lottie file that has been read, to look into it before it is shown, or in a test.
+- `LottieFile::read(file: impl AsRef<[u8]>) -> Result<Self, Error>`: Reads a file, which is JSON. A large one takes a millisecond or more, so read it in `background`.
+- `.size() -> [f32; 2]`: Its width and height, in points.
+- `.seconds() -> f32`: How long it plays at normal speed.
+- `.markers() -> Vec<&str>`: The names of its markers, for `between`.
+- `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
+- `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
+- `struct LottieSource`: Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a server.
+- `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server, downloaded over HTTP and kept in the cache of the system.
 
 ## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
 

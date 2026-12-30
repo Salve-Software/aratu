@@ -9,6 +9,7 @@ mod filter;
 pub mod numbers;
 mod paint;
 mod path;
+mod picture;
 mod raster;
 mod shader;
 mod stroke;
@@ -21,6 +22,7 @@ pub use drawing::{
 pub use filter::{Blend, Combine, Filter, Share, Source, Step};
 pub use paint::Painted;
 pub use path::{PathCommand, flatten_path, parse_path, push_ellipse, push_rect};
+pub use picture::Picture;
 pub use raster::{Mask, Rasterizer, TOLERANCE};
 pub use shader::{Color, ColorStops, Shader, Spread};
 pub use stroke::{Cap, Join, Stroke, stroke_path};

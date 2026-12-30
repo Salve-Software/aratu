@@ -1,8 +1,8 @@
 # ADR-0034: Animations baked into the scene
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-26
-**Version:** 1.6
+**Date:** 2026-12-21, amended 2026-12-28
+**Version:** 1.7
 
 ---
 
@@ -55,12 +55,45 @@ the app woke to send the next five.
 - Loops may not stray from the clock by more than a tenth of a step in that hour. Those that would, those
   that never meet within five seconds and those beside something else that moves are played in pieces of
   five seconds.
+- A loop that is alone and takes longer than two seconds has steps of a sixtieth of a second (version 1.7), so
+  one of up to ten seconds is worked out once. Several loops keep the shorter ones: where one of them jumps
+  back, longer steps would show it half way for two frames.
 - iOS drops the animations of an app that is out of sight. When it is back, all is sent again.
 
 **What only paints goes on beside the tracks** (version 1.3). A row that was tapped lights up and
 fades for a while, and until then the page that it opened was moved in frames too. The effects of
 colors, borders, gradients and shadows have a mark that says what they are. An animation that
 nothing else reads takes its frames, and does not hold back the others.
+
+**A drawing may say how long it stays as it is** (version 1.7). One that follows the same signal as what
+moves kept both on frames, also while it did not change. With `alike_while` the host asks it for each
+of the steps ahead. If it stays for half a second or longer, tracks play, and the app sleeps until the
+first step at which it does not. The tracks go on for a second more, so that nothing stops if it wakes
+late. From there on frames move and draw all of it, in step. A drawing that nothing moves with takes its
+frames beside the tracks of others, as what paints does. It is for the crates of the framework, such as
+Lottie files (ADR-0148).
+
+**Core Animation draws plain shapes that change** (version 1.7). If all that such a drawing has are fills
+and lines in plain colors, it has no picture on Apple systems. Its layer has the shapes themselves, each a
+`CAShapeLayer`, and a frame that changes them paints no pixels and copies none. For a track the host reads the
+drawing at each step, and the track has its outlines, colors and widths (`Track::with_shapes`). So the app
+sleeps while a check mark draws itself. As with placements, Core Animation gets a few of the steps and passes
+between them, never more than a quarter of a pixel away from any of them. Where an outline gets another
+number of points, or is another one at once, it is cut as below.
+
+- Up to 20,000 commands of outlines go this way, over all steps. More take longer to read than a frame has.
+- Gradients, masks, pictures and shapes that fade together stay on frames. So does everything on a system
+  whose compositor fills no outlines, and while a busy scene is drawn with Metal (ADR-0009), which
+  `aratu_shell::draws_shapes` tells.
+- A drawing that changes for another reason, such as a color of the theme, takes the tracks back.
+- Only `alike_while` turns this on. The linker sees that an app without such a drawing never does, and leaves out
+  all that is behind it, as with the tape of ADR-0133.
+
+**A track may be cut** (version 1.7). Between two steps it passes from one placement to the next, so
+what comes or goes at once, or is somewhere else, was half there in one frame. After a cut it stays
+until it is at the next one. Core Animation gets a stay and a stretch of no time. The host cuts where a
+layer fades by half or more in a step, or goes more than four times as far as in the steps around it.
+It only looks for that in elements with a map (ADR-0148), which costs a few nanoseconds a step.
 
 **Anything that changes takes it back.** A change of layout, a finger that goes down or a wheel that
 turns, or a signal aimed elsewhere thaws the animation: signals and panes go to where they show at
@@ -148,6 +181,7 @@ shows.
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0021](adr-0021-spring-motion.md),
   [ADR-0032](adr-0032-screens-stacked-by-one-position.md),
-  [ADR-0120](adr-0120-only-the-panes-that-move-are-placed.md)
+  [ADR-0120](adr-0120-only-the-panes-that-move-are-placed.md),
+  [ADR-0148](adr-0148-lottie-files-split-into-what-moves-and-what-changes.md)
 - `crates/aratu-scene/src/track.rs`, `crates/aratu-ui/src/host/baking.rs`,
   `crates/aratu-metal/src/tracks.rs`

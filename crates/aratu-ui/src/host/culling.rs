@@ -116,9 +116,17 @@ impl Pane {
         if !(self.culls && turn.goes_far()) {
             return self.widen_stride(by);
         }
-        let spread = self.spread.unwrap_or(frame);
         let middle = [frame.x + frame.w / 2.0, frame.y + frame.h / 2.0];
         let turned = Transform::around_axes(middle, turn.scale, turn.radians);
+        self.widen_stride_for(turned, frame, by)
+    }
+
+    pub(super) fn follow_map(&mut self, map: Transform, frame: Rect) -> bool {
+        self.culls && self.widen_stride_for(map, frame, [0.0; 2])
+    }
+
+    fn widen_stride_for(&mut self, turned: Transform, frame: Rect, by: [f32; 2]) -> bool {
+        let spread = self.spread.unwrap_or(frame);
         let (shown, near) = (turned.bounds(spread), thrice(spread));
         let across = (near.x - shown.x).max(shown.x + shown.w - near.x - near.w);
         let down = (near.y - shown.y).max(shown.y + shown.h - near.y - near.h);

@@ -10,9 +10,9 @@ use std::slice;
 use anyhow::{Context, Result, bail};
 use zip::ZipArchive;
 
-use super::MIN_SDK;
 use super::sdk::{Sdk, java_tool};
 use super::sdks::Sdks;
+use super::{MIN_SDK, widgets};
 use crate::cache::{files_in, remake, remake_folder, write_if_changed};
 use crate::command::run;
 use crate::project::Project;
@@ -40,6 +40,10 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, sdks: &Sdks, parts: &Path) -
     for directory in &project.java {
         sources.extend(files_in(directory)?);
     }
+    sources.extend(widgets::write_classes(
+        project,
+        &parts.join("widgets-java"),
+    )?);
     let (classes, jars) = (parts.join("classes"), sdks.jars());
     let inputs = [&sources[..], &jars].concat();
     remake(&parts.join("classes.txt"), &inputs, || {

@@ -19,7 +19,7 @@ const API: &str = include_str!("../../../docs/API.md");
 const CHANGING_VALUES: &str = "`~f32` takes a value, a signal, or a closure that reads signals and \
 runs again when they change:\n`.width(move || size.get())`. What returns nothing here returns what \
 it is called on, to go on with.";
-const FIRST_OF_PUBLISHING: &str = "11. Build it";
+const FIRST_OF_PUBLISHING: &str = "12. Build it";
 const AFTER_PUBLISHING: &str = "Where to look next";
 const EXAMPLE: [(&str, &str); 9] = [
     (
@@ -129,7 +129,7 @@ fn topics() -> Vec<Topic> {
         },
         Topic {
             word: "sdks",
-            about: "On iOS: SDKs of others, Swift of your own, widgets, extensions and entitlements",
+            about: "On iOS: SDKs of others, Swift of your own, extensions and entitlements",
             text: SDKS.to_owned(),
             is_code: false,
         },
@@ -219,10 +219,10 @@ mod tests {
     fn the_guide_ends_where_publishing_begins() {
         let topics = topics();
         let text_of = |word| &topics.iter().find(|topic| topic.word == word).unwrap().text;
-        assert!(text_of("guide").contains("## 10. Test it"));
+        assert!(text_of("guide").contains("## 11. Show it on the home screen"));
         assert!(text_of("guide").contains("## Where to look next"));
         assert!(!text_of("guide").contains("--store"));
-        assert!(text_of("publishing").starts_with("## 11. Build it"));
+        assert!(text_of("publishing").starts_with("## 12. Build it"));
         assert!(!text_of("publishing").contains("## Where to look next"));
     }
 

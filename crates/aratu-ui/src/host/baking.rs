@@ -1,14 +1,17 @@
 //! Bakes running animations into tracks that the backend plays without the app.
 
+mod cuts;
+pub(crate) mod drawings;
 mod plan;
+pub(crate) mod shapes;
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_reactive::{Effect, Signal, untrack};
-use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
+use aratu_scene::{LayerId, Placement, Rect, Scene, ShapeTracks, Track};
 
-use super::bindings::{Pose, only_paints};
+use super::bindings::{DRAWS, Pose, only_paints};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
@@ -17,15 +20,21 @@ use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::panes::marks::Marks;
 use super::scrolling::needs_inertia_frames;
 use super::{Host, compact, keeping_rest, read, with};
-use crate::animation::{self, BakedCourse, Trajectory};
+use crate::animation::{self, BakedCourse, PIECE_MARGIN, Trajectory};
 use crate::clock;
+use crate::element::live_drawing::LiveDrawing;
+use crate::element::motion::are_any_mapped;
 use crate::spring::Responses;
-use plan::{Plan, SPAN_OF_LOOPS, steps_to_play};
+use cuts::cuts_in;
+use drawings::{Drawings, Drawn, NEVER, draw_what_was_played, leave_out_what_draws};
+use plan::{Plan, SPAN_OF_LOOPS, keeping_values, steps_to_play};
+use shapes::Recorder;
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 pub(super) const MAX_BAKED_STEPS: u32 = 600;
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
+const STEPS_FOR_A_LATE_WAKE: u32 = 120;
 
 type MovingPane = (usize, Rc<Moving>);
 type Course = (Signal<f32>, Trajectory, f64);
@@ -36,6 +45,13 @@ struct PanePath {
     placements: Vec<Placement>,
     stretched: [Vec<Placement>; 2],
     thumbs: [Vec<Placement>; 2],
+    shapes: Option<ShapeTracks>,
+}
+
+#[derive(Default)]
+struct Extras {
+    may_leap: bool,
+    shapes: Option<ShapeTracks>,
 }
 
 #[derive(Default)]
@@ -43,6 +59,7 @@ pub(super) struct Motions {
     by_pane: Vec<Movers>,
     pub(super) baked: Vec<MovingPane>,
     pub(super) glides: Vec<Glide>,
+    pub(super) drawings: Drawings,
     pub(super) may_retry: bool,
     pub(super) skip_frames: u8,
     pub(super) sharpen_at: Option<Instant>,
@@ -89,6 +106,7 @@ impl Host {
             Pose::Scale(by) => self.set_scale(pane, by),
             Pose::Rotation(radians) => self.set_rotation(pane, radians),
             Pose::Slide(by) => self.set_slide(pane, by),
+            Pose::Map(map) => self.set_map(pane, map),
             Pose::ClipRadius(radius) => self.set_clip_radius(pane, radius),
             Pose::Layout(by) => self.set_layout_shift(pane, by),
             Pose::Closed(part) => self.set_closed(pane, part),
@@ -140,6 +158,7 @@ impl Host {
                     placements: Vec::new(),
                     stretched: Default::default(),
                     thumbs: Default::default(),
+                    shapes: None,
                 });
             }
         }
@@ -237,27 +256,38 @@ impl Host {
         paths: Vec<PanePath>,
         track: impl Fn(&[Placement]) -> Track,
     ) {
-        let mut send = |layer: LayerId, places: &[Placement], is_seen: bool| {
-            if !is_seen || places.windows(2).all(|pair| pair[0] == pair[1]) {
-                scene[layer].place(places[places.len() - 1]);
-            } else {
-                scene.play_track(layer, track(places));
+        let mut play = |layer: LayerId, places: &[Placement], is_seen: bool, more: Extras| {
+            let is_at_rest = || places.windows(2).all(|pair| pair[0] == pair[1]);
+            if !is_seen || more.shapes.is_none() && is_at_rest() {
+                return scene[layer].place(places[places.len() - 1]);
             }
+            let mut track = track(places);
+            if more.may_leap && are_any_mapped() {
+                track = track.cut_after(cuts_in(places));
+            }
+            if let Some(shapes) = more.shapes.filter(|_| LiveDrawing::are_any()) {
+                track = track.with_shapes(shapes);
+            }
+            scene.play_track(layer, track);
         };
-        for path in paths {
+        for mut path in paths {
             let pane = &self.panes[path.pane];
             for layer in pane.layers.iter() {
-                send(layer, &path.placements, path.is_seen);
+                let more = Extras {
+                    may_leap: pane.own_map().is_some(),
+                    shapes: path.shapes.take(),
+                };
+                play(layer, &path.placements, path.is_seen, more);
             }
             for (layer, places) in pane.stretched_layers().into_iter().zip(&path.stretched) {
                 if let Some(layer) = layer {
-                    send(layer, places, path.is_seen);
+                    play(layer, places, path.is_seen, Extras::default());
                 }
             }
             for way in pane.ways() {
                 if let Some(thumb) = &way.indicator {
                     let places = &path.thumbs[way.axis as usize];
-                    send(thumb.layer, places, path.is_seen);
+                    play(thumb.layer, places, path.is_seen, Extras::default());
                 }
             }
             self.panes[path.pane].is_put_away = false;
@@ -294,12 +324,30 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
     }
     let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let found = read(|host| host.moving_pane(reader))?;
+        let found = read(|host| host.moving_pane(reader));
+        if found.is_none() && reader.mark() == DRAWS {
+            continue;
+        }
+        let found = found?;
         if !moving.iter().any(|(_, known)| Rc::ptr_eq(known, &found.1)) {
             moving.push(found);
         }
     }
     Some(moving)
+}
+
+fn paths_of(
+    scene: &mut Scene,
+    (courses, scrolling): (&[Course], &[usize]),
+    recorders: &[Recorder],
+) -> Option<(Vec<PanePath>, Vec<MovingPane>)> {
+    let moving = moving_panes(courses, scrolling)?;
+    let moved = moving.iter().map(|(pane, _)| *pane);
+    let drawn = recorders.iter().map(|recorder| recorder.pane);
+    let moved = moved.chain(scrolling.iter().copied()).chain(drawn);
+    let moved: Vec<usize> = moved.collect();
+    let paths = with(|host| host.moving_paths(scene, &moved))?;
+    Some((paths, moving))
 }
 
 fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
@@ -311,13 +359,14 @@ fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
     });
 }
 
+// Returns when each course is over, or `None` if a drawing is more than plain shapes on the way.
 fn record_steps(
     courses: &[Course],
     moving: &[MovingPane],
     glides: &[Glide],
-    paths: &mut [PanePath],
+    (paths, recorders): (&mut [PanePath], &mut [Recorder]),
     (start, plan): (Instant, Plan),
-) -> Vec<Option<u32>> {
+) -> Option<Vec<Option<u32>>> {
     let mut responses = Responses::default();
     let mut ends = vec![None; courses.len()];
     let mut poses = Vec::new();
@@ -334,28 +383,67 @@ fn record_steps(
         for (position, scrolled) in with(|host| host.place_glides(glides, step)) {
             position.set_untracked(scrolled);
         }
+        if !shapes::record_step(recorders) {
+            return None;
+        }
         read_poses(moving, &mut poses);
         let now = start + BAKE_STEP * step;
         let at_rest = comes_to_rest && step + 1 == steps;
         with(|host| host.record_step(&poses, paths, now, at_rest));
     }
-    ends
+    Some(ends)
+}
+
+fn pose_all(moving: &[MovingPane]) {
+    let mut poses = Vec::new();
+    read_poses(moving, &mut poses);
+    with(|host| {
+        for (pane, pose) in poses {
+            host.pose(pane, pose);
+        }
+    });
+}
+
+fn plan_until(last: u32, drawn_at: u32, courses: &[Course], may_repeat: impl Fn() -> bool) -> Plan {
+    let turn = (drawn_at >= MAX_BAKED_STEPS && may_repeat()).then(|| Plan::of_loops(courses));
+    let last = last.min(drawn_at.saturating_add(STEPS_FOR_A_LATE_WAKE));
+    turn.flatten().unwrap_or_else(|| Plan::until(last))
+}
+
+struct Due {
+    trajectories: Vec<Course>,
+    scrolling: Vec<usize>,
+    drawn: Drawn,
+}
+
+fn what_is_due() -> Option<Due> {
+    let mut trajectories = animation::trajectories();
+    trajectories.retain(|(signal, ..)| !only_paints(*signal));
+    let find_scrolling =
+        |host: &mut Host| host.can_bake().then(|| host.panes_with_inertia()).flatten();
+    let scrolling = keeping_rest(find_scrolling)?;
+    let drawn = leave_out_what_draws(&mut trajectories, !scrolling.is_empty())?;
+    let is_any = !(trajectories.is_empty() && scrolling.is_empty());
+    is_any.then_some(Due {
+        trajectories,
+        scrolling,
+        drawn,
+    })
 }
 
 pub(crate) fn bake(scene: &mut Scene) -> bool {
     if is_baked() {
         return false;
     }
-    let mut trajectories = animation::trajectories();
-    trajectories.retain(|(signal, ..)| !only_paints(*signal));
-    let find_scrolling =
-        |host: &mut Host| host.can_bake().then(|| host.panes_with_inertia()).flatten();
-    let Some(scrolling) = keeping_rest(find_scrolling) else {
+    let Some(Due {
+        trajectories,
+        scrolling,
+        drawn,
+    }) = what_is_due()
+    else {
         return false;
     };
-    if trajectories.is_empty() && scrolling.is_empty() {
-        return false;
-    }
+    let (drawn_at, mut recorders) = (drawn.at, drawn.recorders);
     let start = clock::now();
     if moving_panes(&trajectories, &scrolling).is_none()
         || !with(|host| host.compute_glides(&scrolling, start))
@@ -365,27 +453,32 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     if !scrolling.is_empty() {
         mount_ahead(scene);
     }
-    let rest = steps_to_play(&trajectories, !scrolling.is_empty());
-    let plan = moving_panes(&trajectories, &scrolling).and_then(|moving| {
-        let moved = moving.iter().map(|(pane, _)| *pane);
-        let moved: Vec<usize> = moved.chain(scrolling).collect();
-        let paths = with(|host| host.moving_paths(scene, &moved));
-        Some((paths?, moving))
-    });
-    let Some((mut paths, moving)) = plan else {
+    let paths = paths_of(scene, (&trajectories, &scrolling), &recorders);
+    let Some((mut paths, moving)) = paths else {
         unbake();
         with(|host| host.motions.skip_frames = FRAMES_UNTIL_RETRY);
         return false;
     };
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
+    let rest = steps_to_play(&trajectories, !scrolling.is_empty());
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
-    let may_repeat = glides.is_empty() && !read(|host| host.have_thumbs(&paths));
-    let turn = Plan::of_loops(&trajectories).filter(|_| may_repeat);
-    let plan = turn.unwrap_or_else(|| Plan::until(last));
+    let plan = plan_until(last, drawn_at, &trajectories, || {
+        glides.is_empty() && !read(|host| host.have_thumbs(&paths))
+    });
     for path in &mut paths {
         path.placements.reserve_exact(plan.last_step as usize + 1);
     }
-    let ends = record_steps(&trajectories, &moving, &glides, &mut paths, (start, plan));
+    let ends = keeping_values(&trajectories, || {
+        let along = (&mut paths[..], &mut recorders[..]);
+        record_steps(&trajectories, &moving, &glides, along, (start, plan))
+    });
+    let Some(ends) = ends else {
+        pose_all(&moving);
+        with(|host| host.motions.glides = glides);
+        unbake();
+        return false;
+    };
+    let shaped = shapes::put_on(&mut paths, recorders);
     let only_loops = trajectories
         .iter()
         .all(|(_, trajectory, _)| trajectory.repeats());
@@ -395,22 +488,30 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         }
         host.find_seen(&mut paths);
         let is_any_seen = paths.iter().any(|path| path.is_seen);
-        let may_rest = only_loops && glides.is_empty() && !is_any_seen;
+        let may_rest = only_loops && drawn_at == NEVER && glides.is_empty() && !is_any_seen;
         host.play_paths(scene, paths, |places| plan.track(start, places));
+        host.motions.drawings.set_played(shaped);
         host.motions.baked = moving;
         host.motions.glides = glides;
         host.update_culling(scene, host.view.2);
         may_rest || plan.repeats()
     });
     let courses = trajectories.iter().zip(ends);
-    let courses = courses.map(|((signal, ..), end)| BakedCourse {
-        signal: *signal,
-        duration: if may_rest {
+    let courses = courses.map(|((signal, ..), end)| {
+        let last = end.unwrap_or(plan.last_step);
+        let is_drawn_before = drawn_at < last;
+        let duration = if may_rest {
             SPAN_OF_LOOPS
+        } else if is_drawn_before {
+            BAKE_STEP * drawn_at + PIECE_MARGIN
         } else {
-            BAKE_STEP * end.unwrap_or(plan.last_step)
-        },
-        goes_on: end.is_none(),
+            BAKE_STEP * last
+        };
+        BakedCourse {
+            signal: *signal,
+            duration,
+            goes_on: end.is_none() || is_drawn_before,
+        }
     });
     animation::set_baked(start, courses);
     with(|host| {
@@ -456,15 +557,9 @@ pub(crate) fn pose_as_shown() {
         return;
     }
     update_signals(clock::now());
-    let mut poses = Vec::new();
-    read_poses(&read(|host| host.motions.played()), &mut poses);
-    with(|host| {
-        let has_moved = host.pending.scroll;
-        for (pane, pose) in poses {
-            host.pose(pane, pose);
-        }
-        host.pending.scroll = has_moved;
-    });
+    let (has_moved, played) = read(|host| (host.pending.scroll, host.motions.played()));
+    pose_all(&played);
+    with(|host| host.pending.scroll = has_moved);
 }
 
 pub(crate) fn unbake() {
@@ -479,6 +574,7 @@ pub(crate) fn unbake_at(now: Instant) {
     for (position, scrolled) in with(|host| host.unbake_glides(now)) {
         position.set_untracked(scrolled);
     }
+    draw_what_was_played();
     let moving = with(|host| {
         let moving = host.motions.played();
         for (pane, _) in host.motions.baked.drain(..) {
@@ -487,12 +583,6 @@ pub(crate) fn unbake_at(now: Instant) {
         host.pending.scroll |= !moving.is_empty();
         moving
     });
-    let mut poses = Vec::new();
-    read_poses(&moving, &mut poses);
-    with(|host| {
-        for (pane, pose) in poses {
-            host.pose(pane, pose);
-        }
-    });
+    pose_all(&moving);
     with(Host::place_shared_elements_now);
 }

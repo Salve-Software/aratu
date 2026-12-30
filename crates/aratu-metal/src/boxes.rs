@@ -27,16 +27,18 @@ impl ColorCache {
         if self.0.len() >= MAX_COLORS && !self.0.contains_key(&color) {
             self.0.clear();
         }
-        self.0.entry(color).or_insert_with(|| {
-            let [red, green, blue, alpha] = color.0.map(|channel| f64::from(channel) / 255.0);
-            CGColor::new_srgb(red, green, blue, alpha)
-        })
+        self.0.entry(color).or_insert_with(|| color_of(color))
     }
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }
+}
+
+pub(crate) fn color_of(color: Rgba) -> CFRetained<CGColor> {
+    let [red, green, blue, alpha] = color.0.map(|channel| f64::from(channel) / 255.0);
+    CGColor::new_srgb(red, green, blue, alpha)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

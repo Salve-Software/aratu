@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::languages::{LIST_REFERENCE, NAME_REFERENCE};
-use super::{MIN_SDK, TARGET_SDK, launch, passwords};
+use super::{MIN_SDK, TARGET_SDK, launch, passwords, widgets};
 use crate::project::{Orientation, Project};
 use crate::web_links::WebLink;
 
@@ -32,7 +32,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         permissions.insert(INTERNET.into());
     }
     TEMPLATE
-        .replace("{elements}", &project.application_elements)
+        .replace("{elements}", &elements(project))
         .replace("{icon}", icon_attribute(project))
         .replace("{theme}", launch::THEME)
         .replace("{activity}", &project.activity)
@@ -62,8 +62,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
 }
 
 pub(super) fn render_library(project: &Project) -> String {
-    let elements = &project.application_elements;
-    let elements = elements.replace("{identifier}", FILLED_BY_GRADLE);
+    let elements = elements(project).replace("{identifier}", FILLED_BY_GRADLE);
     LIBRARY
         .replace("{elements}", &elements)
         .replace("{orientation}", orientation_attribute(project))
@@ -76,6 +75,10 @@ pub(super) fn render_library(project: &Project) -> String {
         .replace("{queries}", &queries(&project.opens))
         .replace("{features}", &optional_hardware(&project.permissions))
         .replace("{library}", &project.library())
+}
+
+fn elements(project: &Project) -> String {
+    project.application_elements.clone() + &widgets::receivers(project)
 }
 
 fn optional_hardware(permissions: &BTreeSet<String>) -> String {

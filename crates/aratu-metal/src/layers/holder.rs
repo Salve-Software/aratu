@@ -17,7 +17,7 @@ use super::stack::Place;
 use crate::slide;
 use crate::tracks::{self, Timing};
 
-pub(crate) type Along<'a> = Option<(&'a Track, Timing)>;
+pub(crate) type Along<'a> = Option<(&'a Track, Timing<'a>)>;
 
 pub(super) struct Holder {
     clipper: Option<Retained<CALayer>>,
@@ -161,10 +161,7 @@ impl Holder {
             self.outermost().setOpacity(self.opacity);
         }
         if is_moved || is_clipped || has_new_corner {
-            let before = self.origin;
-            self.move_to(&layer.placement());
-            slide::position_changed(&self.container, before, self.origin);
-            stats.add(0);
+            self.go_to(&layer.placement(), stats);
         }
         let track = layer.track();
         if track_changed || (has_new_corner && track.is_some()) {
@@ -189,6 +186,13 @@ impl Holder {
             lift,
             begins_to_turn,
         }
+    }
+
+    pub(super) fn go_to(&mut self, place: &Placement, stats: &mut SyncStats) {
+        let before = self.origin;
+        self.move_to(place);
+        slide::position_changed(&self.container, before, self.origin);
+        stats.add(0);
     }
 
     // Returns `None` if there is no such way, and there was none before either.

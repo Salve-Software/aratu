@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 2.2
+**Version:** 2.3
 
 ---
 
@@ -324,6 +324,34 @@ list too.
 | Main thread in a frame | 332 µs | 227 µs |
 
 What turns or changes its size takes the long form in any case.
+
+### What only moves is not looked at (version 2.3)
+
+Each frame went through all that a layer may need: whether it is still near, whether some of its
+boxes came near, its corners, its order, its text. Most layers have nothing of that to do in most
+frames.
+
+A layer that was looked at and had nothing to do keeps how far it may go until that can change: until
+it is five screens away and, for one with boxes that are not made yet, an eighth of a screen from
+where the last ones were. Up to there, a frame compares its placement with the one before and moves
+it. One that stays where it is, also an empty one, takes the comparison alone. New content, another
+clip or transform, a track or a screen of another size have it looked at again.
+
+What a frame takes, in thousands of instructions, with an app built to be shipped (MacBook M4, macOS
+26.6.2, `bench/frames`):
+
+| | Before | After |
+| --- | ---: | ---: |
+| 100 cards move on springs | 284.5 | 228.6 |
+| 10 cards move on springs | 31.7 | 26.3 |
+| A map with 100 marks moves | 276.2 | 250.9 |
+| A finger goes over a chart of 100 points | 17.4 | 15.9 |
+| A page of 20 cards scrolls | 15.1 | 14.7 |
+| Nothing happens | 2.8 | 2.1 |
+
+A frame that writes new boxes, text or colors takes the 0.1 to 0.3 thousand of the check more. A test
+makes the same random changes in two scenes, looks at every layer of one of them in each frame, and
+compares all that Core Animation has of both.
 
 ---
 

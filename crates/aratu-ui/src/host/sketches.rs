@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
-use aratu_vector::Painted;
+use aratu_vector::{Painted, Rasterizer};
 use smallvec::SmallVec;
 
 use super::{Host, with};
@@ -13,6 +13,11 @@ use crate::clock;
 const LONGEST: f32 = 4_096.0;
 const KEPT_FOR: Duration = Duration::from_secs(1);
 const BYTES_OF_A_PHONE_SCREEN: usize = 16 << 20;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SHARES_PIXELS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 pub(crate) fn scale_in([width, height]: [f32; 2], scale: f32) -> f32 {
     scale.min(LONGEST / width.max(height))
@@ -57,7 +62,11 @@ fn place_of(painted: &Painted) -> Rect {
     Rect::new(x, y, width, height)
 }
 
-fn is_updated(scene: &mut Scene, image: ImageId, painted: &Painted) -> bool {
+fn is_updated(
+    scene: &mut Scene,
+    (image, has_lent_its_pixels): (ImageId, bool),
+    painted: &mut Painted,
+) -> bool {
     let regions = painted.changed();
     let regions = regions.map(|[[x, y], [width, height]]| TexelRegion {
         x,
@@ -66,6 +75,9 @@ fn is_updated(scene: &mut Scene, image: ImageId, painted: &Painted) -> bool {
         height,
     });
     let regions: SmallVec<[TexelRegion; 4]> = regions.collect();
+    if has_lent_its_pixels {
+        return scene.images.put_pixels(image, painted.lend(), &regions);
+    }
     let rows = painted.changed().flat_map(|part| painted.rows(part));
     (scene.images).update_parts(image, &regions, rows)
 }
@@ -95,8 +107,8 @@ impl Host {
         self.ask_for_letters_at(sketch, scale);
         let was_shown = self.pictures.was_shown(node);
         let rasterizer = &mut self.pictures.rasterizer;
-        let painted = (sketch.painter.paint)(&sketch.drawing, scale, rasterizer)?;
-        let image = self.image_of(&painted)?;
+        let mut painted = (sketch.painter.paint)(&sketch.drawing, scale, rasterizer)?;
+        let image = self.image_of(&mut painted)?;
         let (image, part) = (scene.images.insert(image), place_of(&painted));
         if was_shown {
             self.keep_sketch(scene, LastSketch::new(sketch, image, painted));
@@ -112,18 +124,27 @@ impl Host {
         sketch: &Sketch,
     ) -> Option<(ImageId, Rect)> {
         let lasts = &mut self.pictures.last_sketches;
-        let last = lasts.remove(lasts.iter().position(|last| last.image == image)?);
+        let mut last = lasts.remove(lasts.iter().position(|last| last.image == image)?);
         self.ask_for_letters_at(sketch, last.painted.scale());
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
+        let lent = scene.images.take_pixels(image);
+        let has_lent_its_pixels = lent.is_some();
+        if let Some(pixels) = lent {
+            last.painted.take_back(pixels);
+        }
         let rasterizer = &mut self.pictures.rasterizer;
-        let painted = (sketch.painter.repaint)(last.painted, before, now, rasterizer)?;
+        let painted = (sketch.painter.repaint)(last.painted, before, now, rasterizer);
+        let Some(mut painted) = painted else {
+            scene.images.remove(image);
+            return None;
+        };
         let place = place_of(&painted);
-        let image = if place == part && is_updated(scene, image, &painted) {
+        let target = (image, has_lent_its_pixels);
+        let image = if place == part && is_updated(scene, target, &mut painted) {
             image
         } else {
-            let other = self.image_of(&painted)?;
             scene.images.remove(image);
-            scene.images.insert(other)
+            scene.images.insert(self.image_of(&mut painted)?)
         };
         self.keep_sketch(scene, LastSketch::new(sketch, image, painted));
         Some((image, place))
@@ -141,13 +162,19 @@ impl Host {
         }
     }
 
-    fn image_of(&self, painted: &Painted) -> Option<Image> {
-        let ([width, height], pixels) = (painted.size(), painted.bytes());
-        if self.waker.is_some() {
-            aratu_shell::share_pixels(width, height, pixels)
-        } else {
-            Image::new(width, height, pixels)
+    fn image_of(&self, painted: &mut Painted) -> Option<Image> {
+        let [width, height] = painted.size();
+        let share = || aratu_shell::share_pixels(width, height, painted.bytes());
+        let shared = self.shares_pixels().then(share).flatten();
+        shared.or_else(|| Image::new(width, height, painted.lend()))
+    }
+
+    fn shares_pixels(&self) -> bool {
+        #[cfg(test)]
+        if SHARES_PIXELS.get() {
+            return true;
         }
+        self.waker.is_some()
     }
 
     pub(super) fn next_release(&self) -> Option<Instant> {
@@ -173,5 +200,8 @@ impl Host {
             }
             is_kept
         });
+        if self.pictures.last_sketches.is_empty() {
+            self.pictures.rasterizer = Rasterizer::default();
+        }
     }
 }

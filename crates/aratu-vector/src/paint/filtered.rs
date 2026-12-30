@@ -33,12 +33,13 @@ struct Run<'a> {
 }
 
 impl Filter {
-    pub(super) fn run(&self, map: &Affine, picture: Vec<Texel>, width: usize) -> Rc<Pixels> {
-        let count = picture.len();
-        let covers = picture.iter().map(|texel| texel[3]).collect();
+    pub(super) fn run(&self, map: &Affine, picture: Vec<u8>, width: usize) -> Rc<Pixels> {
+        let (texels, _) = picture.as_chunks::<4>();
+        let count = texels.len();
+        let covers = texels.iter().map(|texel| texel[3]).collect();
         let shape = Rc::new(Pixels::Shade(BLACK, covers));
         let in_light = self.mixes_light && self.mixes_colors_of_picture();
-        let picture = Pixels::Colors(picture.into_flattened());
+        let picture = Pixels::Colors(picture);
         let picture = if in_light {
             picture.by_tables(&TO_LIGHT)
         } else {

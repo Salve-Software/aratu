@@ -155,6 +155,7 @@ dependencies = [
  "aratu-dylib",
  "aratu-explorer",
  "aratu-location",
+ "aratu-lottie",
  "aratu-maps",
  "aratu-media",
  "aratu-notifications",
@@ -164,6 +165,7 @@ dependencies = [
  "aratu-transfers",
  "aratu-ui",
  "aratu-web",
+ "aratu-widgets",
  "aratu-writing",
 ]
 
@@ -300,6 +302,7 @@ dependencies = [
  "aratu-database",
  "aratu-dev",
  "aratu-location",
+ "aratu-lottie",
  "aratu-maps",
  "aratu-media",
  "aratu-notifications",
@@ -309,6 +312,7 @@ dependencies = [
  "aratu-transfers",
  "aratu-ui",
  "aratu-web",
+ "aratu-widgets",
  "aratu-writing",
  "libloading",
 ]
@@ -373,6 +377,16 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aratu-lottie"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-damage",
+ "aratu-ui",
+ "aratu-vector",
  "thiserror 2.0.21",
 ]
 
@@ -693,6 +707,19 @@ dependencies = [
  "pollster",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "aratu-widgets"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-android",
+ "aratu-ui",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

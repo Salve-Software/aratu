@@ -4,6 +4,7 @@ mod chat;
 mod clips;
 mod club;
 mod comments;
+mod crossing;
 mod diary;
 mod episode;
 mod films;

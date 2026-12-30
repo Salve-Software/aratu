@@ -37,6 +37,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-push`          | notifications that a server sends                             | notifications, refresh, ui, metal, android |
 | `aratu-refresh`       | what an app does while nobody sees it                         | ui, metal, android   |
+| `aratu-widgets`       | what an app shows on the home screen of a phone               | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
@@ -44,6 +45,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-location`      | where the phone is, once or as it moves                       | geo, ui, system, android |
 | `aratu-maps`          | a map of tiles, its camera, pins, clusters, lines and areas   | geo, ui, system      |
 | `aratu-charts`        | charts of lines, areas, bars and parts, and who reads them    | ui, components       |
+| `aratu-lottie`        | Lottie files, taken apart into what moves and what changes    | ui, vector           |
 | `aratu-writing`       | texts with styles, as Markdown and HTML, and their field      | ui, components, text |
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |

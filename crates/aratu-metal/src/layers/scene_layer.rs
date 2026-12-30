@@ -6,6 +6,7 @@ use aratu_scene::{Images, Layer, Placement, Rect};
 use super::holder::Holder;
 use super::images::ImageSurfaces;
 use super::layer_nodes::{AHEAD, KEPT, NEAR, Resources};
+use super::leeway::Leeway;
 use super::shown::Shown;
 use super::sight::{Screen, content_of, is_content_in, is_transparent};
 use crate::pages::{NewText, Pages};
@@ -17,6 +18,9 @@ pub(super) struct SceneLayer {
     placed: Option<Placement>,
     is_blank: bool,
     pub(super) track_changed: bool,
+    made_along_its_track_for: Option<Rect>,
+    has_at_most_moved: bool,
+    pub(super) leeway: Option<Leeway>,
 }
 
 impl SceneLayer {
@@ -28,8 +32,13 @@ impl SceneLayer {
         pages: &mut Pages,
         stats: &mut SyncStats,
     ) -> NewText {
-        self.track_changed = layer.take_track_change();
         let was_blank = std::mem::replace(&mut self.is_blank, is_bare(layer));
+        self.has_at_most_moved = was_blank == self.is_blank && layer.has_at_most_moved();
+        if self.has_at_most_moved && self.goes_along(layer, resources.screen.rect, stats) {
+            return NewText::default();
+        }
+        self.leeway = None;
+        self.track_changed = layer.take_track_change();
         if self.is_blank {
             if !was_blank {
                 self.sync_shown(layer, resources, pages, stats);
@@ -38,15 +47,45 @@ impl SceneLayer {
             layer.forget_changes();
             return NewText::default();
         }
-        if was_blank || has_new_content(layer) {
+        if was_blank || has_new_content(layer) || layer.shapes().is_some() {
             self.content = content_of(layer);
         }
         if was_blank && let Some(shown) = &mut self.shown {
             shown.holder.put(&layer.placement());
             self.renew(layer);
         }
-        self.follow_sight(layer, resources, pages);
+        let is_as_before = !(was_blank || self.track_changed || has_new_content(layer));
+        if !(is_as_before && self.has_all_along_its_track(layer, resources)) {
+            self.made_along_its_track_for = None;
+            self.follow_sight(layer, resources, pages);
+        }
         self.sync_shown(layer, resources, pages, stats)
+    }
+
+    fn has_all_along_its_track(&self, layer: &Layer, resources: &Resources<'_>) -> bool {
+        let is_on_its_way = layer.track_by(|| resources.screen.now).is_some();
+        is_on_its_way && self.made_along_its_track_for == Some(resources.screen.rect)
+    }
+
+    fn goes_along(&mut self, layer: &mut Layer, screen: Rect, stats: &mut SyncStats) -> bool {
+        let Some(leeway) = self.leeway.filter(|leeway| leeway.is_for(screen)) else {
+            return false;
+        };
+        if layer.offset_changed()
+            && let Some(before) = self.placed
+        {
+            let place = layer.placement();
+            if !leeway.holds(&before, &place) {
+                return false;
+            }
+            if let Some(shown) = &mut self.shown {
+                shown.holder.go_to(&place, stats);
+            }
+            self.placed = Some(place);
+        }
+        layer.take_offset_change();
+        self.track_changed = false;
+        true
     }
 
     fn sync_shown(
@@ -121,13 +160,15 @@ impl SceneLayer {
         stats: &mut SyncStats,
     ) -> (bool, NewText) {
         let mut new_text = NewText::default();
-        if self.is_blank {
+        if self.leeway.is_some() || self.made_along_its_track_for.is_some() {
+            return (true, new_text);
+        }
+        let is_to_be_made = || self.is_within(AHEAD[0], layer, &resources.screen);
+        if self.is_blank || self.shown.is_none() && !is_to_be_made() {
+            self.note_all_made(layer, resources);
             return (true, new_text);
         }
         if self.shown.is_none() {
-            if !self.is_within(AHEAD[0], layer, &resources.screen) {
-                return (true, new_text);
-            }
             if *groups_left == 0 {
                 return (false, new_text);
             }
@@ -139,7 +180,19 @@ impl SceneLayer {
             return (true, new_text);
         };
         let is_done = shown.make_ahead(layer, resources, groups_left, stats);
+        if is_done {
+            self.note_all_made(layer, resources);
+        }
         (is_done, new_text)
+    }
+
+    fn note_all_made(&mut self, layer: &Layer, resources: &Resources<'_>) {
+        let (shown, screen) = (self.shown.as_ref(), &resources.screen);
+        if layer.track_by(|| screen.now).is_some() {
+            self.made_along_its_track_for = Some(screen.rect);
+        } else if self.has_at_most_moved {
+            self.leeway = Leeway::of(layer, shown, self.content, screen);
+        }
     }
 
     pub(super) fn is_blank(&self) -> bool {
@@ -176,7 +229,8 @@ impl SceneLayer {
 }
 
 fn is_bare(layer: &Layer) -> bool {
-    layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty()
+    let is_empty = layer.quads.is_empty() && layer.pictures.is_empty() && layer.glyphs.is_empty();
+    is_empty && layer.shapes().is_none()
 }
 
 fn has_new_content(layer: &Layer) -> bool {

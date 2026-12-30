@@ -17,6 +17,8 @@ fn main() {
     println!("test frames_that_overlap_hold_no_more_memory_than_frames_apart ... ok");
     mac::a_long_page_needs_no_metal();
     println!("test a_long_page_needs_no_metal ... ok");
+    mac::a_busy_scene_refuses_shapes_and_draws_them_once_it_is_calm();
+    println!("test a_busy_scene_refuses_shapes_and_draws_them_once_it_is_calm ... ok");
 }
 
 #[cfg(target_os = "macos")]
@@ -25,9 +27,9 @@ mod mac {
     use std::thread::sleep;
     use std::time::Duration;
 
-    use aratu_metal::AdaptiveBackend;
+    use aratu_metal::{AdaptiveBackend, draws_shapes};
     use aratu_render::{FrameStart, WindowRenderer};
-    use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+    use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, ShapeTracks};
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_app_kit::NSView;
@@ -128,15 +130,19 @@ mod mac {
             });
         }
 
+        fn move_all(&mut self) {
+            self.turn += 1.0;
+            for (at, quad) in self.quads.iter().enumerate() {
+                let [x, y] = [at % 100, at / 100].map(|at| at as f32 * 10.0);
+                let quads = &mut self.scene[self.layer].quads;
+                quads.set_position(*quad, x + self.turn % 2.0, y);
+            }
+            self.frame();
+        }
+
         fn be_busy(&mut self, pace: Duration) {
             for frame in 0..400 {
-                self.turn += 1.0;
-                for (at, quad) in self.quads.iter().enumerate() {
-                    let [x, y] = [at % 100, at / 100].map(|at| at as f32 * 10.0);
-                    let quads = &mut self.scene[self.layer].quads;
-                    quads.set_position(*quad, x + self.turn % 2.0, y);
-                }
-                self.frame();
+                self.move_all();
                 sleep(pace);
                 if self.is_on_metal() && frame > 20 {
                     return;
@@ -190,6 +196,29 @@ mod mac {
         let after = settled();
         println!("{before:.0} MB, and {after:.0} with 20,000 boxes");
         assert!(after < before + 20.0, "{before}, then {after} MB");
+    }
+
+    pub(crate) fn a_busy_scene_refuses_shapes_and_draws_them_once_it_is_calm() {
+        let mut rig = Rig::new(1_000, 100);
+        let shapes = ShapeTracks {
+            room: [10.0, 10.0],
+            shapes: Vec::new(),
+        };
+        rig.scene[rig.layer].set_shapes(Some(shapes));
+        rig.frame();
+        assert!(draws_shapes());
+        for _ in 0..20 {
+            rig.move_all();
+            sleep(PACE);
+        }
+        assert!(!draws_shapes(), "the app is to paint them itself");
+        assert!(!rig.is_on_metal(), "until it did, they are shown");
+        rig.scene[rig.layer].set_shapes(None);
+        rig.be_busy(PACE);
+        assert!(!draws_shapes());
+        assert!(rig.backend.enter_idle());
+        rig.frame();
+        assert!(draws_shapes());
     }
 
     pub(crate) fn frames_that_overlap_hold_no_more_memory_than_frames_apart() {

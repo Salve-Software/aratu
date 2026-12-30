@@ -65,12 +65,21 @@ impl PartialEq for Pixels {
 impl Eq for Pixels {}
 
 /// RGBA pixels with premultiplied alpha, in rows without padding.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Image {
     width: u32,
     height: u32,
     pixels: Pixels,
+    holders: Option<Arc<()>>,
 }
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        (self.width, self.height) == (other.width, other.height) && self.pixels == other.pixels
+    }
+}
+
+impl Eq for Image {}
 
 impl fmt::Debug for Image {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -89,6 +98,7 @@ impl Image {
             width,
             height,
             pixels: Pixels::Own(Arc::new(pixels)),
+            holders: Some(Arc::default()),
         })
     }
 
@@ -98,6 +108,15 @@ impl Image {
             width,
             height,
             pixels: Pixels::Shared(pixels),
+            holders: Some(Arc::default()),
+        }
+    }
+
+    /// Returns a copy for a renderer, which `is_held_elsewhere` does not count.
+    pub fn for_renderer(&self) -> Self {
+        Self {
+            holders: None,
+            ..self.clone()
         }
     }
 
@@ -195,12 +214,10 @@ impl Image {
         true
     }
 
-    /// Returns whether another image has the same pixels, not only alike ones.
+    /// Returns whether there is another copy of this image, but for those of renderers.
     pub fn is_held_elsewhere(&self) -> bool {
-        match &self.pixels {
-            Pixels::Own(pixels) => Arc::strong_count(pixels) > 1,
-            Pixels::Shared(pixels) => Arc::strong_count(pixels) > 1,
-        }
+        let holders = self.holders.as_ref();
+        holders.is_some_and(|holders| Arc::strong_count(holders) > 1)
     }
 
     /// Returns where the pixels are, which images that have the same ones tell alike.
@@ -346,6 +363,41 @@ impl Images {
         true
     }
 
+    /// Takes the pixels out of an image to change them, or a copy if something else has them too. It
+    /// may be without any until `put_pixels`. Returns `None` if they are shared with the system.
+    pub fn take_pixels(&mut self, id: ImageId) -> Option<Vec<u8>> {
+        self.get(id)?;
+        match &mut self.slots[id.slot as usize].as_mut()?.pixels {
+            Pixels::Own(pixels) => Some(match Arc::get_mut(pixels) {
+                Some(own) => std::mem::take(own),
+                None => pixels.to_vec(),
+            }),
+            Pixels::Shared(_) => None,
+        }
+    }
+
+    /// Puts back what `take_pixels` took. The backends get the changed regions again. Returns whether
+    /// it could: not if there are more or fewer pixels than before.
+    pub fn put_pixels(&mut self, id: ImageId, pixels: Vec<u8>, changed: &[TexelRegion]) -> bool {
+        let is_as_long = |image: &Image| image.byte_len() == pixels.len();
+        if !self.get(id).is_some_and(is_as_long) {
+            return false;
+        }
+        if let Some(image) = &mut self.slots[id.slot as usize] {
+            if let Pixels::Own(own) = &mut image.pixels
+                && let Some(own) = Arc::get_mut(own)
+            {
+                *own = pixels;
+            } else {
+                image.pixels = Pixels::Own(Arc::new(pixels));
+            }
+        }
+        for region in changed {
+            self.note_update(id.slot, *region);
+        }
+        true
+    }
+
     fn note_update(&mut self, slot: u32, region: TexelRegion) {
         let of_image = |(other, _): &&(u32, TexelRegion)| *other == slot;
         let is_full = self.updates.iter().filter(of_image).count() == MOST_REGIONS;
@@ -423,6 +475,16 @@ mod tests {
         let image = Image::new(64, 64, pixels).expect("valid size");
         assert_eq!(image.address(), place);
         assert_eq!(image.clone().address(), place);
+    }
+
+    #[test]
+    fn a_copy_for_a_renderer_does_not_hold_an_image() {
+        let image = opaque(2, 2);
+        let drawn = image.for_renderer();
+        assert!(!image.is_held_elsewhere() && !drawn.is_held_elsewhere());
+        assert_eq!((&drawn, drawn.address()), (&image, image.address()));
+        let kept = image.clone();
+        assert!(image.is_held_elsewhere() && kept.is_held_elsewhere());
     }
 
     #[test]
@@ -507,6 +569,29 @@ mod tests {
         assert!(images.update(id, region(3, 0, 1, 1), [&[3; 4][..]]));
         assert_eq!(images.take_updates(), [(id.slot(), region(1, 0, 3, 3))]);
         assert!(!images.is_dirty());
+    }
+
+    #[test]
+    fn pixels_that_are_taken_out_come_back_changed_in_the_same_memory() {
+        let mut images = Images::default();
+        let id = images.insert(opaque(4, 2));
+        let address = images.get(id).expect("an image").address();
+        let mut pixels = images.take_pixels(id).expect("its own pixels");
+        pixels[..4].fill(7);
+        let first = TexelRegion::from([0, 0, 1, 1]);
+        assert!(images.put_pixels(id, pixels, &[first]));
+        let image = images.get(id).expect("an image").clone();
+        assert_eq!(
+            (image.address(), &image.pixels()[..5]),
+            (address, &[7, 7, 7, 7, 255][..])
+        );
+        assert_eq!(images.take_updates(), [(id.slot(), first)]);
+
+        let mut pixels = images.take_pixels(id).expect("a copy of them");
+        pixels.fill(9);
+        assert!(images.put_pixels(id, pixels, &[]));
+        assert_eq!(image.pixels()[..4], [7; 4], "another one keeps what it has");
+        assert!(!images.put_pixels(id, vec![0; 4], &[]), "too few");
     }
 
     #[test]

@@ -92,7 +92,7 @@ fn is_passed_over(letter: char) -> bool {
     letter.is_whitespace() || between.contains(&letter) || marks.contains(&letter)
 }
 
-fn digit(letter: char) -> Option<char> {
+pub(crate) fn digit(letter: char) -> Option<char> {
     let mut values =
         (ZEROS_OF_SCRIPTS.iter()).map(|zero| u32::from(letter).wrapping_sub(u32::from(*zero)));
     let value = values.find(|value| *value < 10)?;

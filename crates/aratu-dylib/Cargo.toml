@@ -19,6 +19,7 @@ charts = ["dep:aratu-charts"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
+lottie = ["dep:aratu-lottie"]
 maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
@@ -27,6 +28,7 @@ refresh = ["dep:aratu-refresh"]
 system = ["dep:aratu-system"]
 transfers = ["dep:aratu-transfers"]
 web = ["dep:aratu-web"]
+widgets = ["dep:aratu-widgets"]
 writing = ["dep:aratu-writing"]
 
 [dependencies]
@@ -38,6 +40,7 @@ aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-location = { workspace = true, optional = true }
+aratu-lottie = { workspace = true, optional = true }
 aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
@@ -47,6 +50,7 @@ aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }
 libloading = "0.8"
 

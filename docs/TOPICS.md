@@ -104,9 +104,12 @@ the colors of the theme, as it asks its user each time that an app pastes by any
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
-signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
-caret behind its digit: `aratu docs phone_number`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
+A `masked_field(phone, "(##) ####-####|(##) #####-####")` is for what is written with signs that nobody
+types, as a phone number, a card or a plate. In its mask `#` is a digit, `A` a letter and `*` either. A `|`
+leads on to a longer mask, as from the number of a house to that of a mobile phone. The signal has what was
+typed alone, "11987654321", and `masked(&phone, mask)` shows it in the same way elsewhere.
 
 ## values
 
@@ -574,6 +577,58 @@ and `app.relaunch(run)` opens the app after it.
 
 A list that is pulled to load it again is another thing: `aratu docs refreshable`.
 
+## widgets
+
+What the app shows on the home screen of a phone, also while it is closed. A widget is a function, as a component
+is, and a table in `Cargo.toml`, which the phone reads before anything runs:
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "tide"
+title = "Next tide"
+about = "When it comes, and how high"
+sizes = ["small", "medium"]
+```
+
+```rust
+aratu::main!(run);
+aratu::widgets!(look, tide);
+
+fn tide(place: &mut Place) -> Element {
+    let next: Tide = get("tide").unwrap_or_default();
+    place.changes_at(next.time);
+    place.opens("boats://tides");
+    let buoy = link("boats://buoys/7", caption(next.buoy));
+    column().padding(16.0).gap(4.0).child(heading(next.height)).child(buoy)
+}
+```
+
+`look` returns the `Config` that `run` uses too, for the colors, the font and the languages. An app with a theme of
+its own calls `set_theme` in it.
+
+Nothing of the app is there, as a widget is drawn apart from it, on an iPhone even by another program. It has what
+the app gave by `put("tide", &tide)`, which has the phone draw it again: `effect(move || put("tide", &tide.get()))`
+in the app, and in `on_refresh` while nobody sees that. `T` is anything that `serde` writes.
+
+It is a picture. Nothing in it moves, and a tap opens the app, whose `on_link` gets the link of the part that was
+tapped, or that of `opens`. Android has links of parts since version 12. An image from the net is waited for, five
+seconds at most, so one in a file is better.
+
+An iPhone has the three sizes of `place.size()`. A user of Android pulls a widget to any size, which is told as the
+nearest of them, and `place.room()` has its points. The first of `sizes` is the one that it is put there with.
+
+`changes_at` has it drawn again for a moment, as for when the next tide comes. `Moment::now()` and `local_time()` are
+at that moment then, also where an iPhone draws it hours before. No widget is drawn each minute: a phone does that a
+few dozen times in a day.
+
+`shown(look, tide, Size::Medium).read()` tells in a test what it says, with what the app of the test gave it, and its
+`save_picture("tide.png")` what it looks like.
+
+For iPhones, the tool makes the extension that has the widgets, and an App Group with the name `group.` and the
+identifier of the app, where both find what was given. Before it goes to a phone, the site for developers of Apple
+wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
+`aratu docs sdks`. A widget in Swift is told there too.
+
 ## camera
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
@@ -643,6 +698,32 @@ Leave out a card or a title of your own if it only repeats the name. A chart mov
 what it shows to a screen reader. In a test `app.find("Steps")` has that as its `value`, and `app.increase("Steps")`
 goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
 as a gauge, is drawn on a `canvas`.
+
+## lottie
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space
+that it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
+plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
+less motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect,
+is printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie`
+file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
 
 ## writing
 

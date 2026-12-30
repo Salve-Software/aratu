@@ -14,7 +14,6 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -203,13 +202,5 @@ public final class MediaTest extends ServicesTest {
 
     private String session() {
         return shell("dumpsys media_session");
-    }
-
-    private void await(String what, BooleanSupplier condition) {
-        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MILLIS;
-        while (!condition.getAsBoolean() && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(100);
-        }
-        check(what, condition.getAsBoolean());
     }
 }

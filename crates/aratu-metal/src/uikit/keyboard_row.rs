@@ -25,6 +25,7 @@ pub(super) enum RowOf {
 
 pub(super) struct KeyboardRow {
     awaited: Cell<Option<RowOf>>,
+    is_late: Cell<bool>,
     last_heights: [Cell<CGFloat>; 3],
     keys: Cell<CGFloat>,
     wait: Cell<u32>,
@@ -34,6 +35,7 @@ impl Default for KeyboardRow {
     fn default() -> Self {
         Self {
             awaited: Cell::new(None),
+            is_late: Cell::new(false),
             last_heights: [NEVER_SEEN, 0.0, 0.0].map(Cell::new),
             keys: Cell::new(CGFloat::INFINITY),
             wait: Cell::new(0),
@@ -64,6 +66,7 @@ impl AratuView {
     pub(super) fn await_row(&self, of: Option<RowOf>) {
         let row = &self.ivars().row;
         row.awaited.set(of);
+        row.is_late.set(false);
         row.keys.set(CGFloat::INFINITY);
         row.begin_wait();
     }
@@ -72,7 +75,8 @@ impl AratuView {
         let row = &self.ivars().row;
         let now = self.bottom_inset();
         let is_lower = covered < now && covered > self.safe_area().bottom;
-        match row.awaited.get().filter(|_| is_lower) {
+        let is_kept_free = is_lower && !row.is_late.get();
+        match row.awaited.get().filter(|_| is_kept_free) {
             Some(of) => now.min(covered + row.last_heights[of as usize].get()),
             None => covered,
         }
@@ -88,6 +92,9 @@ impl AratuView {
             row.last_heights[of as usize].set(height);
             return self.await_row(None);
         }
+        if row.is_late.get() {
+            return;
+        }
         let wait = row.begin_wait();
         let go_on = move || {
             let view = VIEW.with_borrow(Clone::clone);
@@ -102,8 +109,11 @@ impl AratuView {
         let row = &self.ivars().row;
         let is_last = row.wait.get() == wait;
         if let Some(of) = row.awaited.get().filter(|_| is_last) {
-            row.last_heights[of as usize].set(0.0);
-            self.await_row(None);
+            let is_room_empty = self.bottom_inset() > row.keys.get();
+            if is_room_empty {
+                row.last_heights[of as usize].set(0.0);
+            }
+            row.is_late.set(true);
             keyboard_moves(0.0);
         }
     }

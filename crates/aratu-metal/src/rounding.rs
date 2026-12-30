@@ -129,7 +129,7 @@ pub(crate) fn animate_corners(node: &CALayer, radii: Radii, sizes: &[Rect], timi
     tracks::play_radii(node, &radii, timing);
 }
 
-fn path_of(draw: impl FnOnce(&CGMutablePath)) -> CFRetained<CGPath> {
+pub(crate) fn path_of(draw: impl FnOnce(&CGMutablePath)) -> CFRetained<CGPath> {
     let path = CGMutablePath::new();
     draw(&path);
     let path: &CGPath = &path;

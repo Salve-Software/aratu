@@ -254,6 +254,7 @@ The goals beyond the phases:
   (ADR-0147); not tried with the account of a site yet
 - [x] A return key over the keyboards of an iPhone that have none (ADR-0149)
 - [x] A button that pastes, of which an iPhone does not ask its user (ADR-0149); nobody has tapped it
+- [x] A field with the signs of a mask, as for a phone number, a card or a plate (ADR-0156)
   yet
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
@@ -383,13 +384,18 @@ The goals beyond the phases:
 - [x] Charts of lines, areas, bars and parts of a whole, which a finger reads, drags and zooms
   (`aratu-charts`, ADR-0141)
 - [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
+- [x] Animations of Lottie files, in which what only moves is moved by the compositor (`aratu-lottie`, ADR-0148); not
+  tried on a phone yet
+- [ ] The effects, the expressions and the animated letters of Lottie files, and `.lottie` archives
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
   the tool (ADR-0142); not tried on a phone yet
 - [x] SDKs of others on Android: an `.aar` or a `.jar`, and what it needs from the repositories of Maven, without
   Gradle (ADR-0151)
-- [ ] A widget of the home screen that has the data of the app, on both phones
+- [x] Widgets of the home screen, described in Rust as the app is, with what it gives them (`aratu-widgets`,
+  ADR-0157); not tried on a phone yet
+- [ ] Buttons in a widget, widgets of the lock screen, and what is shown there while something goes on
 - [ ] Purchases inside the app
 - [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
   that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet

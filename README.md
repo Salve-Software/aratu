@@ -48,8 +48,8 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   keyed rows that animate when they are inserted, moved or removed. A conversation starts at its
   end, and follows it.
 - **Gestures.** Tap, press, long press, pan and pinch, combined with scrolling, and zoomable views.
-- **Animation.** Springs and easing for any property, layout animations, and enter and exit
-  transitions. Animations of position, scale and opacity run without the app thread.
+- **Animation.** Springs and easing for any property, layout animations, enter and exit transitions,
+  and Lottie files. Animations of position, scale and opacity run without the app thread.
 - **Navigation.** A stack of screens with the back gesture of each platform.
 - **Images.** The formats that the system decodes, from memory, files or URLs, decoded at the size
   they are shown.
@@ -72,8 +72,10 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   `aratu-web`: private ones for a sign-in or a payment, which stop where the app says.
 - **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
   the value that it is given and what it answers. Several of them can be open at once on iOS.
-- **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An
-  SDK is loaded after the first screen, so the app opens as fast as without it.
+- **Widgets.** What the app shows on the home screen of a phone, described in Rust as its screens are, with links
+  to its parts.
+- **SDKs and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An SDK is
+  loaded after the first screen, so the app opens as fast as without it.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the
@@ -296,12 +298,14 @@ small scenes and in the list.
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-charts` | charts of lines, areas, bars and parts |
+| `aratu-lottie` | animations of Lottie files |
 | `aratu-writing` | texts with styles, and the field in which they are written |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-push` | notifications that a server sends, through Apple and Firebase |
 | `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
+| `aratu-widgets` | what an app shows on the home screen of a phone |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |

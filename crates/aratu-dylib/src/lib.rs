@@ -23,6 +23,8 @@ use aratu_components as _;
 use aratu_database as _;
 #[cfg(feature = "location")]
 use aratu_location as _;
+#[cfg(feature = "lottie")]
+use aratu_lottie as _;
 #[cfg(feature = "maps")]
 use aratu_maps as _;
 #[cfg(feature = "media")]
@@ -40,6 +42,8 @@ use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
 #[cfg(feature = "web")]
 use aratu_web as _;
+#[cfg(feature = "widgets")]
+use aratu_widgets as _;
 #[cfg(feature = "writing")]
 use aratu_writing as _;
 

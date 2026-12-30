@@ -72,7 +72,7 @@ use crate::screen::ScreenApp;
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 #[doc(hidden)]
-pub use aratu_macros::{read_languages, write_words};
+pub use aratu_macros::{check_widgets, read_languages, write_words};
 pub use aratu_reactive::{
     Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
     on_cleanup, provide, scope, signal, unowned, untrack,
@@ -101,6 +101,8 @@ pub use back::{go_back, has_way_back, on_back};
 pub use background::background_outside;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use bars::hide_system_bars;
+#[doc(hidden)]
+pub use canvas::Sketch;
 pub use canvas::canvas;
 pub use clock::now;
 pub use curve::Curve;
@@ -112,7 +114,11 @@ pub use element::lists::{
     Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, one_of, overlay, scroll, show,
     variable_list,
 };
+#[doc(hidden)]
+pub use element::media::made_image;
 pub use element::media::{ImageSource, ImageState, image};
+#[doc(hidden)]
+pub use element::props::PropBox;
 pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, Reactive};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
@@ -130,7 +136,7 @@ pub use headless::device::{
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]
-pub use headless::live::{Lived, tape_live};
+pub use headless::live::{Lived, tape_live, tape_live_until};
 pub use headless::replay::{Difference, Replay};
 pub use headless::story::SessionEvent;
 #[doc(hidden)]

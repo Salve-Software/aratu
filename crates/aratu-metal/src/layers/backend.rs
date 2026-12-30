@@ -12,6 +12,7 @@ use super::LayerTree;
 use crate::gpu::Error;
 use crate::host::host_layer;
 use crate::native_views::SceneView;
+use crate::shapes;
 
 /// Shows the scene with Core Animation, without using the GPU from this process.
 pub struct LayerBackend {
@@ -62,6 +63,7 @@ impl WindowRenderer for LayerBackend {
     }
 
     fn sync(&mut self, scene: &mut Scene, scale: f32) -> SyncStats {
+        shapes::ARE_DRAWN.set(true);
         self.tree.sync(scene, scale)
     }
 

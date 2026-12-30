@@ -6,6 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use crate::canvas::{Canvas, Path, Stroke, canvas};
+use crate::host::sketches::SHARES_PIXELS;
 use crate::host::testing;
 use aratu_scene::Scene;
 
@@ -208,7 +209,31 @@ fn canvases_that_change_together_are_each_painted_in_part() {
 }
 
 #[test]
+fn a_canvas_that_changes_is_painted_in_the_memory_of_its_image() {
+    let place = signal(0.0);
+    let chart = canvas(move |canvas| {
+        canvas.fill(&Path::rect(Rect::new(0.0, 0.0, 60.0, 10.0)), BLUE);
+        canvas.fill(&Path::rect(Rect::new(place.get(), 0.0, 4.0, 10.0)), RED);
+    });
+    let mut scene = Scene::new();
+    mount(&mut scene, chart.size(60.0, 10.0), 60.0, 10.0, 1.0);
+    let mut address_with_red_at = |to: usize| {
+        place.set(to as f32);
+        flush::flush(&mut scene, 60.0, 10.0, 1.0);
+        let (_, image) = scene.images.slot(0).expect("its image");
+        assert_eq!(image.pixels()[4 * to..][..4], [255, 0, 0, 255]);
+        assert_eq!(image.pixels()[4 * (to + 4)..][..4], [0, 0, 255, 255]);
+        image.address()
+    };
+    let first = address_with_red_at(10);
+    assert_eq!([20, 40, 5].map(address_with_red_at), [first; 3]);
+}
+
+#[test]
 fn no_more_of_the_last_pictures_are_kept_than_a_screen_takes() {
+    let is_shared_with_the_system = cfg!(target_vendor = "apple");
+    SHARES_PIXELS.set(is_shared_with_the_system);
+    let kept = if is_shared_with_the_system { 2 } else { 3 };
     let place = signal(0.0);
     let map = move |_| {
         let map = canvas(move |canvas| {
@@ -225,10 +250,11 @@ fn no_more_of_the_last_pictures_are_kept_than_a_screen_takes() {
     for to in [1.0, 2.0, 3.0] {
         place.set(to);
         app.advance(0.01);
-        assert_eq!(testing::last_pictures(), 2);
+        assert_eq!(testing::last_pictures(), kept);
     }
     app.advance(1.5);
     assert_eq!(testing::last_pictures(), 0);
+    SHARES_PIXELS.set(false);
 }
 
 #[test]

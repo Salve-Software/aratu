@@ -5,8 +5,8 @@ use aratu_scene::{Rect, Scene, Transform};
 
 use crate::host::{access, flush};
 use crate::{
-    Headless, Node, Rgba, Spring, Transition, column, element_ref, mount, row, scroll, show,
-    signal, text,
+    Curve, Headless, Node, Rgba, Spring, Transition, animate, column, element_ref, mount, now, row,
+    scroll, show, signal, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -399,4 +399,92 @@ fn an_element_shows_to_its_ends_when_it_is_turned_or_grown_many_times() {
         letters_drawn(&scene)
     };
     assert_eq!([drawn(FRAC_PI_2, 1.0), drawn(FRAC_PI_2, 4.0)], [4, 4]);
+}
+
+#[test]
+fn a_map_takes_an_element_from_its_corner_and_what_is_in_it_along() {
+    let mut scene = Scene::new();
+    let inside = row().size(10.0, 10.0).background(BLUE).offset([0.0, 0.0]);
+    let bar = row().size(40.0, 10.0).background(RED).child(inside);
+    let quarter = [0.0, 2.0, -2.0, 0.0, 30.5, 5.25];
+    let root = column().fill().padding(50.0).child(bar.mapped(quarter));
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+
+    let upright = Rect::new(60.5, 55.25, 20.0, 80.0);
+    let inside = |x: f32, y: f32| [x * upright.w + upright.x, y * upright.h + upright.y];
+    for (at, color) in [
+        ([0.1, 0.05], BLUE),
+        ([0.9, 0.2], BLUE),
+        ([0.5, 0.3], RED),
+        ([0.98, 0.98], RED),
+    ] {
+        let [x, y] = inside(at[0], at[1]);
+        assert_eq!(fill_at(&scene, x, y), Some(color), "at {x} {y}");
+    }
+    assert_eq!(fill_at(&scene, 60.0, 80.0), None, "it is not rounded");
+    assert_eq!(fill_at(&scene, 81.0, 80.0), None);
+}
+
+#[test]
+fn a_map_that_follows_a_signal_is_played_as_frames_would_show_it() {
+    let turned = |time: f32| {
+        let (sin, cos) = (time * FRAC_PI_2).sin_cos();
+        [cos, sin, -sin, cos, 40.0 * time, 10.5]
+    };
+    let time = signal(0.0_f32);
+    let mut app = Headless::new(120.0, 120.0, 1.0, move || {
+        let bar = row().size(40.0, 10.0).background(RED);
+        let bar = bar.mapped(move || turned(time.get()));
+        column().fill().padding(30.0).child(bar)
+    });
+    animate(time, 1.0, (1.0, Curve::LINEAR));
+    app.play(0.5);
+    let scene = app.scene();
+    let mut layers = scene.layers().iter();
+    let moving = layers.find(|layer| layer.track().is_some());
+    let shown = moving.expect("a track").placement_at(now());
+    let [a, b, c, d, x, y] = turned(0.5);
+    let expected = |at: [f32; 2]| {
+        [
+            30.0 + a * at[0] + c * at[1] + x,
+            30.0 + b * at[0] + d * at[1] + y,
+        ]
+    };
+    for at in [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0]] {
+        let [left, top] = shown.offset;
+        let place = shown.transform.apply([left + at[0], top + at[1]]);
+        let expected = expected(at);
+        let off = (place[0] - expected[0]).hypot(place[1] - expected[1]);
+        assert!(off < 0.02, "{place:?} and {expected:?}");
+    }
+}
+
+#[test]
+fn what_leaps_as_the_compositor_plays_it_is_never_half_way() {
+    let time = signal(0.0_f32);
+    let mut app = Headless::new(120.0, 120.0, 1.0, move || {
+        let bar = row().size(10.0, 10.0).background(RED);
+        let bar = bar.mapped(move || {
+            let there = if time.get() < 0.5 { 0.0 } else { 80.0 };
+            [1.0, 0.0, 0.0, 1.0, there + 20.0 * time.get(), 0.0]
+        });
+        column()
+            .fill()
+            .child(bar.opacity(move || if time.get() < 0.75 { 1.0 } else { 0.0 }))
+    });
+    animate(time, 1.0, (1.0, Curve::LINEAR));
+    let mut seen = Vec::new();
+    app.play(0.2);
+    for _ in 0..700 {
+        app.play(0.001);
+        let mut layers = app.scene().layers().iter();
+        let moving = layers.find(|layer| layer.track().is_some());
+        let place = moving.expect("a track").placement_at(now());
+        let x = place.transform.apply(place.offset)[0];
+        assert!(!(12.0..88.0).contains(&x), "{x}");
+        assert!([0.0, 1.0].contains(&place.opacity), "{}", place.opacity);
+        seen.push((x > 50.0, place.opacity > 0.5));
+    }
+    seen.dedup();
+    assert_eq!(seen, [(false, true), (true, true), (true, false)]);
 }

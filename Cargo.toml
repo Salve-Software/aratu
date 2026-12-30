@@ -30,6 +30,7 @@ aratu-geo = { path = "crates/aratu-geo" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-location = { path = "crates/aratu-location" }
+aratu-lottie = { path = "crates/aratu-lottie" }
 aratu-macros = { path = "crates/aratu-macros" }
 aratu-maps = { path = "crates/aratu-maps" }
 aratu-media = { path = "crates/aratu-media" }
@@ -51,6 +52,7 @@ aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-web = { path = "crates/aratu-web" }
+aratu-widgets = { path = "crates/aratu-widgets" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 aratu-writing = { path = "crates/aratu-writing" }
 
@@ -220,6 +222,9 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.ship.package.aratu-web]
+opt-level = "s"
+
+[profile.ship.package.aratu-widgets]
 opt-level = "s"
 
 [profile.ship.package.harfrust]

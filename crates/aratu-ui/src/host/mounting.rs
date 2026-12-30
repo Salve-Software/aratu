@@ -16,7 +16,7 @@ use crate::element::Element;
 use crate::element::handlers::Handlers;
 use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
-use crate::element::motion::MotionSpec;
+use crate::element::motion::{MotionSpec, are_any_mapped};
 use crate::element::props::Prop;
 use crate::transition::Presence;
 
@@ -299,7 +299,7 @@ impl Host {
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let is_shifted = spec.offset.is_some() || spec.layout_shift.is_some();
         let is_seen_whole = opacity.is_none() && spec.clip_radius.is_none();
-        let stays = !turned && !is_shifted && is_seen_whole;
+        let stays = !turned && !is_shifted && is_seen_whole && spec.map.is_none();
         if stays && spec.transition.is_none() {
             return pane;
         }
@@ -332,6 +332,11 @@ impl Host {
         match spec.slide {
             Some(Prop::Fixed(by)) => self.set_slide(own, by),
             Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
+            None => {}
+        }
+        match spec.map.filter(|_| are_any_mapped()) {
+            Some(Prop::Fixed(map)) => self.set_map(own, map),
+            Some(Prop::Reactive(map)) => motions.push(Motion::Map(map)),
             None => {}
         }
         motions.extend(spec.clip_radius.map(Motion::ClipRadius));

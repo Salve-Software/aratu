@@ -1,5 +1,7 @@
 // Tests the `form` example from inside its process: where taps put the caret, what they select, what
 // a reader is told, and that nothing of the hidden field of UIKit is seen.
+#import <dlfcn.h>
+
 #import "app_test.h"
 #import "touches.h"
 
@@ -77,6 +79,23 @@ static BOOL hasForeignHandle(CGPoint in) {
     return abs(beside - empty) > 3;
 }
 
+static void (*setReaders)(int);
+
+static void turnReadersOff(void) {
+    setReaders(0);
+}
+
+// UIKit knows what its own fields are to a reader only while the phone has one on.
+static void turnReadersOn(void) {
+    void *library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW);
+    int (*areOn)(void) = (int (*)(void))dlsym(library, "_AXSApplicationAccessibilityEnabled");
+    setReaders = (void (*)(int))dlsym(library, "_AXSApplicationAccessibilitySetEnabled");
+    if (!areOn()) {
+        setReaders(1);
+        atexit(turnReadersOff);
+    }
+}
+
 static UIAccessibilityTraits traitsOf(NSString *label) {
     return elementLabeled(label).accessibilityTraits;
 }
@@ -84,6 +103,9 @@ static UIAccessibilityTraits traitsOf(NSString *label) {
 static void runTests(void) {
     waitUntil(@"the form is open", ^BOOL {
         return elementLabeled(@"Your name") != nil;
+    });
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        turnReadersOn();
     });
     waitUntil(@"a field is one to a reader too", ^BOOL {
         UIAccessibilityTraits field = [UITextField new].accessibilityTraits;

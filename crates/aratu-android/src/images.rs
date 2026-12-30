@@ -4,13 +4,16 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use aratu_scene::Image;
+use jni::Env;
+use jni::objects::JObject;
 use ndk_sys::{
     ADataSpace, AImageDecoder, AImageDecoder_createFromBuffer, AImageDecoder_decodeImage,
     AImageDecoder_delete, AImageDecoder_getHeaderInfo, AImageDecoder_getMinimumStride,
     AImageDecoder_setAndroidBitmapFormat, AImageDecoder_setDataSpace, AImageDecoder_setTargetSize,
     AImageDecoderHeaderInfo_getHeight, AImageDecoderHeaderInfo_getWidth,
     ANDROID_BITMAP_FLAGS_ALPHA_OPAQUE, ANDROID_BITMAP_RESULT_SUCCESS,
-    ANDROID_IMAGE_DECODER_SUCCESS, AndroidBitmap_compress, AndroidBitmapCompressFormat,
+    ANDROID_IMAGE_DECODER_SUCCESS, AndroidBitmap_compress, AndroidBitmap_getInfo,
+    AndroidBitmap_lockPixels, AndroidBitmap_unlockPixels, AndroidBitmapCompressFormat,
     AndroidBitmapFormat, AndroidBitmapInfo,
 };
 
@@ -71,6 +74,36 @@ unsafe extern "C" fn add_to_file(file: *mut c_void, bytes: *const c_void, length
         (*file.cast::<Vec<u8>>()).extend_from_slice(bytes);
     }
     true
+}
+
+/// Writes an image into a `Bitmap` of Java, which is as large and has four bytes for each pixel. Returns `None` for
+/// another one.
+pub fn write_to_bitmap(env: &Env, bitmap: &JObject, image: &Image) -> Option<()> {
+    let (env, bitmap) = (env.get_raw().cast(), bitmap.as_raw().cast());
+    let mut info = AndroidBitmapInfo {
+        width: 0,
+        height: 0,
+        stride: 0,
+        format: 0,
+        flags: 0,
+    };
+    let (shown, mut pixels) = (image.pixels(), std::ptr::null_mut());
+    let is_done = |result| (result == ANDROID_BITMAP_RESULT_SUCCESS).then_some(());
+    let row = image.width() as usize * BYTES_PER_PIXEL;
+    // SAFETY: Java has the bitmap for as long as this call, and nobody else writes it before the pixels are let go.
+    unsafe {
+        is_done(AndroidBitmap_getInfo(env, bitmap, &raw mut info))?;
+        let size = [image.width(), image.height()];
+        if [info.width, info.height] != size || info.format != RGBA {
+            return None;
+        }
+        is_done(AndroidBitmap_lockPixels(env, bitmap, &raw mut pixels))?;
+        for (y, from) in shown.chunks_exact(row).enumerate() {
+            let to = pixels.cast::<u8>().add(y * info.stride as usize);
+            to.copy_from_nonoverlapping(from.as_ptr(), row);
+        }
+        is_done(AndroidBitmap_unlockPixels(env, bitmap))
+    }
 }
 
 struct Decoder<'a> {

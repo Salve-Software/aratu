@@ -209,7 +209,7 @@ impl TextSystem {
     }
 }
 
-fn place_rows(
+pub(crate) fn place_rows(
     typesetter: &mut Typesetter,
     paragraph: &Paragraph,
     rows: Range<usize>,

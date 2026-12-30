@@ -18,7 +18,8 @@ pub(super) enum Brush<'a> {
 pub(super) struct Canvas {
     pub corner: [i32; 2],
     pub width: usize,
-    pub texels: Vec<[u8; 4]>,
+    pub height: usize,
+    pub bytes: Vec<u8>,
 }
 
 impl Canvas {
@@ -28,8 +29,17 @@ impl Canvas {
         Self {
             corner: corner.map(|side| side as i32),
             width,
-            texels: vec![[0; 4]; width * height],
+            height,
+            bytes: vec![0; 4 * width * height],
         }
+    }
+
+    pub(super) fn texels(&self) -> &[[u8; 4]] {
+        self.bytes.as_chunks().0
+    }
+
+    fn texels_mut(&mut self) -> &mut [[u8; 4]] {
+        self.bytes.as_chunks_mut().0
     }
 
     pub(super) fn size(area: Bounds) -> [usize; 2] {
@@ -38,21 +48,17 @@ impl Canvas {
     }
 
     pub(super) fn bounds(&self) -> Bounds {
-        let height = self.texels.len() / self.width;
         let low = self.corner.map(|side| side as f32);
-        [low, [low[0] + self.width as f32, low[1] + height as f32]]
-    }
-
-    pub(super) fn into_bytes(self) -> Vec<u8> {
-        self.texels.into_flattened()
+        let size = [self.width, self.height].map(|side| side as f32);
+        [low, [low[0] + size[0], low[1] + size[1]]]
     }
 
     pub(super) fn alpha(&self) -> impl Iterator<Item = u8> {
-        self.texels.iter().map(|[.., alpha]| *alpha)
+        self.texels().iter().map(|[.., alpha]| *alpha)
     }
 
     pub(super) fn luminance(&self) -> impl Iterator<Item = u8> {
-        self.texels.iter().map(|texel| {
+        self.texels().iter().map(|texel| {
             let [red, green, blue, _] = texel.map(u16::from);
             ((54 * red + 183 * green + 19 * blue + 128) >> 8) as u8
         })
@@ -75,13 +81,8 @@ impl Canvas {
     }
 
     pub(super) fn blend(&mut self, layer: &Self, opacity: f32) {
-        let above = layer.texels.chunks_exact(layer.width);
-        self.blend_rows(
-            layer.corner,
-            layer.width,
-            above.map(<[_]>::as_flattened),
-            opacity,
-        );
+        let above = layer.bytes.chunks_exact(4 * layer.width);
+        self.blend_rows(layer.corner, layer.width, above, opacity);
     }
 
     pub(super) fn blend_rows<'t>(
@@ -104,7 +105,7 @@ impl Canvas {
     }
 
     pub(super) fn clear(&mut self) {
-        self.texels.fill([0; 4]);
+        self.bytes.fill(0);
     }
 
     pub(super) fn clear_in(&mut self, area: Bounds) {
@@ -135,7 +136,8 @@ impl Canvas {
         let left = (mask.left - self.corner[0]) as usize;
         let top = (mask.top - self.corner[1]) as usize;
         let right = left + mask.width as usize;
-        for (row, texels) in self.texels.chunks_exact_mut(self.width).enumerate() {
+        let width = self.width;
+        for (row, texels) in self.texels_mut().chunks_exact_mut(width).enumerate() {
             let mut rows = mask.texels.chunks_exact(mask.width as usize);
             let Some(covers) = row.checked_sub(top).and_then(|row| rows.nth(row)) else {
                 texels.fill([0; 4]);
@@ -149,13 +151,24 @@ impl Canvas {
         }
     }
 
+    pub(super) fn cut_out(&mut self, mask: &Mask) {
+        let width = mask.width as usize;
+        let rows = self.rows([mask.left, mask.top], width);
+        for (texels, covers) in rows.zip(mask.texels.chunks_exact(width)) {
+            for (texel, cover) in texels.iter_mut().zip(covers) {
+                *texel = texel.map(|channel| share(channel, 255 - *cover));
+            }
+        }
+    }
+
     fn rows(
         &mut self,
         corner: [i32; 2],
         width: usize,
     ) -> impl Iterator<Item = &mut [[u8; 4]]> + use<'_> {
         let [left, top] = [0, 1].map(|side| (corner[side] - self.corner[side]) as usize);
-        let rows = self.texels.chunks_exact_mut(self.width).skip(top);
+        let across = self.width;
+        let rows = self.texels_mut().chunks_exact_mut(across).skip(top);
         rows.map(move |row| &mut row[left..][..width])
     }
 }
