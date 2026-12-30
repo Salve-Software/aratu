@@ -95,30 +95,52 @@ impl Look {
     // It is laid out again as it turns out higher than it was given room, or too large for the memory.
     fn come_to_rest(&self, scene: &mut Scene, drawn: ElementRef) -> (Rect, f32) {
         let (mut height, mut scale) = (FIRST_HEIGHT, self.pixels_per_point);
-        let (mut frames, began) = (0, Instant::now());
+        let mut patience = Patience::new(LONGEST_WAIT);
         loop {
-            task::run_ready();
-            timer::run_due(clock::now());
-            animation::advance_by(FRAME_SECONDS);
-            flush::flush(scene, self.width, height, scale);
+            take_a_turn(scene, [self.width, height], scale);
             let frame = drawn.frame().unwrap_or_default();
             let fitting = (MOST_PIXELS / (frame.w * frame.h).max(1.0)).sqrt();
             if frame.h > height || scale > fitting * SLACK {
                 height = height.max(frame.h.ceil());
                 scale = scale.min(fitting);
-                continue;
-            }
-            frames += 1;
-            let is_moving =
-                animation::is_any_ending() || task::is_any_ready() || rest::has_work_left();
-            if is_moving && frames < MOST_FRAMES {
-                continue;
-            }
-            let is_waiting = is_any_awaited() || background::is_any_pending();
-            if !is_waiting || began.elapsed() > LONGEST_WAIT {
+            } else if patience.has_waited_enough() {
                 return (frame, scale);
             }
-            thread::sleep(Duration::from_millis(1));
         }
+    }
+}
+
+pub(crate) fn take_a_turn(scene: &mut Scene, [width, height]: [f32; 2], scale: f32) {
+    task::run_ready();
+    timer::run_due(clock::now());
+    animation::advance_by(FRAME_SECONDS);
+    flush::flush(scene, width, height, scale);
+}
+
+pub(crate) struct Patience {
+    frames: usize,
+    end: Instant,
+}
+
+impl Patience {
+    pub(crate) fn new(longest: Duration) -> Self {
+        Self {
+            frames: 0,
+            end: Instant::now() + longest,
+        }
+    }
+
+    pub(crate) fn has_waited_enough(&mut self) -> bool {
+        self.frames += 1;
+        let is_moving = animation::is_any_ending() || task::is_any_ready() || rest::has_work_left();
+        if is_moving && self.frames < MOST_FRAMES {
+            return false;
+        }
+        let is_waiting = is_any_awaited() || background::is_any_pending();
+        if is_waiting && Instant::now() < self.end {
+            thread::sleep(Duration::from_millis(1));
+            return false;
+        }
+        true
     }
 }

@@ -24,6 +24,8 @@ use crate::canvas::{Canvas, Sketch};
 
 pub use aratu_image::{Error, Size, crop, draw_over, mirror, resize, size_of, turn};
 #[doc(hidden)]
+pub use picture::apart::{Apart, color_of_window, draw_apart};
+#[doc(hidden)]
 pub use picture::{Carried, carry_to_pictures};
 pub use picture::{Picture, picture};
 
