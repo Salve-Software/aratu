@@ -1,6 +1,7 @@
-//! What an app asks of the system: links, sharing, the clipboard, photos, files, contacts, its directories, values
-//! kept on the disk and secrets. The user is asked for nothing here but whether the app may add to their photos; other
-//! crates share `Permission`. Linux and Windows have only links and directories.
+//! What an app asks of the system: links, sharing, the clipboard, photos, files, contacts, the calendar, its
+//! directories, values kept on the disk and secrets. The user is asked for nothing here but whether the app may
+//! add to their photos; other crates share `Permission`. Linux and Windows have only links, directories and a
+//! file for the calendar.
 #![cfg_attr(
     target_vendor = "apple",
     expect(unsafe_code, reason = "UIKit and AppKit are Objective-C")
@@ -10,7 +11,10 @@
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+mod appointments;
 mod awake;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod calendar_file;
 #[cfg(target_os = "ios")]
 mod contact_picker;
 mod contacts;
@@ -19,6 +23,8 @@ mod desktop;
 mod directories;
 #[cfg(target_os = "ios")]
 mod document_picker;
+#[cfg(target_os = "ios")]
+mod event_editor;
 mod files;
 mod framework;
 #[cfg(target_os = "ios")]
@@ -56,6 +62,7 @@ use macos as platform;
 #[cfg(target_vendor = "apple")]
 #[doc(hidden)]
 pub use apple::load_system_framework;
+pub use appointments::{Appointment, appointments, keep_appointments};
 pub use awake::{is_kept_awake, keep_awake};
 pub use contacts::{Contact, pick_contact, pick_contacts, pick_contacts_with};
 pub use directories::{cache_directory, data_directory, local_directory};

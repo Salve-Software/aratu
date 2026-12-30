@@ -466,7 +466,15 @@ to another app. None of them needs a permission.
 addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
 version 17 has one at a time, with the number that is tapped and no addresses.
 
-In a test `pick_contacts_with` chooses.
+```rust
+let begins = Moment::at(Date::today().add_days(1), nine);
+let visit = Appointment::new("Visit to Dana", begins, begins + Duration::from_hours(1));
+let is_kept = visit.place("Pier 3").notes("Bring the charts").add().await;
+```
+
+opens the calendar of the phone, where the user may change it before they keep it, and `Appointment::on_days` is for
+all of a day or of several. Android does not tell whether they kept it. In a test `pick_contacts_with` chooses, and
+`appointments()` has what was kept.
 
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test

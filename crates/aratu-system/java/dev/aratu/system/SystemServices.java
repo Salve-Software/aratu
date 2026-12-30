@@ -7,14 +7,19 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.CalendarContract;
+import android.provider.CalendarContract.Events;
 import android.util.Log;
 import android.view.WindowManager;
 
+import dev.aratu.AratuDelegate;
+
 import java.io.File;
+import java.util.function.Consumer;
 
 /**
- * Links, sharing, the clipboard and a screen that stays on, for native code. What shows anything is
- * on the main thread.
+ * Links, sharing, the clipboard, the calendar and a screen that stays on, for native code. What shows
+ * anything is on the main thread.
  */
 final class SystemServices {
     private SystemServices() {}
@@ -63,6 +68,20 @@ final class SystemServices {
             Log.w("Aratu", "no app for " + intent, refused);
             return false;
         }
+    }
+
+    static void addToCalendar(Activity activity, String[] texts, long[] times, boolean isAllDay,
+            Consumer<Boolean> onDone) {
+        Intent intent = new Intent(Intent.ACTION_INSERT, Events.CONTENT_URI)
+                .putExtra(Events.TITLE, texts[0])
+                .putExtra(Events.EVENT_LOCATION, texts[1])
+                .putExtra(Events.DESCRIPTION, texts[2])
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, times[0])
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, times[1])
+                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, isAllDay);
+        boolean[] isShown = {false};
+        AratuDelegate.of(activity).startForResult(intent, back -> onDone.accept(isShown[0]));
+        isShown[0] = true;
     }
 
     static void openStorePage(Activity activity) {
