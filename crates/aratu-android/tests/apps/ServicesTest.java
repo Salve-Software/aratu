@@ -45,6 +45,15 @@ abstract class ServicesTest extends AppTest {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    // The row around the name takes the click.
+    protected void choose(AccessibilityNodeInfo name) {
+        AccessibilityNodeInfo row = name;
+        while (row != null && !row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            row = row.getParent();
+        }
+        check("a row takes the click", row != null);
+    }
+
     private AccessibilityNodeInfo rowOf(String title) {
         return findFirst(node -> node.isClickable() && textOf(node).startsWith(title));
     }

@@ -60,7 +60,8 @@ drive browser PageTest PageApartTest
 drive components AppearanceTest RolesTest PasswordsTest
 drive samples BarIconsTest
 drive chat KeyboardTest
-drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PicturesTest PlaceTest TransfersTest
+drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PeopleTest PicturesTest PlaceTest \
+    TransfersTest
 drive form TextMenuTest KeysTest LifeTest
 drive samples LottieTest
 drive views TouchTest MenuTest

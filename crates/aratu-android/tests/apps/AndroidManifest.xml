@@ -21,6 +21,16 @@
         <package android:name="dev.aratu.hosted" />
     </queries>
     <application android:label="Aratu tests">
+        <activity
+            android:name=".CalendarScreen"
+            android:exported="true"
+            android:label="A calendar">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".PasswordKeeper"
             android:exported="true"
@@ -119,6 +129,9 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".MediaTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PeopleTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".WidgetTest"
