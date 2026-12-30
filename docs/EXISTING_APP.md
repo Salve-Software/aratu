@@ -42,12 +42,12 @@ fn app() -> Element {
 What to expect of the screen on both phones:
 
 - Under another screen it goes on, and draws nothing.
-- Several can be open at once. They share their signals, what is `persisted` and the databases, so what
-  is written in one is in the other. Each has its own size, safe area, keyboard and life.
+- Several can be open at once. They share their signals and what is `persisted`, so what is written in
+  one is in the other. Each has its own size, safe area, keyboard and life.
 - On its first screen the button of a `page`, `go_back()` and the gesture of the system lead to the app
   around. On the next ones they go back in the `stack`.
 - `set_appearance` and `hide_system_bars` are for the screen, and not for the app around it.
-- Its files, its databases and its passwords are apart from those of the app around.
+- Its files and its passwords are apart from those of the app around.
 
 ## 2. On iOS
 

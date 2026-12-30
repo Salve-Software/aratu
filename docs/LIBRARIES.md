@@ -7,7 +7,7 @@ with what `aratu docs` lists, and that is enough. `crates/aratu/tests/library.rs
 
 ```toml
 [dependencies]
-aratu = { git = "https://github.com/Salve-Software/aratu", tag = "v0.1.3", features = ["system"] }
+aratu = { git = "https://github.com/Salve-Software/aratu", tag = "v0.2.0", features = ["system"] }
 ```
 
 - It depends on `aratu`. The crates behind it, such as `aratu-ui`, change in any version.
@@ -53,6 +53,8 @@ impl Store {
 - `data_directory()` is asked for on the UI thread. In a test it is another one for each app, of which a thread of
   `std::thread` knows nothing.
 - The thread ends with the last `Store`, and that with the part of the app that made it.
+- Another app may show several screens of Aratu at once (`aratu docs existing-app`), and each opens the store. A
+  `static` with a `Weak` for each path finds the one that is open.
 
 ## 3. The first frame
 
@@ -101,3 +103,5 @@ root is made before the old one is gone:
   app, and hand it on with `provide`.
 - That goes for a library in C as well, if it is linked into the crate. SQLite is on Android, and two copies of it
   [do not know of each other's locks](https://www.sqlite.org/howtocorrupt.html#multiple_copies_of_sqlite_linked_into_the_same_application).
+  With `journal_mode = WAL` the rows that one version wrote were gone in the next. With `DELETE`, where
+  `cfg!(debug_assertions)`, they stay. An app that is shipped has one copy, and `WAL` is right there.

@@ -1,4 +1,4 @@
-//! Notes kept in a database, with a search that follows what is typed.
+//! Notes kept on the disk, with a search that follows what is typed.
 
 mod editor;
 mod overview;
@@ -10,8 +10,6 @@ use aratu::components::Theme;
 use aratu::{Config, Element, Error, Stack, given, provide, stack};
 use serde::{Deserialize, Serialize};
 use support::Arguments;
-
-use store::Notes;
 
 /// Runs the example with the options of a command line.
 pub fn run(arguments: Arguments) -> Result<(), Error> {
@@ -27,7 +25,7 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 enum Screen {
     Overview,
-    Editor(i64),
+    Editor(u64),
 }
 
 // What another app asks for as it shows this one. `ios` has such an app, in Swift.
@@ -39,7 +37,6 @@ struct Wish {
 }
 
 fn app() -> Element {
-    provide(Notes::open());
     provide(given::<Wish>().unwrap_or_default());
     let screens = Stack::saved("screens", Screen::Overview);
     stack(screens, move |screen| match screen {

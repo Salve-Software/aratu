@@ -1,24 +1,20 @@
 //! The list of the notes, with a search.
 
-use std::rc::Rc;
-
 use aratu::components::{
     caption, icons, list_row, page, separator, swipe_action, swipeable, text_field,
 };
-use aratu::database::Live;
 use aratu::writing::RichText;
-use aratu::{Element, Signal, Spring, Stack, answer, column, context, list_of, saved, show, spawn};
+use aratu::{Element, Memo, Signal, Spring, Stack, answer, column, context, list_of, saved, show};
 
-use crate::store::{Note, Notes};
+use crate::store::{self, Note};
 use crate::{Screen, Wish};
 
 const SPRING: Spring = Spring::new(3.0, 1.0);
 
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
-    let store = Notes::of_app();
     let wish = context::<Wish>().expect("what the root provides");
     let search = saved("search", wish.search.clone());
-    let notes = store.matching(search);
+    let notes = store::matching(search);
     let picks = wish.picks;
     let open = move |note: Note| {
         if picks {
@@ -27,15 +23,8 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
             screens.push(Screen::Editor(note.id));
         }
     };
-    let rows = rows(notes, Rc::clone(&store), open);
-    let add = move || {
-        let store = Rc::clone(&store);
-        spawn(async move {
-            if let Ok(id) = store.add().await {
-                screens.push(Screen::Editor(id));
-            }
-        });
-    };
+    let rows = rows(notes, open);
+    let add = move || screens.push(Screen::Editor(store::add()));
     let field = text_field(search).placeholder("Search");
     let content = column()
         .child(
@@ -44,7 +33,10 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
                 .padding_vertical(8.0)
                 .child(field),
         )
-        .child(show(move || notes.is_empty(), move || nothing(search)))
+        .child(show(
+            move || notes.with(Vec::is_empty),
+            move || nothing(search),
+        ))
         .child(rows.flex(1.0));
     page("Notes")
         .action(icons::ADD, "New note", add)
@@ -63,7 +55,7 @@ fn nothing(search: Signal<String>) -> Element {
     column().padding(32.0).center().child(caption(reason))
 }
 
-fn rows(notes: Live<Note>, store: Rc<Notes>, open: impl Fn(Note) + Copy + 'static) -> Element {
+fn rows(notes: Memo<Vec<Note>>, open: impl Fn(Note) + Copy + 'static) -> Element {
     let row = move |note: Signal<Note>| {
         let id = note.get_untracked().id;
         let content = list_row(move || title_of(&note.get()))
@@ -73,8 +65,7 @@ fn rows(notes: Live<Note>, store: Rc<Notes>, open: impl Fn(Note) + Copy + 'stati
         let content = column()
             .child(Element::from(content).flex(1.0))
             .child(separator());
-        let store = Rc::clone(&store);
-        let delete = swipe_action("Delete", move || store.delete(id));
+        let delete = swipe_action("Delete", move || store::delete(id));
         let row = swipeable(content).trailing(delete.icon(icons::DELETE).destructive());
         Element::from(row).folding(SPRING)
     };

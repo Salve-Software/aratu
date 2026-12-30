@@ -414,7 +414,7 @@ one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs 
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
-answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+answered, the files of the app, the language and the clock: 32 MB at most. Not in it are
 what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
 name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
 nobody else may see. Say this to who is asked, in the words of the app.
@@ -516,8 +516,9 @@ or a `button`, has its padding.
 ## system
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
-changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
-nothing is shared or copied, and there are no photos to pick.
+changes is written by itself. All of it is written then, so thousands of rows want a database, which is
+a library: `aratu docs libraries`. Tokens go in `secret`. In a test nothing is shared or copied, and
+there are no photos to pick.
 
 A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
 until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
@@ -600,31 +601,6 @@ Who closes an app in the list of open ones on an iPhone ends its transfers until
 In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
 `app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
 
-## database
-
-A query is a signal, which follows what is written through the same database:
-`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
-`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
-`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
-`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
-says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
-
-The parameters may be a closure, `move || (search.get(),)`, and `live_with` has the statement in it too, for an
-order or a filter that the user chooses. The list stays the same one:
-
-```rust
-let notes: Live<Note> = db.live_with(move || {
-    let order = if by_title.get() { "title" } else { "id DESC" };
-    (format!("SELECT id, title FROM notes ORDER BY {order}"), ())
-});
-```
-
-Only words of the app go in the text of a statement. What a user typed is a parameter, always.
-
-`db.on_change(|tables| …)` hears which tables were written, for what is no list, such as a server that has to be
-told. `sqlite_master` is among them when a table itself was made or changed.
-
 ## notifications
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then
@@ -673,7 +649,7 @@ async fn look_for_messages(wake: Wake) {
 }
 ```
 
-There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+There `fetch`, `persisted`, `secret`, `background` and `Notification` work as they do in the app, and what needs a
 screen does nothing. If the app is open behind another one, its own thread does it.
 
 `refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
@@ -895,7 +871,7 @@ fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` 
 
 A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
 test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
-the `notes` example keeps such texts in a database.
+the `notes` example keeps such texts on the disk.
 
 ## media
 

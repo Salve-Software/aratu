@@ -1,6 +1,6 @@
 # ADR-0071: A database whose queries follow the changes
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0169
 **Date:** 2026-12-22, amended 2026-12-30
 **Version:** 1.2
 

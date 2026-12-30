@@ -31,7 +31,7 @@ class Costs(unittest.TestCase):
         self.git("init", "--quiet", "--initial-branch=main")
         self.write("scripts/cost.py", SCRIPT.read_text())
         self.write(".gitignore", "target\n")
-        for name in ("kept.rs", "changed.rs", "gone.rs"):
+        for name in ("kept.rs", "changed.rs", "gone.rs", "crates/kept/lib.rs", "crates/gone/src/lib.rs"):
             self.write(name, "fn a() {}\n")
         self.git("add", "--all")
         self.git("commit", "--quiet", "--message", "feat: begin")
@@ -41,7 +41,7 @@ class Costs(unittest.TestCase):
 
     def write(self, name, text):
         file = self.folder / name
-        file.parent.mkdir(exist_ok=True)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
     def git(self, *arguments):
@@ -131,8 +131,10 @@ class Costs(unittest.TestCase):
             os.utime(file, (0, 0))
         self.write("changed.rs", "fn b() {}\n")
         self.write("new.rs", "fn c() {}\n")
-        (self.folder / "gone.rs").unlink()
+        for name in ("gone.rs", "crates/gone/src/lib.rs"):
+            (self.folder / name).unlink()
         self.cost.bring_what_is_here()
+        self.assertEqual([crate.name for crate in (tree / "crates").iterdir()], ["kept"])
         self.assertEqual({file.name for file in tree.glob("*.rs")}, {"kept.rs", "changed.rs", "new.rs"})
         self.assertEqual((tree / "changed.rs").read_text(), "fn b() {}\n")
         self.assertGreater((tree / "changed.rs").stat().st_mtime, 0)

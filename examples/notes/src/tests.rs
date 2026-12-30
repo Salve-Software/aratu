@@ -1,4 +1,3 @@
-use aratu::database::delay_first_rows;
 use aratu::{Error, Headless};
 use serde_json::json;
 use support::Arguments;
@@ -120,8 +119,7 @@ fn title_in_editor(app: &Headless) -> Option<String> {
 }
 
 #[test]
-fn a_note_is_whole_in_its_editor_also_when_the_disk_is_slow() {
-    delay_first_rows();
+fn a_note_is_whole_in_its_editor() {
     let mut app = Headless::launch(start);
     write_note(&mut app, "Groceries", "Mangoes");
     app.tap("Groceries");
@@ -136,18 +134,6 @@ fn a_note_is_whole_in_its_editor_also_when_the_disk_is_slow() {
         "{:?}",
         app.read()
     );
-}
-
-#[test]
-fn nobody_is_told_that_there_are_no_notes_while_they_are_read() {
-    let mut app = Headless::launch(start);
-    write_note(&mut app, "Groceries", "Mangoes");
-    delay_first_rows();
-    app.relaunch(start);
-    assert_eq!(app.find("No notes yet"), None);
-    assert_eq!(app.find("Groceries"), None, "the disk is slow");
-    app.settle();
-    assert!(app.find("Groceries").is_some());
 }
 
 #[test]

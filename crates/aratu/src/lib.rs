@@ -16,8 +16,6 @@ pub use aratu_charts as charts;
 pub use aratu_codes as codes;
 #[cfg(feature = "components")]
 pub use aratu_components as components;
-#[cfg(feature = "database")]
-pub use aratu_database as database;
 #[cfg(feature = "explorer")]
 pub use aratu_explorer as explorer;
 #[cfg(feature = "location")]

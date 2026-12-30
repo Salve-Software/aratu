@@ -69,7 +69,7 @@ or flies is right in each frame of the app and may still be wrong as it is playe
 
 `tape_live` runs an app in real time while a script touches it, with threads and a real server, and `Replay`
 plays its session again (ADR-0133). Each call has to show the same: `tests/tape/servers.rs` in `aratu-ui`,
-`tests/taped.rs` in `aratu-database` and `tests/session.rs` in `examples/mail`. `SEED` and `SECONDS` run
+`tests/library.rs` in `aratu` and `tests/session.rs` in `examples/mail`. `SEED` and `SECONDS` run
 others. What comes to an app by a new way belongs in one of them.
 
 ## Apps without a window

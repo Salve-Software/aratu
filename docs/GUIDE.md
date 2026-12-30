@@ -160,8 +160,8 @@ pub(crate) fn edit(id: u64, change: impl FnOnce(&mut Item)) {
 }
 ```
 
-An app with thousands of rows wants a database: see `examples/notes`, where a query is a signal too.
-Tokens and passwords go in `secret`, which the system encrypts.
+All of the list is written at each change. An app with thousands of rows wants a database, which is a
+library: `aratu docs libraries`. Tokens and passwords go in `secret`, which the system encrypts.
 
 ## 6. Show a list
 
@@ -566,7 +566,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | close a menu when something else is pressed         | `on_press_outside`                                   |                |
 | open a sheet, half or whole, over a list            | `sheet`, `stops`, `on_inner_drag`                    | `components`   |
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
-| keep rows in a database                             | feature `database`                                   | `notes`        |
+| keep rows in a database                             | a crate such as `rusqlite`, `aratu docs libraries`   |                |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | tell the user of something from your server         | feature `push`: `token`, `on_message`, `aratu push`  | `push`         |
 | look for news while the app is closed               | feature `refresh`: `on_refresh`, `refresh_every`     | `push`         |

@@ -164,7 +164,7 @@ impl Headless {
     }
 
     /// Returns the folder that stands for the disk of the phone, empty at first. The directories of
-    /// `system` and the databases are in it, and it is deleted with the app.
+    /// `system` are in it, and it is deleted with the app.
     pub fn directory() -> PathBuf {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let make = || {

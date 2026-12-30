@@ -1,71 +1,62 @@
-//! The notes in the database.
+//! The notes, kept on the disk: the one that was written in last is the first.
 
-use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use aratu::system::persisted;
+use aratu::{Memo, Signal, memo};
+use serde::{Deserialize, Serialize};
 
-use aratu::database::{Database, Error, Live};
-use aratu::{Signal, context};
-use serde::Deserialize;
-
-const MIGRATIONS: &[&str] = &["CREATE TABLE notes (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL DEFAULT '',
-    edited INTEGER NOT NULL
-)"];
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Note {
-    pub(crate) id: i64,
+    pub(crate) id: u64,
     pub(crate) title: String,
     pub(crate) body: String,
 }
 
-pub(crate) struct Notes(Database);
-
-impl Notes {
-    pub(crate) fn open() -> Self {
-        Self(Database::open("notes.db", MIGRATIONS))
+impl Note {
+    fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.body.is_empty()
     }
 
-    pub(crate) fn of_app() -> Rc<Self> {
-        context().expect("the notes that the root provides")
-    }
-
-    // Without the one that is empty: it is being written, or the app was closed over it.
-    pub(crate) fn matching(&self, search: Signal<String>) -> Live<Note> {
-        self.0.live(
-            "SELECT id, title, body FROM notes
-            WHERE (title LIKE '%' || ?1 || '%' OR body LIKE '%' || ?1 || '%')
-                AND title || body <> ''
-            ORDER BY edited DESC, id DESC",
-            move || (search.get(),),
-        )
-    }
-
-    pub(crate) fn find(&self, id: i64) -> Live<Note> {
-        let sql = "SELECT id, title, body FROM notes WHERE id = ?1";
-        self.0.live(sql, (id,))
-    }
-
-    pub(crate) async fn add(&self) -> Result<i64, Error> {
-        let insert = "INSERT INTO notes (edited) VALUES (?1)";
-        let changes = self.0.execute(insert, (now(),)).await?;
-        Ok(changes.last_inserted_id)
-    }
-
-    pub(crate) fn edit(&self, note: Note) {
-        let update = "UPDATE notes SET title = ?2, body = ?3, edited = ?4 WHERE id = ?1";
-        self.0
-            .execute(update, (note.id, note.title, note.body, now()));
-    }
-
-    pub(crate) fn delete(&self, id: i64) {
-        self.0.execute("DELETE FROM notes WHERE id = ?1", (id,));
+    fn has(&self, words: &str) -> bool {
+        let is_in = |text: &str| text.to_lowercase().contains(words);
+        is_in(&self.title) || is_in(&self.body)
     }
 }
 
-fn now() -> i64 {
-    let time = SystemTime::now().duration_since(UNIX_EPOCH);
-    time.unwrap_or_default().as_millis() as i64
+fn all() -> Signal<Vec<Note>> {
+    persisted("notes", Vec::new())
+}
+
+// Without the one that is empty: it is being written, or the app was closed over it.
+pub(crate) fn matching(search: Signal<String>) -> Memo<Vec<Note>> {
+    let notes = all();
+    memo(move || {
+        let words = search.get().to_lowercase();
+        let is_found = |note: &&Note| !note.is_empty() && note.has(&words);
+        notes.with(|notes| notes.iter().filter(is_found).cloned().collect())
+    })
+}
+
+pub(crate) fn find(id: u64) -> Option<Note> {
+    all().with_untracked(|notes| notes.iter().find(|note| note.id == id).cloned())
+}
+
+pub(crate) fn add() -> u64 {
+    let last = all().with_untracked(|notes| notes.iter().map(|note| note.id).max());
+    let id = last.unwrap_or(0) + 1;
+    edit(Note {
+        id,
+        ..Note::default()
+    });
+    id
+}
+
+pub(crate) fn edit(note: Note) {
+    all().update(|notes| {
+        notes.retain(|known| known.id != note.id);
+        notes.insert(0, note);
+    });
+}
+
+pub(crate) fn delete(id: u64) {
+    all().update(|notes| notes.retain(|note| note.id != id));
 }

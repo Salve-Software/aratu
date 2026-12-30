@@ -90,7 +90,13 @@ def bring_what_is_here(*parts):
     """Takes over what differs, also if it is not committed. Its time is that of the copy, by which cargo sees it."""
     here = files_in(ROOT, *parts)
     for name in files_in(TREE, *parts) - here:
-        (TREE / name).unlink()
+        gone = TREE / name
+        gone.unlink()
+        # Cargo takes an empty folder in `crates` for a crate without a manifest.
+        for folder in gone.parents:
+            if folder == TREE or any(folder.iterdir()):
+                break
+            folder.rmdir()
     for name in here:
         there = TREE / name
         if not there.exists() or not filecmp.cmp(ROOT / name, there, shallow=False):
