@@ -393,7 +393,9 @@ The goals beyond the phases:
   the tool (ADR-0142); not tried on a phone yet
 - [x] SDKs of others on Android: an `.aar` or a `.jar`, and what it needs from the repositories of Maven, without
   Gradle (ADR-0151)
-- [ ] A widget of the home screen that has the data of the app, on both phones
+- [x] Widgets of the home screen, described in Rust as the app is, with what it gives them (`aratu-widgets`,
+  ADR-0157); not tried on a phone yet
+- [ ] Buttons in a widget, widgets of the lock screen, and what is shown there while something goes on
 - [ ] Purchases inside the app
 - [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
   that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet

@@ -1,4 +1,4 @@
-# SDKs, widgets and extensions on iOS
+# SDKs and extensions on iOS
 
 An app of Aratu has no project of Xcode. What others made for iPhones, and what only Swift can be, is
 named in its `Cargo.toml`. `aratu run` and `aratu build` put it in the app and sign it, in the order
@@ -7,7 +7,7 @@ that the system asks for. Those for Android are another topic, `aratu docs sdks-
 ```toml
 [package.metadata.aratu.ios]
 frameworks = ["vendor/OneSignal", "vendor/Intercom.xcframework", "vendor/Firebase", "ios/Boats"]
-extensions = ["ios/PushService", "ios/BoatWidget"]
+extensions = ["ios/PushService"]
 files = ["vendor/GoogleService-Info.plist"]
 entitlements = "ios/App.entitlements"
 ```
@@ -85,7 +85,10 @@ import WidgetKit
 
 After `load_framework("Boats").await`, `msg_send![class!(Boats), refresh]` calls it.
 
-## 3. A widget, and other extensions
+## 3. Extensions
+
+A widget of the home screen needs no Swift: `aratu docs widgets`. One that SwiftUI itself draws, and what else
+runs beside an app, is an extension.
 
 An entry of `extensions` is a folder with `.swift` or `.m` files and an `Info.plist`, as a target of
 Xcode has them. Catalogs, pictures and sounds in it go along. The `Info.plist` only has to say of what
@@ -94,7 +97,8 @@ kind it is:
 ```xml
 <plist version="1.0"><dict>
     <key>NSExtension</key><dict>
-        <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>
+        <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).PushService</string>
     </dict>
 </dict></plist>
 ```

@@ -72,8 +72,10 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   `aratu-web`: private ones for a sign-in or a payment, which stop where the app says.
 - **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
   the value that it is given and what it answers. Several of them can be open at once on iOS.
-- **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An
-  SDK is loaded after the first screen, so the app opens as fast as without it.
+- **Widgets.** What the app shows on the home screen of a phone, described in Rust as its screens are, with links
+  to its parts.
+- **SDKs and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An SDK is
+  loaded after the first screen, so the app opens as fast as without it.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the
@@ -303,6 +305,7 @@ small scenes and in the list.
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-push` | notifications that a server sends, through Apple and Firebase |
 | `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
+| `aratu-widgets` | what an app shows on the home screen of a phone |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |

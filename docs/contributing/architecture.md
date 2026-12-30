@@ -37,6 +37,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-push`          | notifications that a server sends                             | notifications, refresh, ui, metal, android |
 | `aratu-refresh`       | what an app does while nobody sees it                         | ui, metal, android   |
+| `aratu-widgets`       | what an app shows on the home screen of a phone               | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
