@@ -61,7 +61,7 @@ use macos as platform;
 
 #[cfg(target_vendor = "apple")]
 #[doc(hidden)]
-pub use apple::load_system_framework;
+pub use apple::{load_system_framework, text_of_framework};
 pub use appointments::{Appointment, appointments, keep_appointments};
 pub use awake::{is_kept_awake, keep_awake};
 pub use contacts::{Contact, pick_contact, pick_contacts, pick_contacts_with};

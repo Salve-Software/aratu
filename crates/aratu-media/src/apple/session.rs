@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::ffi::CStr;
 use std::sync::{Mutex, Once, PoisonError};
 
+use aratu_system::text_of_framework;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
@@ -11,7 +12,7 @@ use objc2::{class, msg_send};
 use objc2_foundation::{NSDictionary, NSError, NSNotification, NSNumber, NSString};
 
 use super::audio_thread::on_audio_thread;
-use super::framework::{load_players, text};
+use super::framework::load_players;
 use crate::session::{News, TellNews};
 
 const NO_OPTIONS: usize = 0;
@@ -58,7 +59,8 @@ fn become_one(category: Category) {
         let session = session();
         let no_error: *mut *mut NSError = std::ptr::null_mut();
         // SAFETY: the session has this method, and the name is one of its categories.
-        let _: Bool = unsafe { msg_send![&*session, setCategory: text(name), error: no_error] };
+        let _: Bool =
+            unsafe { msg_send![&*session, setCategory: text_of_framework(name), error: no_error] };
     }
 }
 
@@ -145,7 +147,7 @@ fn listen_to(name: &CStr, hear: impl Fn(&NSNotification) + 'static) {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
         let _: Retained<AnyObject> = msg_send![
             &*center,
-            addObserverForName: text(name),
+            addObserverForName: text_of_framework(name),
             object: of_any,
             queue: on_its_thread,
             usingBlock: &*hear
@@ -158,7 +160,7 @@ fn number_in(told: &NSNotification, key: &CStr) -> isize {
         return 0;
     };
     let information: &NSDictionary = &information;
-    let key: &NSString = text(key);
+    let key: &NSString = text_of_framework(key);
     // SAFETY: the value of each of these keys is a number.
     let number: Option<Retained<NSNumber>> = unsafe { msg_send![information, objectForKey: key] };
     number.map_or(0, |number| number.as_isize())
