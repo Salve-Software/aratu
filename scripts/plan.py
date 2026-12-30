@@ -27,6 +27,8 @@ SYSTEMS = {
 }
 # Names of folders and files, without their ending, that only one system sees.
 OF_SYSTEM = {"android": "android", "java": "android"} | dict.fromkeys(["apple", "ios", "macos", "uikit", "appkit"], "apple")
+# What is in no app: tests, and the phone without a window that they run in.
+OF_TESTS = {"tests", "headless"}
 OF_KIND = {".java": "android", ".m": "apple", ".metal": "apple", ".swift": "apple"}
 
 # What decides how everything is built or checked.
@@ -165,7 +167,7 @@ def changes_of(files, crates):
             path = pathlib.PurePosixPath(file)
             words = [*path.parts[2:-1], path.name.split(".")[0]]
             system = next((OF_SYSTEM[word] for word in words if word in OF_SYSTEM), OF_KIND.get(path.suffix))
-            found.add(Change(crate, system, "tests" in words))
+            found.add(Change(crate, system, not OF_TESTS.isdisjoint(words)))
     return found
 
 
