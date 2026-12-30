@@ -12,6 +12,7 @@ use crate::{clock, root, screen, spawn, task, timer};
 
 thread_local! {
     static IS_UNSEEN: Cell<bool> = const { Cell::new(false) };
+    static IS_WOKEN: Cell<bool> = const { Cell::new(false) };
     static IS_OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -41,6 +42,7 @@ pub(crate) fn as_unseen<R>(f: impl FnOnce() -> R) -> R {
     IS_UNSEEN.set(true);
     let returned = f();
     IS_UNSEEN.set(false);
+    IS_WOKEN.set(false);
     returned
 }
 
@@ -73,12 +75,21 @@ pub fn is_open() -> bool {
 
 pub(crate) fn set_open(is_open: bool) {
     IS_OPEN.set(is_open);
+    IS_WOKEN.set(false);
+}
+
+/// Returns whether the app was woken to work and has no screen, so that the system may end it as soon as the work is
+/// done. What is to stay is written at once then.
+#[doc(hidden)]
+pub fn works_unseen() -> bool {
+    is_unseen() || IS_WOKEN.get()
 }
 
 /// Calls `wake`, from any thread, when a future can go on, until an app opens on this one. `turn_of_unseen` has
 /// to follow.
 #[doc(hidden)]
 pub fn wake_unseen_by(wake: impl Fn() + Send + Sync + 'static) {
+    IS_WOKEN.set(true);
     task::set_waker(Waker::new(wake));
 }
 

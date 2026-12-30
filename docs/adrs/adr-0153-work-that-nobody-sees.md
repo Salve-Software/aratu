@@ -1,8 +1,8 @@
 # ADR-0153: Work That Nobody Sees
 
 **Status:** Accepted
-**Date:** 2026-12-29
-**Version:** 1.0
+**Date:** 2026-12-29, amended 2026-12-30
+**Version:** 1.1
 
 ---
 
@@ -45,6 +45,11 @@ the same: it asks its server what is new.
 `aratu-ui` runs them on a thread that has no app, with the same timers and the same threads for `background`. Neither
 the renderer nor the fonts are touched. On an iPhone it is the main queue, as the system may open the app in the
 middle of it, and the screen then goes on with the same futures.
+
+### What is kept is written at once
+
+What is `persisted` waits for 0.2 s, so that many changes are written once. The process may end with the work, so
+there it does not wait (version 1.1): before, a change in the last 0.2 s was lost.
 
 ### An open app does it itself
 
