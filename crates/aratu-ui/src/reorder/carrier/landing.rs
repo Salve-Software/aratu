@@ -3,14 +3,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use aratu_layout::Axis;
 use aratu_reactive::batch;
 use aratu_scene::Rect;
 
 use super::{Carrier, Held, LAND, Spot};
 use crate::animation::{spring, spring_then};
-use crate::host::coordinates::window_frame;
-use crate::host::row_places::{axis_of, finish_moving, keep_mounted, row_of, start_of_row};
+use crate::host::row_places::{corner_of_row, finish_moving, keep_mounted, row_of};
 
 impl Carrier {
     pub(super) fn land(&self, held: &Held, speed: Option<[f32; 2]>) {
@@ -44,14 +42,7 @@ impl Carrier {
 
     fn place_to_land(&self, held: &Held) -> Option<[f32; 2]> {
         let spot = self.spot_of(held)?;
-        let element = self.list(spot.list)?.element;
-        let start = start_of_row(element, spot.index)?;
-        let row = row_of(element, held.index).and_then(window_frame);
-        let row = row.filter(|row| row.w > 0.0).or_else(|| element.frame())?;
-        Some(match axis_of(element)? {
-            Axis::Horizontal => [start, row.y],
-            Axis::Vertical => [row.x, start],
-        })
+        corner_of_row(self.list(spot.list)?.element, spot.index)
     }
 
     // What the app does with it there is the app's: the row is seen again if it leaves the item.

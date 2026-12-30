@@ -6,7 +6,8 @@ use aratu_shell::{Appearance, Pointer};
 use super::in_window;
 use crate::host::{flush, gestures};
 use crate::{
-    Element, Headless, Signal, column, list, mount, row, signal, sleep, spawn, text, variable_list,
+    Element, Headless, Signal, column, list, list_of, mount, row, signal, sleep, spawn, text,
+    variable_list,
 };
 
 const ROW: f32 = 40.0;
@@ -329,6 +330,56 @@ fn a_row_lands_without_a_jump() {
         shelf.app.advance(1.0 / 120.0);
         assert_eq!(shelf.top_of(1), 50.0 + 2.0 * ROW);
     }
+}
+
+#[test]
+fn a_row_with_margins_is_lifted_and_lands_without_a_jump() {
+    let at_the_right = 300.0 - 10.0 - 6.0;
+    expect_no_jump_with_margins(false, column, 6.0);
+    expect_no_jump_with_margins(true, column, at_the_right);
+}
+
+fn expect_no_jump_with_margins(is_app_mirrored: bool, around: fn() -> Element, left: f32) {
+    let items = signal((0..6).collect::<Vec<u32>>());
+    let mut app = Headless::new(300.0, 400.0, 3.0, move || {
+        let row = |id: Signal<u32>| {
+            let mark = row().size(10.0, 10.0).background(move || mark(id.get()));
+            row().height(48.0).margin(6.0).background(NIGHT).child(mark)
+        };
+        let rows = list_of(items, |id| *id, row);
+        let rows = rows.reorderable(move |from, to| items.move_item(from, to));
+        around().fill().child(rows.fill())
+    });
+    let place = |app: &Headless| {
+        let scene = app.scene();
+        let layers = scene.order().iter().map(|layer| &scene[*layer]);
+        let mut places = layers.flat_map(|layer| {
+            let quads = layer.quads.rects().iter().zip(layer.quads.styles());
+            let own = quads.filter(|(rect, style)| rect.w > 0.0 && style.fill == mark(1));
+            let seen = own.filter(|_| layer.opacity() > 0.0);
+            seen.map(|(rect, _)| in_window(layer, *rect))
+        });
+        let place = places.next().expect("a mark");
+        assert!(places.next().is_none(), "it is seen once");
+        [place.x, place.y]
+    };
+    Headless::set_right_to_left(is_app_mirrored);
+    app.settle();
+    assert_eq!(place(&app), [left, 66.0]);
+    app.press([150.0, 90.0]);
+    app.advance(0.8);
+    assert_eq!(place(&app), [left, 66.0], "it stays there as it lifts");
+    app.move_finger([150.0, 200.0], 0.2);
+    app.lift();
+    let mut before = place(&app);
+    for _ in 0..120 {
+        app.advance(1.0 / 120.0);
+        let now = place(&app);
+        let is_near = (0..2).all(|side| (now[side] - before[side]).abs() < 4.0);
+        assert!(is_near, "from {before:?} to {now:?}");
+        before = now;
+    }
+    assert_eq!(before, [left, 186.0]);
 }
 
 #[test]

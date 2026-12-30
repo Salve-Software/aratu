@@ -103,6 +103,15 @@ impl Host {
         Some(node)
     }
 
+    fn room_with_margins_of(&self, row: NodeRef) -> Option<Rect> {
+        let frame = self.frame_for_app(self.window_frame(row)?);
+        let [left, top, ..] = self.nodes.tree.rect(row.node);
+        let [right, bottom] = self.nodes.tree.end(row.node);
+        let is_laid_out = right.is_finite() && bottom.is_finite();
+        let room = Rect::new(frame.x - left, frame.y - top, right, bottom);
+        Some(if is_laid_out { room } else { frame })
+    }
+
     fn row_places(&self, list: NodeRef) -> Option<RowPlaces<'_>> {
         let frame = self.frame_for_app(self.window_frame(list)?);
         let index = self.panes.of_node.get(list.node)?;
@@ -143,7 +152,7 @@ pub(crate) fn ground_of(row: NodeRef) -> Option<Ground> {
     let behind = read(|host| host.color_behind(Some(row.node)));
     let behind = behind.over(untrack(window_color));
     read(|host| {
-        let whole = host.frame_for_app(host.window_frame(row)?);
+        let whole = host.room_with_margins_of(row)?;
         let card = host.card_in(row.node).map(|card| host.node_ref(card));
         let around = card.and_then(|card| host.window_frame(card));
         let around = around.map(|around| host.frame_for_app(around));
@@ -166,11 +175,21 @@ pub(crate) fn row_count(list: ElementRef) -> usize {
     of_list(list, |places| places.rows.heights.count()).unwrap_or(0)
 }
 
-pub(crate) fn start_of_row(list: ElementRef, index: usize) -> Option<f32> {
-    of_list(list, |places| {
+pub(crate) fn corner_of_row(list: ElementRef, index: usize) -> Option<[f32; 2]> {
+    let list = list.target()?;
+    read(|host| {
+        let places = host.row_places(list)?;
+        let rows = host.window_frame(host.node_ref(places.rows.spacer))?;
+        let Rect { x, y, .. } = host.frame_for_app(rows);
         let is_there = index < places.rows.heights.count();
-        is_there.then(|| places.start_of(index) as f32)
-    })?
+        is_there.then(|| {
+            let start = places.start_of(index) as f32;
+            match places.axis {
+                Axis::Horizontal => [start, y],
+                Axis::Vertical => [x, start],
+            }
+        })
+    })
 }
 
 pub(crate) fn under_copy(list: ElementRef, index: usize, copy: Rect) -> Option<UnderCopy> {
