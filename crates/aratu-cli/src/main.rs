@@ -22,6 +22,7 @@ mod output;
 mod project;
 mod push;
 mod refresh;
+mod report;
 mod rough_location;
 mod run;
 mod session;
@@ -191,6 +192,7 @@ enum Destination {
 }
 
 fn main() -> ExitCode {
+    report::tell_of_own_panics();
     let done = match order::linker() {
         Some(linker) => order::link(&linker),
         None => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),

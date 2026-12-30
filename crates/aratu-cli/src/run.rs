@@ -14,6 +14,7 @@ use crate::device::{self, Device};
 use crate::launch::Color;
 use crate::output::{error, status, warn};
 use crate::project::Project;
+use crate::report::Report;
 use crate::session::{AppEvent, Session};
 use crate::watch::watch;
 
@@ -66,6 +67,7 @@ pub(crate) fn run(project: Project, devices: &[String], once: bool) -> Result<()
         events: received,
         saved: Vec::new(),
         saved_at: Instant::now(),
+        report: None,
     };
     while reloader.step().is_continue() {}
     Ok(())
@@ -77,6 +79,7 @@ struct Reloader {
     events: Receiver<Event>,
     saved: Vec<PathBuf>,
     saved_at: Instant,
+    report: Option<Report>,
 }
 
 impl Reloader {
@@ -99,8 +102,13 @@ impl Reloader {
         match event {
             Event::App(number, event) => self.handle_app(number, event),
             Event::Typed(line) => {
-                if line.trim() == "i" {
-                    self.sessions.iter_mut().for_each(Session::toggle_inspector);
+                match line.trim() {
+                    "i" => self.sessions.iter_mut().for_each(Session::toggle_inspector),
+                    "b" => self.report.take().map_or_else(
+                        || status("Nothing", "broke in Aratu that is not reported"),
+                        Report::open,
+                    ),
+                    _ => {}
                 }
                 ControlFlow::Continue(())
             }
@@ -160,6 +168,11 @@ impl Reloader {
             AppEvent::Message(FromApp::Failed(reason)) => error(reason),
             AppEvent::Message(FromApp::Selected(element)) => status("Selected", element),
             AppEvent::Message(FromApp::Session(_)) => {}
+            AppEvent::Message(FromApp::Broke(crash)) => {
+                let report = Report::new(crash, &session.device, &self.project);
+                report.offer();
+                self.report = Some(report);
+            }
             AppEvent::Message(FromApp::Backgrounds(colors)) => {
                 let has_its_own = self.project.ios_info.contains_key("UILaunchScreen");
                 let is_checked = match session.device {

@@ -4,6 +4,7 @@
 #![expect(unsafe_code, reason = "loads the new versions of the app")]
 
 mod client;
+mod crash;
 mod inspector;
 mod problem;
 mod replay;
