@@ -34,6 +34,8 @@ ORDER = pathlib.Path("crates/aratu-cli/src/order/android.txt")
 # In per cent. A build with other code in it moves a screen by up to 2.6, and all of them by 0.7. The cycles of a cold
 # frame move by up to 10.
 LIMITS = {"screen": 3.0, "cold": 10.0, "all": 1.0, "app": 0.5, "order": -10.0}
+# In per cent too. The same program moves some painted screens by 1.5 from one run to the next, on the machines of GitHub.
+DOUBTFUL = 1.0
 WHY = re.compile(r"^Costs: *(\S.*)$", re.MULTILINE)
 DUMP = re.compile(r"^desc: Trigger: Client Request: (.*)$", re.MULTILINE)
 # Not `summary`, which also has what other threads did since they began.
@@ -146,8 +148,20 @@ def counted(program, words):
 
 
 def frames(before, now, words):
-    was = counted(before, words) if before else {}
-    return [Row("screen", *name, was.get(name), count) for name, count in sorted(counted(now, words).items())]
+    was, found = counted(before, words) if before else {}, counted(now, words)
+    doubtful = doubtful_screens(was, found)
+    if doubtful:
+        was, found = least(was, counted(before, doubtful)), least(found, counted(now, doubtful))
+    return [Row("screen", *name, was.get(name), count) for name, count in sorted(found.items())]
+
+
+def doubtful_screens(was, found):
+    """The names of the screens that seem to cost more, to be counted again."""
+    return sorted({name[1] for name, count in found.items() if name in was and count > was[name] * (1 + DOUBTFUL / 100)})
+
+
+def least(counts, again):
+    return {name: min(count, again.get(name, count)) for name, count in counts.items()}
 
 
 def cold_frames(before, now, words):

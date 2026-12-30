@@ -78,7 +78,8 @@ class Plans(unittest.TestCase):
         self.assertEqual(self.planned("crates/aratu-surfaces/src/lib.rs")[1], {"frames": ""}, "all are painted with it")
 
     def test_a_test_makes_nothing_dearer(self):
-        for file in ("crates/aratu-ui/src/tests/rows.rs", "crates/aratu-ui/src/tests.rs", "crates/aratu-ui/tests/a.rs"):
+        for name in ("src/tests/rows.rs", "src/tests.rs", "tests/a.rs", "src/headless/pictures.rs", "src/headless.rs"):
+            file = f"crates/aratu-ui/{name}"
             parts, costs, _ = self.planned(file)
             self.assertEqual((costs, "test-ui" in parts, "app-android" in parts), ({}, True, False), file)
 

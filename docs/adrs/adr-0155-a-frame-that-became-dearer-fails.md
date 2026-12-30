@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -64,6 +64,13 @@ it is depends on all that was asked for earlier, since glibc raises its limit fo
 
 The limit is set for both sides now, so that each block above 128 KB comes from the system. The same frame has 13.0%
 less then. For four other screens the two ways are 1.2 to 2.2% apart, and for the rest less than 0.7%.
+
+### Twice, if in doubt (version 1.4)
+
+On the machines of GitHub the same program moves some painted screens by 1.5% from one run to the next, up or down. A
+branch failed with 3.0% for a letter in a field, where the very same code had taken 1.5% more the day before. Which of
+the numbers a run finds is not known: on an emulator for ARM they were the same each time, also with the clock moved.
+So a screen that seems to cost 1% more is counted again on both sides, and the least of the two counts is taken.
 
 ### Past 3% for one screen, and 1% for all
 

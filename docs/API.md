@@ -226,7 +226,7 @@ image(ImageSource::url(photo))
 - `enum ImageState { Loading, Shown, Failed }`: Whether an image is there, as `image_state` tells.
 - `preload_image(source: impl Into<ImageSource>, size: [f32; 2])`: Loads an image before anything shows it, such as that of the next page, for a box of `size` points. An element that shows it then has it at once.
 - `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
-- `struct Material { kind: MaterialKind, tint: Option<Rgba>, group: Option<GlassGroup>, is_interactive: bool }`: What the system shows behind its bars, menus and sheets, made of what is under it.
+- `struct Material { kind: MaterialKind, tint: Option<Rgba>, group: Option<GlassGroup>, is_interactive: bool }`: What the system shows behind its bars, menus and sheets, made of what is under it. An app takes one of its constants and changes that, as a version may give it more parts.
 - `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`
 - `.tint(color: Rgba)`: Gives it a color. Over a blur the color is painted, so it has to let some of it through.
 - `.group(group: GlassGroup)`: Puts glass in a group, which is painted where its lowest glass is. Only iOS 26 and macOS 26 have them.

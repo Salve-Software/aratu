@@ -37,6 +37,7 @@ impl GlassGroup {
 }
 
 /// What the system shows behind its bars, menus and sheets, made of what is under it.
+/// An app takes one of its constants and changes that, as a version may give it more parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Material {
     pub kind: MaterialKind,
