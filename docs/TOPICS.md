@@ -196,7 +196,8 @@ What is spawned while a screen is described ends with the screen, and in an `eff
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again.
+`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
+a database does, `aratu docs libraries` has a thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
@@ -409,7 +410,7 @@ out by itself is not in the file and is another one each time: a random number, 
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
 Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
-one of the user. A thread of `std::thread` knows nothing of a test.
+one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs libraries` says what it needs.
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone

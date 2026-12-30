@@ -10,11 +10,12 @@ use aratu_shell::driver::Driver;
 use aratu_shell::{App, Appearance, Input, Insets, Pointer, Preferences, TracePoint, View, Waker};
 
 use crate::host::{access, testing};
+use crate::root::is_opening;
 use crate::screen::ScreenApp;
 use crate::{
     Curve, Element, Node, Rgba, Transition, after, after_or_at_end, animate, column, element_ref,
-    is_opening, list, on_back, on_cleanup, on_link, prefers_reduced_motion, row, saved, scroll,
-    show, signal, spawn, text, timer, unowned,
+    list, on_back, on_cleanup, on_link, prefers_reduced_motion, row, saved, scroll, show, signal,
+    spawn, text, timer, unowned,
 };
 
 const VIEW: View = View {

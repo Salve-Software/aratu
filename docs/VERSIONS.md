@@ -13,6 +13,8 @@ published version, 0.1.0.
 - **What an app has kept on a phone.** `saved`, `persisted`, `secret` and a database are read by the
   next version of the framework as they were left.
 
+A library for apps can count on the same: `aratu docs libraries`.
+
 The other crates (`aratu-ui`, `aratu-render` and so on) are there because `aratu` needs them. They
 change in any version, and so do the items marked `#[doc(hidden)]`.
 
