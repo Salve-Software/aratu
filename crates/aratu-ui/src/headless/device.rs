@@ -5,14 +5,15 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use std::{env, fs, process};
 
 use super::Headless;
-use crate::background;
-use crate::clock;
+use crate::of_tests::OfTests;
 use crate::system::{System, system};
+use crate::{background, clock, timer};
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
@@ -22,6 +23,8 @@ enum Copied {
     Text { plain: String, html: Option<String> },
     Image(PathBuf),
 }
+
+static IS_ANY_DISK_SLOW: OfTests = OfTests::new();
 
 thread_local! {
     static FOLDER: RefCell<Folder> = RefCell::default();
@@ -86,12 +89,15 @@ pub(crate) fn set_folder_for_work(folder: Option<Folder>) {
 
 /// Returns whether what a headless app reads from the disk comes later than the first frame.
 pub fn has_slow_disk() -> bool {
-    HAS_SLOW_DISK.get()
+    IS_ANY_DISK_SLOW.is_on() && HAS_SLOW_DISK.get()
 }
 
-/// Sets whether the disk of the headless apps of this thread is slow.
-pub fn set_slow_disk(is_slow: bool) {
-    HAS_SLOW_DISK.set(is_slow);
+pub(crate) fn hold_back() -> Option<Receiver<()>> {
+    has_slow_disk().then(|| {
+        let (until_dropped, held_back) = channel();
+        timer::at(clock::now(), move || drop(until_dropped));
+        held_back
+    })
 }
 
 /// Returns the text on the clipboard of the phone of a headless app.
@@ -150,8 +156,15 @@ pub(super) fn wipe() {
 }
 
 impl Headless {
+    /// Has what a `FirstAnswer` waits for come after the first frame, as on a phone with a slow disk, in the apps that
+    /// this thread opens from then on.
+    pub fn set_slow_disk(is_slow: bool) {
+        IS_ANY_DISK_SLOW.turn_on();
+        HAS_SLOW_DISK.set(is_slow);
+    }
+
     /// Returns the folder that stands for the disk of the phone, empty at first. The directories of
-    /// `system` and the databases are in it, and it is deleted with the app.
+    /// `system` are in it, and it is deleted with the app.
     pub fn directory() -> PathBuf {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let make = || {

@@ -240,7 +240,7 @@ fn address(object: &AnyObject) -> usize {
     std::ptr::from_ref(object).addr()
 }
 
-fn is_on(touch: &AnyObject, view: &View) -> bool {
+pub(super) fn is_on(touch: &AnyObject, view: &View) -> bool {
     // SAFETY: a `UITouch`, whose `view` is a `UIView` or nothing.
     let touched: Option<Retained<View>> = unsafe { msg_send![touch, view] };
     touched.as_deref() == Some(view)

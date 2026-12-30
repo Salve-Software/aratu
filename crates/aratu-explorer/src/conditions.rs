@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use aratu_ui::{Headless, net, set_slow_disk};
+use aratu_ui::{Headless, net};
 use serde_json::Value;
 
 const SECONDS_TO_ANSWER: u64 = 4;
@@ -48,7 +48,7 @@ impl Conditions {
     pub(crate) fn begin(&self) {
         let delay = if self.is_late() { SECONDS_TO_ANSWER } else { 0 };
         net::delay_answers(Duration::from_secs(delay));
-        set_slow_disk(*self == Self::SlowDisk);
+        Headless::set_slow_disk(*self == Self::SlowDisk);
     }
 
     // Once it is open, for the requests that it began with have not arrived yet.
@@ -98,7 +98,7 @@ impl Conditions {
             Self::SlowServer | Self::LateFailure => Some(format!(
                 "aratu::net::delay_answers(std::time::Duration::from_secs({SECONDS_TO_ANSWER}));"
             )),
-            Self::SlowDisk => Some("aratu::database::delay_first_rows();".into()),
+            Self::SlowDisk => Some("Headless::set_slow_disk(true);".into()),
             _ => None,
         }
     }

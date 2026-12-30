@@ -9,6 +9,15 @@ use crate::built::Projects;
 use crate::output::status;
 use crate::project::{check_identifier_for_both, default_identifier, title_of};
 
+macro_rules! of_starter {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!("../../../examples/starter/", $name)),
+        )
+    };
+}
+
 const IN_A_BRANCH: &str = "-dev";
 const FILES: [(&str, &str); 4] = [
     (
@@ -25,19 +34,18 @@ const FILES: [(&str, &str); 4] = [
     ),
     ("icon.svg", include_str!("../templates/project/icon.svg")),
 ];
-const CODE: [(&str, &str); 3] = [
-    (
-        "src/lib.rs",
-        include_str!("../../../examples/starter/src/lib.rs"),
-    ),
-    (
-        "src/main.rs",
-        include_str!("../../../examples/starter/src/main.rs"),
-    ),
-    (
-        "src/tests.rs",
-        include_str!("../../../examples/starter/src/tests.rs"),
-    ),
+const CODE: [(&str, &str); 11] = [
+    of_starter!("src/lib.rs"),
+    of_starter!("src/main.rs"),
+    of_starter!("src/tests.rs"),
+    of_starter!("src/welcome.rs"),
+    of_starter!("src/welcome/movement.rs"),
+    of_starter!("src/welcome/blade.svg"),
+    of_starter!("src/welcome/blade_dark.svg"),
+    of_starter!("src/welcome/finger.svg"),
+    of_starter!("src/welcome/finger_dark.svg"),
+    of_starter!("src/welcome/palm.svg"),
+    of_starter!("src/welcome/palm_dark.svg"),
 ];
 
 pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
@@ -138,10 +146,49 @@ mod tests {
         for (name, _) in CODE {
             assert!(!read(name).to_lowercase().contains("starter"), "{name}");
         }
-        assert!(read("src/lib.rs").contains("title(\"Low Tide\")"));
+        assert!(read("src/lib.rs").contains("screen(\"Low Tide\")"));
         assert!(read("src/main.rs").contains("low_tide::run()"));
         assert!(read("AGENTS.md").starts_with("# Working on Low Tide\n"));
         fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_new_project_has_all_files_of_the_example() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/starter");
+        let mut there = BTreeSet::new();
+        let mut folders = vec![example.join("src")];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).expect("a folder").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if entry.file_name() != ".DS_Store" {
+                    let name = path.strip_prefix(&example).expect("a file of the example");
+                    there.insert(name.to_string_lossy().into_owned());
+                }
+            }
+        }
+        let written: BTreeSet<_> = CODE.iter().map(|(name, _)| (*name).to_owned()).collect();
+        assert_eq!(written, there);
+    }
+
+    #[test]
+    fn a_new_project_opens_in_the_color_that_it_has() {
+        let manifest = FILES.iter().find(|(name, _)| *name == "Cargo.toml");
+        let (_, manifest) = manifest.expect("a manifest");
+        let (_, code) = CODE[0];
+        for (setting, field) in [("background", "Rgba"), ("dark-background", "Some(Rgba")] {
+            let line = manifest.lines().find_map(|line| {
+                let color = line.strip_prefix(setting)?.strip_prefix(" = \"#")?;
+                color.strip_suffix('"')
+            });
+            let color = line.expect("a color of the launch");
+            let written = format!(
+                "{}: {field}::hex(0x{color})",
+                setting.replace("dark-", "dark_")
+            );
+            assert!(code.contains(&written), "{written}");
+        }
     }
 
     #[test]

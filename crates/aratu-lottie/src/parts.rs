@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use aratu_vector::bounds::intersection;
 use aratu_vector::{Affine, Item};
 
-use crate::model::{Movie, NameId};
+use crate::model::Movie;
 use crate::paint::Painter;
 use crate::pictures::{Look, Pictures};
 use crate::span::Span;
 use crate::split::split;
 use crate::sprite::Sprite;
 use crate::stage::Stage;
+use crate::ways::Rule;
 
 const MOST_STEPS: usize = 512;
 const MOMENTS: u16 = 48;
@@ -97,7 +98,7 @@ fn opacity_of(item: &Item) -> f32 {
 }
 
 impl Parts {
-    pub(crate) fn new(movie: Arc<Movie>, played: [f32; 2], rules: Vec<NameId>) -> Self {
+    pub(crate) fn new(movie: Arc<Movie>, played: [f32; 2], rules: Vec<Rule>) -> Self {
         let [first, end] = played;
         let last = (end - FROM_THE_LAST_MOMENT_TO_THE_END).max(first);
         let (mut stage, nodes) = Stage::new(movie, [first, last], rules);

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use aratu_fonts::{FaceId, FontSource, PathCommand, Platform};
 use aratu_scene::{Image, Rgba, Scene};
 
-use super::{STYLE, glyphs, inks, sized, with_every_font, with_pictures};
+use super::{STYLE, glyphs, inks, sized, with_every_font};
 use crate::{Ink, TextStyle, TextSystem, Weight};
 
 #[test]
@@ -122,7 +122,7 @@ fn a_letter_no_font_has_is_looked_for_once() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_letter_that_asks_for_color_has_it() {
-    let mut system = with_pictures();
+    let mut system = super::with_pictures();
     let mut scene = Scene::new();
     let mut is_in_color = |text: &str| {
         let paragraph = system.paragraph(text, STYLE);

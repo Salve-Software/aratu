@@ -7,9 +7,9 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{MainThreadOnly, class, define_class, extern_protocol, msg_send};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
-use objc2_foundation::NSArray;
 #[cfg(hosted)]
 use objc2_foundation::NSString;
+use objc2_foundation::{NSArray, NSSet};
 use objc2_quartz_core::CABasicAnimation;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
@@ -18,7 +18,7 @@ use super::hosted::{self, Around};
 use super::keyboard_row::KeyboardRow;
 #[cfg(hosted)]
 use super::status_bar;
-use super::{Responder, VIEW, View, app_of, bars, editor, menu, pen};
+use super::{Responder, VIEW, View, app_of, bars, drags, editor, menu, pen};
 use crate::clock::instant;
 #[cfg(hosted)]
 use crate::host::AppState;
@@ -186,7 +186,9 @@ define_class!(
         fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
             let turn = app_of(self).begin_turn();
             let at = [point.x, point.y].map(|at| at as f32);
-            let view = turn.and_then(|_turn| ask_host(|host| host.native_view_at(at)).flatten());
+            let view = turn.and_then(|_turn| {
+                ask_host(|host| host.native_view_at(at).or_else(|| host.glass_at(at))).flatten()
+            });
             let hit = view.and_then(|(view, at)| view.hit(at, event));
             // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
             hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })
@@ -375,6 +377,7 @@ pub(super) struct ViewState {
     pub(super) row: KeyboardRow,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
+    touches_on_glass: RefCell<Vec<Retained<AnyObject>>>,
     #[cfg(hosted)]
     pub(super) around: Around,
 }
@@ -396,6 +399,7 @@ impl AratuView {
         // SAFETY: `touches` is an `NSSet` of `UITouch`.
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
         for touch in &touches {
+            self.note_touch_on_glass(&touch, phase);
             let finger = self.finger_number(std::ptr::from_ref(&*touch).addr(), phase);
             let draws = || ask_host(|host| host.follows_closely(finger)) == Some(true);
             if let Some(event) = event.filter(|_| phase == TouchPhase::Moved && draws()) {
@@ -417,6 +421,39 @@ impl AratuView {
                 time: instant(time),
             };
             with_host(|host| host.touch(touch));
+        }
+    }
+
+    fn note_touch_on_glass(&self, touch: &Retained<AnyObject>, phase: TouchPhase) {
+        let mut on_glass = self.ivars().touches_on_glass.borrow_mut();
+        match phase {
+            TouchPhase::Began if !drags::is_on(touch, self) => on_glass.push(touch.clone()),
+            TouchPhase::Began | TouchPhase::Moved => {}
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                let is_other = |other: &Retained<AnyObject>| {
+                    Retained::as_ptr(other) != Retained::as_ptr(touch)
+                };
+                on_glass.retain(is_other);
+            }
+        }
+    }
+
+    // UIKit gives a touch to the view that it began on until its end, also once that has left the window
+    // and nothing is around it any more.
+    pub(super) fn cancel_touches_on_glass_that_left(&self) {
+        let on_glass = self.ivars().touches_on_glass.borrow().clone();
+        for touch in on_glass {
+            // SAFETY: a `UITouch`, whose `view` is a `UIView` or nothing, which has `window`.
+            let window: Option<Retained<AnyObject>> = unsafe {
+                let view: Option<Retained<View>> = msg_send![&*touch, view];
+                view.and_then(|view| msg_send![&*view, window])
+            };
+            if window.is_none() {
+                let gone = NSSet::from_retained_slice(&[touch]);
+                let event = Option::<&AnyObject>::None;
+                // SAFETY: this view has it, with a set of `UITouch`.
+                let _: () = unsafe { msg_send![self, touchesCancelled: &*gone, withEvent: event] };
+            }
         }
     }
 

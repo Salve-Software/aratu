@@ -191,10 +191,9 @@ enum Destination {
 }
 
 fn main() -> ExitCode {
-    let done = match (order::linker(), sqlite::linker()) {
-        (Some(linker), _) => order::link(&linker),
-        (None, Some(linker)) => sqlite::link(&linker),
-        (None, None) => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
+    let done = match order::linker() {
+        Some(linker) => order::link(&linker),
+        None => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
     };
     match done {
         Ok(code) => code,

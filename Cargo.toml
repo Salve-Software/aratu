@@ -21,7 +21,6 @@ aratu-charts = { path = "crates/aratu-charts" }
 aratu-codes = { path = "crates/aratu-codes" }
 aratu-components = { path = "crates/aratu-components" }
 aratu-damage = { path = "crates/aratu-damage" }
-aratu-database = { path = "crates/aratu-database" }
 aratu-dev = { path = "crates/aratu-dev" }
 aratu-dylib = { path = "crates/aratu-dylib" }
 aratu-explorer = { path = "crates/aratu-explorer" }

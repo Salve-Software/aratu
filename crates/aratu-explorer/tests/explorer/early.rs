@@ -1,9 +1,15 @@
 //! What the explorer says of an app that tells that there is nothing before it knows.
 
-use aratu_database::Database;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::{fs, thread};
+
 use aratu_explorer::{Explorer, Report, Rule};
 use aratu_ui::net::{Response, respond_with};
-use aratu_ui::{Element, Error, Signal, fetch, measured_list, show, signal, spawn, text};
+use aratu_ui::{
+    Element, Error, FirstAnswer, Headless, Signal, fetch, listen, measured_list, show, signal,
+    spawn, text, work_guard,
+};
 
 use crate::{open, page, plain_button, title};
 
@@ -107,19 +113,38 @@ fn what_a_long_list_pushes_out_of_sight_is_not_taken_for_gone() {
     assert!(report.findings.is_empty(), "{report}");
 }
 
+fn read_on_a_thread(file: PathBuf, answered: impl Fn(Vec<String>) + Copy + 'static) {
+    let later = listen(answered);
+    let first = FirstAnswer::new();
+    let (awaited, sender, guard) = (Arc::clone(&first), later.clone(), work_guard());
+    thread::spawn(move || {
+        let lines = fs::read_to_string(file).unwrap_or_default();
+        if let Err(lines) = awaited.offer(lines.lines().map(String::from).collect()) {
+            sender.send(lines);
+        }
+        drop(guard);
+    });
+    if let Some(lines) = first.wait(|lines| later.send(lines)) {
+        answered(lines);
+    }
+}
+
 fn notes(is_patient: bool) -> Element {
-    let tables = &["CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"];
-    let database = Database::open("notes.db", tables);
-    let titles = database.live::<String, _>("SELECT title FROM notes", ());
+    let folder = Headless::directory();
+    fs::create_dir_all(&folder).expect("the disk of a test");
+    let file = folder.join("notes.txt");
+    let (titles, is_read) = (signal(Vec::<String>::new()), signal(false));
+    read_on_a_thread(file.clone(), move |lines| {
+        titles.set(lines);
+        is_read.set(true);
+    });
     let add = move || {
-        drop(database.execute("INSERT INTO notes (title) VALUES ('Milk')", ()));
+        titles.update(|titles| titles.push("Milk".into()));
+        fs::write(&file, titles.with(|titles| titles.join("\n"))).expect("the disk of a test");
     };
     let is_empty = move || {
-        if is_patient {
-            titles.is_empty()
-        } else {
-            titles.with(Vec::is_empty)
-        }
+        let is_known = is_read.get() || !is_patient;
+        is_known && titles.with(Vec::is_empty)
     };
     let count = move || match titles.with(Vec::len) {
         0 => String::new(),
@@ -143,7 +168,7 @@ fn a_list_that_is_called_empty_before_the_disk_was_read_is_told() {
                assert!(app.find(\"No notes yet\").is_none(), \"nobody knows that yet\");\n}";
     assert!(found.test.contains(end), "{report}");
     assert!(
-        found.test.contains("aratu::database::delay_first_rows();"),
+        found.test.contains("Headless::set_slow_disk(true);"),
         "{report}"
     );
     let report = told(|| open(|| notes(true)));

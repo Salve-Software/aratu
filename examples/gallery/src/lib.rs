@@ -9,8 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aratu::{
-    Align, Appearance, Config, Element, Error, Fit, Icon, ImageSource, Insets, Material, Rgba,
-    Role, Spring, Stack, column, icon, image, list, row, safe_area, set_appearance, stack, text,
+    Align, Appearance, Config, Element, Error, Fit, GlassGroup, Icon, ImageSource, Insets,
+    Material, Rgba, Role, Spring, Stack, column, icon, image, list, row, safe_area, set_appearance,
+    stack, text,
 };
 use support::{Arguments, script};
 
@@ -29,6 +30,7 @@ const GAP: f32 = 3.0;
 const ROW_HEIGHT: f32 = 124.0;
 const BAR_HEIGHT: f32 = 52.0;
 const BUTTON_SIDE: f32 = 44.0;
+const GAP_OF_GLASS: f32 = 16.0;
 const MAX_ZOOM: f32 = 5.0;
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(800);
 
@@ -135,12 +137,13 @@ fn grid(nav: Stack<Screen>, pictures: Vec<ImageSource>) -> Element {
 }
 
 fn viewer(nav: Stack<Screen>, number: usize, picture: ImageSource) -> Element {
+    let glass = Material::GLASS.group(GlassGroup::new(GAP_OF_GLASS));
     let back = row()
         .size(BUTTON_SIDE, BUTTON_SIDE)
         .radius(BUTTON_SIDE / 2.0)
         .center()
         .background(BAR_COLOR)
-        .material(Material::GLASS)
+        .material(glass.interactive())
         .accessibility_label("Back")
         .on_tap(move || {
             nav.pop();
@@ -150,6 +153,14 @@ fn viewer(nav: Stack<Screen>, number: usize, picture: ImageSource) -> Element {
         .font_size(17.0)
         .bold()
         .color(TEXT_COLOR);
+    let title = row()
+        .height(BUTTON_SIDE)
+        .padding_edges(Insets::horizontal(16.0))
+        .radius(BUTTON_SIDE / 2.0)
+        .center()
+        .background(BAR_COLOR)
+        .material(glass)
+        .child(title);
     let hint = text("Pinch, tap twice, or swipe back")
         .font_size(13.0)
         .color(MUTED_COLOR);

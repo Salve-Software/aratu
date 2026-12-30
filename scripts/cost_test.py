@@ -31,7 +31,7 @@ class Costs(unittest.TestCase):
         self.git("init", "--quiet", "--initial-branch=main")
         self.write("scripts/cost.py", SCRIPT.read_text())
         self.write(".gitignore", "target\n")
-        for name in ("kept.rs", "changed.rs", "gone.rs"):
+        for name in ("kept.rs", "changed.rs", "gone.rs", "crates/kept/lib.rs", "crates/gone/src/lib.rs"):
             self.write(name, "fn a() {}\n")
         self.git("add", "--all")
         self.git("commit", "--quiet", "--message", "feat: begin")
@@ -41,7 +41,7 @@ class Costs(unittest.TestCase):
 
     def write(self, name, text):
         file = self.folder / name
-        file.parent.mkdir(exist_ok=True)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
     def git(self, *arguments):
@@ -65,10 +65,25 @@ class Costs(unittest.TestCase):
         self.assertEqual(self.judge(*rows)[0], 0)
 
     def test_many_screens_that_cost_a_little_more_fail_together(self):
-        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(9)]
+        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(20)]
         code, printed = self.judge(*rows)
         self.assertEqual(code, 1)
         self.assertIn("| Aratu alone | All screens, in the mean |  |  |  | **+1.5%** |", printed)
+
+    def test_a_few_screens_are_judged_one_by_one(self):
+        rows = [("screen", "nothing", f"screen {at}", "10", 1000, 1015) for at in range(19)]
+        self.assertEqual(self.judge(*rows)[0], 0)
+
+    def test_a_pull_request_is_told_only_what_costs_more(self):
+        base = self.git("rev-parse", "HEAD")
+        rows = [self.cost.Row("screen", "nothing", name, "10", 1000, now) for name, now in (("a list", 1_050), ("a map", 1_000))]
+        dearer = self.cost.comment([row for row in rows if row.is_past], [], base)
+        self.assertTrue(dearer.startswith(self.cost.MORE))
+        self.assertIn("| Aratu alone | a list | 10 | 1,000 | 1,050 | **+5.0%** |", dearer)
+        self.assertNotIn("a map", dearer)
+        self.assertIn("a commit says why it has to", dearer)
+        self.assertIn("say why: a list has links.", self.cost.comment(rows[:1], ["a list has links"], base))
+        self.assertTrue(self.cost.comment([], [], base).startswith(self.cost.NO_MORE))
 
     def test_a_commit_may_say_why(self):
         dearer = ("app", "Android", "A small app", "", 3_900_000, 3_950_000)
@@ -87,6 +102,23 @@ class Costs(unittest.TestCase):
         code, printed = self.judge(("screen", "surfaces", "a map moves", "10", "", "500"))
         self.assertEqual((code, "| 500 | new |" in printed), (0, True))
 
+    def test_a_screen_that_seems_to_cost_more_is_counted_again(self):
+        slow, steady = ("nothing", "a list scrolls", "10"), ("nothing", "a text", "10")
+        counts = {
+            "before": [{slow: 100.0, steady: 50.0}, {slow: 100.5}],
+            "now": [{slow: 103.0, steady: 50.1}, {slow: 100.2}],
+        }
+        asked = []
+
+        def counted(program, words):
+            asked.append((program, words))
+            return counts[program].pop(0)
+
+        self.cost.counted = counted
+        rows = self.cost.frames("before", "now", [])
+        self.assertEqual([(row.what, row.before, row.now) for row in rows], [("a list scrolls", 100.0, 100.2), ("a text", 50.0, 50.1)])
+        self.assertEqual(asked[2:], [("before", ["a list scrolls"]), ("now", ["a list scrolls"])])
+
     def test_the_total_of_a_dump_is_the_one_at_its_end(self):
         self.assertEqual(self.cost.told(DUMP), (("nothing", "a list scrolls", "1000"), 10.0))
         self.assertIsNone(self.cost.told("desc: Trigger: Program termination\ntotals: 7\n"))
@@ -99,8 +131,10 @@ class Costs(unittest.TestCase):
             os.utime(file, (0, 0))
         self.write("changed.rs", "fn b() {}\n")
         self.write("new.rs", "fn c() {}\n")
-        (self.folder / "gone.rs").unlink()
+        for name in ("gone.rs", "crates/gone/src/lib.rs"):
+            (self.folder / name).unlink()
         self.cost.bring_what_is_here()
+        self.assertEqual([crate.name for crate in (tree / "crates").iterdir()], ["kept"])
         self.assertEqual({file.name for file in tree.glob("*.rs")}, {"kept.rs", "changed.rs", "new.rs"})
         self.assertEqual((tree / "changed.rs").read_text(), "fn b() {}\n")
         self.assertGreater((tree / "changed.rs").stat().st_mtime, 0)

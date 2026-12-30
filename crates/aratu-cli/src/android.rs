@@ -56,7 +56,7 @@ fn linker(sdk: &Sdk, target: &str) -> Result<PathBuf> {
     Ok(tool(&sdk.compilers()?, &format!("{target}{MIN_SDK}-clang")))
 }
 
-fn toolchain(target: &'static str) -> Result<Toolchain> {
+pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
     let sdk = Sdk::find()?;
     let (compilers, clang) = (sdk.compilers()?, linker(&sdk, target)?);
     let variable = target.replace('-', "_");
@@ -79,14 +79,6 @@ fn toolchain(target: &'static str) -> Result<Toolchain> {
         ],
         ..Toolchain::default()
     })
-}
-
-pub(crate) fn development_toolchain(target: &'static str, project: &Project) -> Result<Toolchain> {
-    let mut toolchain = toolchain(target)?;
-    if project.dependencies.contains(sqlite::PACKAGE) {
-        sqlite::show_to_the_app(&mut toolchain, target, linker(&Sdk::find()?, target)?)?;
-    }
-    Ok(toolchain)
 }
 
 pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {

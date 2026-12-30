@@ -497,6 +497,12 @@ impl<A: App> Host for State<A> {
     }
 
     #[cfg(target_os = "ios")]
+    fn glass_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
+        let (number, at) = self.session.glass_at(at)?;
+        Some((self.native_view(number)?, at))
+    }
+
+    #[cfg(target_os = "ios")]
     fn can_drag_around(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
         let view = self.session.native_view_at(at);
         view.is_some_and(|(view, _)| self.session.can_drag_around(view, travel))

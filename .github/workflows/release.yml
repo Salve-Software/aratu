@@ -1,10 +1,10 @@
 name: Release
 
-# What is merged into `main` becomes a version, and what is merged into `develop` a beta of the next one, if
-# there is something in it for apps: docs/contributing/releases.md.
+# A branch `release/v0.1.3` is checked for everything, and makes a beta of that version. Merged into `main` it becomes
+# the version: docs/contributing/releases.md.
 on:
   push:
-    branches: [main, develop]
+    branches: [main, "release/**"]
 
 permissions:
   contents: read
@@ -35,18 +35,20 @@ jobs:
       - run: python3 -B scripts/release.py check
       - id: next
         env:
-          BETA: ${{ github.ref_name == 'develop' && '--beta' || '' }}
+          BETA: ${{ github.ref_name != 'main' && '--beta' || '' }}
         run: |
+          [ -z "$BETA" ] || python3 -B scripts/release.py branch "$GITHUB_REF_NAME"
           version="$(python3 -B scripts/release.py next $BETA 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2))"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # A pull request that had all of the branch in it was checked with the very files that are here now.
+      # A branch that had all of `main` in it was checked with the very files that are here now.
       - id: checked
+        if: github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           merged="$(git rev-parse --quiet --verify HEAD^2 || true)"
           if [ -n "$merged" ] && git diff --quiet "$merged" HEAD; then
-            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$merged/check-runs?check_name=Checked" \
+            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$merged/check-runs?check_name=Checked%20in%20full" \
               --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion][0]' || true)"
             [ "$result" != success ] || echo "is_checked=true" >> "$GITHUB_OUTPUT"
           fi
@@ -54,8 +56,25 @@ jobs:
   check:
     name: Check
     needs: version
-    if: needs.version.outputs.next && !needs.version.outputs.is_checked
+    if: github.ref_name != 'main' || needs.version.outputs.next && !needs.version.outputs.is_checked
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/check.yml
+    with:
+      against: ${{ github.ref_name != 'main' && 'main' || '' }}
+
+  # The one that the rules of `main` ask for. A pull request into another branch has no such check, as it is not
+  # checked for everything, and so cannot go into `main`.
+  checked:
+    name: Checked in full
+    needs: [version, check]
+    if: always() && github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    env:
+      RESULT: ${{ needs.check.result }}
+    steps:
+      - run: test "$RESULT" = success
 
   tool:
     name: Tool on ${{ matrix.runner }}
@@ -64,6 +83,7 @@ jobs:
       !cancelled() && needs.version.outputs.next &&
       (needs.check.result == 'success' || needs.version.outputs.is_checked)
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       matrix:
         include:
@@ -128,7 +148,7 @@ jobs:
           fi
       - name: Page of the version
         env:
-          KIND: ${{ github.ref_name == 'develop' && '--prerelease' || '--latest' }}
+          KIND: ${{ github.ref_name == 'main' && '--latest' || '--prerelease' }}
         run: |
           python3 -B scripts/release.py notes "$VERSION" > notes.md
           gh release create "v$VERSION" tools/* --verify-tag "$KIND" --title "Aratu $VERSION" --notes-file notes.md

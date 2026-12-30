@@ -16,8 +16,8 @@ use aratu::notifications::notified;
 use aratu::system::{
     Contact, Permission, Shared, answer_requests_with, appointments, copied, copied_image,
     is_kept_awake, keep_appointments, open_urls_with, opened, opened_files, pick_contacts_with,
-    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
-    saved_photos, shared,
+    pick_files_with, pick_photos_with, refuse_storage, reviews_requested, save_files_with,
+    saved_files, saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rect, Rgba, Time};
 use support::Arguments;
@@ -51,6 +51,17 @@ fn the_choice_is_there_when_the_app_opens_again() {
     app.relaunch(start);
     assert!(is_on(&app));
     assert!(app.find("Opened 2 times").is_some());
+}
+
+#[test]
+fn a_choice_that_the_phone_does_not_keep_is_told() {
+    let mut app = open();
+    refuse_storage(true);
+    app.tap("A choice");
+    app.advance(0.3);
+    app.settle();
+    let is_told = |line: &String| line.starts_with("the change of \"switch\" is not kept");
+    assert!(app.read().iter().any(is_told), "{:?}", app.read());
 }
 
 #[test]
@@ -502,7 +513,7 @@ fn the_sea_goes_on_out_of_sight() {
     let mut app = open();
     app.tap("Play the sea");
     app.settle();
-    app.advance(3.0);
+    app.advance(3.5);
     assert!(app.find("3 seconds of it").is_some());
     app.set_app_state(AppState::Hidden);
     app.advance(60.0);

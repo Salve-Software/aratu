@@ -89,6 +89,32 @@ fn a_material_takes_no_touches_and_is_not_read() {
 
 #[cfg(target_vendor = "apple")]
 #[test]
+fn glass_that_answers_to_a_finger_is_found_under_its_words() {
+    let taps = signal(0);
+    let glass = Material::GLASS.interactive();
+    let button = || bar().child(row().size(20.0, 20.0).background(BLUE));
+    let button = button().on_tap(move || taps.update(|taps| *taps += 1));
+    let mut app = open(|| {
+        let page = column().padding(10.0).gap(10.0);
+        page.child(button.material(glass))
+            .child(bar().material(Material::GLASS))
+    });
+    let number = views(app.scene())[0].number;
+    let found = |app: &Headless, y: f32| native_views::glass_at(app.scene(), 25.0, y);
+    assert_eq!(found(&app, 30.0), Some((number, [15.0, 20.0])));
+    assert_eq!(found(&app, 80.0), None, "it answers to no finger");
+    assert_eq!(found(&app, 150.0), None, "outside");
+    assert_eq!(native_views::native_view_at(app.scene(), 25.0, 30.0), None);
+    app.tap_at(25.0, 30.0);
+    assert_eq!(taps.get(), 1);
+    app.set_reduced_transparency(true);
+    assert_eq!(found(&app, 30.0), None, "it is a color");
+    let app = open(|| column().child(bar().material(Material::BAR.interactive())));
+    assert_eq!(found(&app, 10.0), None, "a blur has nothing to show it");
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
 fn a_material_that_follows_a_signal_changes_where_it_is() {
     let tint = signal(GREEN);
     let mut app = open(|| {

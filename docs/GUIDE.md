@@ -31,8 +31,12 @@ cd shopping
 aratu run
 ```
 
-A window opens with a small app. Change a text in `src/lib.rs` and save: the running app takes the
-new code in less than a second. `aratu run ios android` runs it on both phones at the same time.
+A window opens with a claw that snaps, and under it is how much of a frame that takes. Change a text in
+`src/welcome.rs` and save: the running app takes the new code in less than a second. `aratu run ios
+android` runs it on both phones at the same time.
+
+That screen is there to be replaced: call your own in `app`, in `src/lib.rs`, and delete `src/welcome.rs`
+and its folder.
 
 If the new code does not build, the app goes on with the old one and shows the errors. To know what
 something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,
@@ -156,8 +160,8 @@ pub(crate) fn edit(id: u64, change: impl FnOnce(&mut Item)) {
 }
 ```
 
-An app with thousands of rows wants a database: see `examples/notes`, where a query is a signal too.
-Tokens and passwords go in `secret`, which the system encrypts.
+All of the list is written at each change. An app with thousands of rows wants a database, which is a
+library: `aratu docs libraries`. Tokens and passwords go in `secret`, which the system encrypts.
 
 ## 6. Show a list
 
@@ -562,7 +566,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | close a menu when something else is pressed         | `on_press_outside`                                   |                |
 | open a sheet, half or whole, over a list            | `sheet`, `stops`, `on_inner_drag`                    | `components`   |
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
-| keep rows in a database                             | feature `database`                                   | `notes`        |
+| keep rows in a database                             | a crate such as `rusqlite`, `aratu docs libraries`   |                |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | tell the user of something from your server         | feature `push`: `token`, `on_message`, `aratu push`  | `push`         |
 | look for news while the app is closed               | feature `refresh`: `on_refresh`, `refresh_every`     | `push`         |
@@ -610,6 +614,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | have a screen in an app that exists                | `given`, `answer`, and `aratu docs existing-app`     | `notes`        |
+| write a crate for other apps                       | `FirstAnswer`, `listen`, and `aratu docs libraries`  |                |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
 | animate an element that is changed by hand          | `Node::set_scale` and others, `animate`              |                |
 | make many copies of an element by hand              | `Template`                                           |                |

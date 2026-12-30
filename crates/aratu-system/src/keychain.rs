@@ -1,6 +1,8 @@
 //! The keychain, for `secret`.
 
 use std::fs::{self, File};
+use std::io;
+use std::path::PathBuf;
 use std::ptr;
 use std::sync::Once;
 
@@ -15,6 +17,7 @@ type Attributes = NSDictionary<NSString, AnyObject>;
 
 const SUCCESS: i32 = 0;
 const DUPLICATE_ITEM: i32 = -25_299;
+const ITEM_NOT_FOUND: i32 = -25_300;
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -44,7 +47,14 @@ fn attributes(pairs: &[(&NSString, &AnyObject)]) -> Retained<Attributes> {
     NSDictionary::from_slices(&keys, &values)
 }
 
-pub(crate) fn read_secret(key: &str) -> Option<String> {
+fn told(status: i32) -> Result<(), String> {
+    match status {
+        SUCCESS => Ok(()),
+        _ => Err(format!("the keychain returned {status}")),
+    }
+}
+
+pub(crate) fn read_secret(key: &str) -> Result<Option<String>, String> {
     forget_what_another_installation_kept();
     let (key, yes) = (NSString::from_str(key), NSNumber::new_bool(true));
     let mut found: *mut AnyObject = ptr::null_mut();
@@ -54,20 +64,24 @@ pub(crate) fn read_secret(key: &str) -> Option<String> {
         SecItemCopyMatching(&query, &raw mut found)
     };
     // SAFETY: a found item is returned with a reference that is ours, or null.
-    let found = unsafe { Retained::from_raw(found) }?;
-    let data = found
-        .downcast::<NSData>()
-        .ok()
-        .filter(|_| status == SUCCESS)?;
-    String::from_utf8(data.to_vec()).ok()
+    let found = unsafe { Retained::from_raw(found) };
+    if status == ITEM_NOT_FOUND {
+        return Ok(None);
+    }
+    told(status)?;
+    let data = found.and_then(|found| found.downcast::<NSData>().ok());
+    Ok(data.and_then(|data| String::from_utf8(data.to_vec()).ok()))
 }
 
-pub(crate) fn write_secret(key: &str, value: Option<&str>) {
+pub(crate) fn write_secret(key: &str, value: Option<&str>) -> Result<(), String> {
     let key = NSString::from_str(key);
     let Some(value) = value else {
         // SAFETY: the constant is an immutable string, and its value a string too.
-        unsafe { SecItemDelete(&attributes(&[(kSecAttrAccount, &key)])) };
-        return;
+        let status = unsafe { SecItemDelete(&attributes(&[(kSecAttrAccount, &key)])) };
+        return match status {
+            ITEM_NOT_FOUND => Ok(()),
+            _ => told(status),
+        };
     };
     let value = NSData::with_bytes(value.as_bytes());
     // SAFETY: the constants are immutable strings, and each has a value of the class it expects.
@@ -86,21 +100,30 @@ pub(crate) fn write_secret(key: &str, value: Option<&str>) {
             added
         }
     };
-    if status != SUCCESS {
-        eprintln!("cannot keep the secret {key}: the keychain returned {status}");
+    told(status)?;
+    mark_the_installation().map_err(|error| format!("the next start deletes it: {error}"))
+}
+
+fn mark() -> PathBuf {
+    data_directory().join("has-secrets")
+}
+
+fn mark_the_installation() -> io::Result<()> {
+    if !mark().exists() {
+        fs::create_dir_all(data_directory())?;
+        File::create(mark())?;
     }
+    Ok(())
 }
 
 // The keychain outlives the app: without this, one installed again would find old tokens.
 fn forget_what_another_installation_kept() {
     static CHECKED: Once = Once::new();
     CHECKED.call_once(|| {
-        let mark = data_directory().join("has-secrets");
-        if !mark.exists() {
+        if !mark().exists() {
             // SAFETY: the query names the items of this app only.
             unsafe { SecItemDelete(&attributes(&[])) };
-            let _ = fs::create_dir_all(data_directory());
-            let _ = File::create(mark);
+            let _is_tried_again_with_a_secret = mark_the_installation();
         }
     });
 }

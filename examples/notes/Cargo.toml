@@ -1,6 +1,6 @@
 [package]
 name = "notes"
-description = "Notes kept in a database, with a search that follows what is typed."
+description = "Notes kept on the disk, with a search that follows what is typed."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,7 +18,7 @@ name = "notes"
 test = false
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "database", "writing"] }
+aratu = { workspace = true, features = ["components", "system", "writing"] }
 serde.workspace = true
 support = { path = "../support" }
 

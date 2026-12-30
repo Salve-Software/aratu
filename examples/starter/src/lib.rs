@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests;
+mod welcome;
 
 use aratu::prelude::*;
 
@@ -12,18 +13,13 @@ pub fn run() -> Result<(), Error> {
         title: "Starter".into(),
         size: (420.0, 800.0),
         languages: aratu::languages!(),
+        background: Rgba::hex(0xffbd3a),
+        dark_background: Some(Rgba::hex(0x560d12)),
         ..Theme::default().config()
     };
     aratu::run(config, app)
 }
 
 fn app() -> Element {
-    let count = persisted("count", 0);
-    column()
-        .center()
-        .gap(24.0)
-        .padding_edges(safe_area)
-        .child(title("Starter"))
-        .child(body(move || format!("Tapped {} times", count.get())))
-        .child(button("Tap me").on_tap(move || count.update(|count| *count += 1)))
+    welcome::screen("Starter")
 }

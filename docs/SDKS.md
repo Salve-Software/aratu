@@ -46,10 +46,14 @@ spawn(async {
 ```
 
 Wherever it is called, it begins on another thread once the app has been open for two seconds and
-stands still, so no screen waits for it. The name is that of the framework that the app calls, and those
-that it needs come with it. Until then its classes do not exist: `class!` ends the app, and what is meant
-for the SDK, such as who signed in, has to wait. In a test and on Android it is an error, and the app goes
-on without it.
+stands still, so no screen waits for it. While somebody writes in a field it does not. The name is that of
+the framework that the app calls, and those that it needs come with it. Until then its classes do not
+exist: `class!` ends the app, and what is meant for the SDK, such as who signed in, has to wait. In a test
+and on Android it is an error, and the app goes on without it.
+
+Several are loaded one at a time, in the order in which the app asked for them, also from different parts of
+it. Each is started before the next one is loaded, as a start would wait for that, and the screen with it.
+Ask first for the one that reports crashes.
 
 ### What the user asks for before that
 

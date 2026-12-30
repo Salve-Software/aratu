@@ -226,10 +226,15 @@ image(ImageSource::url(photo))
 - `enum ImageState { Loading, Shown, Failed }`: Whether an image is there, as `image_state` tells.
 - `preload_image(source: impl Into<ImageSource>, size: [f32; 2])`: Loads an image before anything shows it, such as that of the next page, for a box of `size` points. An element that shows it then has it at once.
 - `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
-- `struct Material { kind: MaterialKind, tint: Option<Rgba> }`: What the system shows behind its bars, menus and sheets, made of what is under it.
+- `struct Material { kind: MaterialKind, tint: Option<Rgba>, group: Option<GlassGroup>, is_interactive: bool }`: What the system shows behind its bars, menus and sheets, made of what is under it. An app takes one of its constants and changes that, as a version may give it more parts.
 - `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`
 - `.tint(color: Rgba)`: Gives it a color. Over a blur the color is painted, so it has to let some of it through.
+- `.group(group: GlassGroup)`: Puts glass in a group, which is painted where its lowest glass is. Only iOS 26 and macOS 26 have them.
+- `.interactive()`: Lets glass light up and grow under a finger, for buttons and other controls. Only iOS has it.
 - `enum MaterialKind { Glass, ClearGlass, Bar, UltraThin, Thin, Regular, Thick }`: How a material lets what is under it through.
+- `struct GlassGroup`: Glass that is one piece where it is close together, and that the system draws at once.
+- `GlassGroup::new(spacing: f32)`: Makes a group whose glass begins to join when it is as close as this, in points.
+- `.spacing() -> f32`
 
 ## gestures: Taps, drags, pinches and fingers
 
@@ -598,10 +603,11 @@ What is spawned while a screen is described ends with the screen, and in an `eff
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again.
+`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
+a database does, `aratu docs libraries` has a thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
-still: the moment to count a visit, or to load what the next screen shows.
+still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
@@ -629,7 +635,7 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
-- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
+- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves or is on its way, and nobody writes. It is for what can wait, as numbers of use. After 10 seconds it only waits for who writes to pause for 2.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
 - `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
@@ -643,6 +649,10 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `struct ReplySender`: Completes a `Reply`, from any thread.
 - `.send(value: T)`
 - `.is_awaited() -> bool`: Returns whether the `Reply` still exists.
+- `struct FirstAnswer`: The first answer of a thread of its own, as that of a database, for which the UI thread waits a moment. So it is there in the first frame, and no page says that there is nothing before that is known.
+- `FirstAnswer::new() -> Arc<Self>`: Makes one for the UI thread, which waits, and for the thread that answers, which gets a clone of the `Arc`.
+- `.offer(answer: T) -> Result<(), T>`: Gives the answer. It comes back if nobody waits for it any more, to be sent by the `Sender` of a `listen`.
+- `.wait(later: impl FnOnce(T)) -> Option<T>`: Returns the answer if it comes within a frame, or within 100 ms while the app opens. `later` sends it as if `offer` had given it back: a session that is played again needs that for an answer which was late.
 - `after(delay: Duration, run: impl FnOnce()) -> Timer`: Calls `run` after a delay, unless its scope ends first.
 - `struct Timer`: A handle to a scheduled call. Dropping it does not cancel the call.
 - `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.
@@ -977,11 +987,11 @@ out by itself is not in the file and is another one each time: a random number, 
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
 Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
-one of the user. A thread of `std::thread` knows nothing of a test.
+one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs libraries` says what it needs.
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
-answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+answered, the files of the app, the language and the clock: 32 MB at most. Not in it are
 what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
 name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
 nobody else may see. Say this to who is asked, in the words of the app.
@@ -989,7 +999,8 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
-- `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `Headless::set_slow_disk(is_slow: bool)`: Has what a `FirstAnswer` waits for come after the first frame, as on a phone with a slow disk, in the apps that this thread opens from then on.
+- `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` are in it, and it is deleted with the app.
 - `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
 - `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
@@ -999,7 +1010,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
 - `.are_system_bars_hidden() -> bool`: Returns whether the app hides the bars of the phone. A picture has no home indicator then.
 - `.status_bar_icons() -> BarIcons`: Returns how the phone draws the clock and the signs in its status bar, by what the app shows under them.
-- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
+- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, of a material there is only its tint, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
 - `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them: also those that scroll, which have no label.
@@ -1077,6 +1088,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `record_session(file: impl Into<PathBuf>) -> io::Result<()>`: Writes what is done in the app to a file, for `aratu replay` and `Replay::open`. Call it before `run`, and only for a user who agrees: `aratu docs tests` says what is in the file, and what is not.
 - `end_session()`: Ends the file of `record_session` here, as before a screen with what nobody else may see. The app goes on.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
+- `is_taped() -> bool`: Returns whether the app is recorded, or played again from a session. Do then one by one what is otherwise done together because it came at the same time, or it is not the same the next time.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
@@ -1339,6 +1351,7 @@ image = "assets/logo.svg"
 - `struct FrameSample { at: Instant, acquire: Duration, update: Duration, upload: Duration, encode: Duration, present: Duration, bytes_uploaded: u64, buffer_writes: u32, draw_calls: u32 }`: The timings of a frame and what it sent to the GPU.
 - `.work() -> Duration`: Returns the CPU time of the frame, without the wait for vsync.
 - `struct Tick { frame: u64, time: Duration, delta: Duration, previous: Option<FrameSample> }`
+- `last_frame_time() -> Option<Duration>`: Returns the CPU time of the last frame, without the wait for vsync. There is none in the first frame, nor in a test.
 
 ## around: An app in Swift, Java or Kotlin that shows this one as a screen of its own
 
@@ -1608,8 +1621,23 @@ or a `button`, has its padding.
 ## system: Values on the disk, secrets, links, sharing, photos, files and the clipboard, in `aratu::system`, with the feature `system`
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
-changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
-nothing is shared or copied, and there are no photos to pick.
+changes is written by itself. All of it is written then, so thousands of rows want a database, which is
+a library: `aratu docs libraries`. Tokens go in `secret`. In a test nothing is shared or copied, and
+there are no photos to pick.
+
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
@@ -1682,13 +1710,16 @@ for: `aratu docs sdks`.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
-- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]` beside the app, once that is `settled`: one at a time, in the order in which they are asked for. In a test and on other systems there is none to load.
 - `async load_framework_now(name: &str) -> Result<()>`: Loads a framework at once, for what the user asks for before the app is at rest, such as a chat. Who waits for it with `load_framework` has it too, and goes on first. It may take a second: show that it is coming.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `on_storage_error(handler: impl FnMut(&StorageError))`: Calls `handler` when the phone does not keep a `secret` or a `persisted` value, or does not give it back, until its scope ends. It is told once, until it works again. In `run`, it hears of the work of `on_refresh` too.
+- `struct StorageError { kind: StorageErrorKind, key: String, reason: String }`: Why the phone does not keep a value, or does not give it back. No part of the value is in it, so `error.to_string()` can go to a server.
+- `enum StorageErrorKind { SecretNotKept, SecretNotRead, ValueNotKept, ValueNotRead }`: What went wrong with a value that an app keeps on the phone.
 - `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
 - `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
@@ -1701,6 +1732,7 @@ for: `aratu docs sdks`.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
+- `refuse_storage(is_refused: bool)`: Has the phone of a headless app refuse to keep a `secret` and a `persisted` value, and to give them back, for tests, until it is called with `false`: as one with a full disk, or that was not unlocked since it started.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
@@ -1708,36 +1740,6 @@ for: `aratu docs sdks`.
 - `sound_session::is_played() -> bool`
 - `sound_session::be_heard_beside_others()`: Lets short sounds be heard with the music of other apps, if nothing else was chosen yet.
 - `sound_session::forget()`: Begins anew after the system's server of sound did, which has forgotten all.
-
-## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
-
-A query is a signal, which follows what is written through the same database:
-`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
-`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
-`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
-`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
-says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
-
-- `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
-- `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
-- `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
-- `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
-- `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
-- `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Live<T>`: Returns the rows of a query, which follow the changes made through this database until the scope ends. The parameters can be a closure that reads signals.
-- `struct Pending`: The result of a statement, for who awaits it. A handler may end with it: the statement runs all the same.
-- `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
-- `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk is slow.
-- `struct Live`: The rows of a query, which `list_of` and `each` take: a signal, so `get` and `with` read them. It also tells apart that there are none, that they are on their way, and that they cannot be read.
-- `.is_empty() -> bool`: Returns whether the query was read and has no rows, for a page to say that there is nothing yet. While the rows are on their way it is not known, so it is `false`. Reactive.
-- `.is_loading() -> bool`: Returns whether the first rows are still on their way. On most phones they are there in the first frame, and later when the disk is slow. Reactive.
-- `.error() -> Option<Error>`: Returns why the rows could not be read the last time. Those from before are still there. Reactive.
-- `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.
-- `struct Transaction`: Statements that all happen, or none of them.
-- `.execute(sql: &str, params: impl Into<Params>) -> Result<Changes, Error>`: Runs a statement that returns no rows.
-- `.query<T: DeserializeOwned>(sql: &str, params: impl Into<Params>) -> Result<Vec<T>, Error>`: Returns the rows of a query.
-- `struct Params`: The values for `?1`, `?2` and so on: a tuple, an array, a `Vec`, or `()` for none.
-- `enum Value { Null, Integer(i64), Real(f64), Text(String), Blob(Vec<u8>) }`: A value in the database.
 
 ## notifications: Notifications that the app shows, in `aratu::notifications`, with the feature `notifications`
 
@@ -1815,7 +1817,7 @@ async fn look_for_messages(wake: Wake) {
 }
 ```
 
-There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+There `fetch`, `persisted`, `secret`, `background` and `Notification` work as they do in the app, and what needs a
 screen does nothing. If the app is open behind another one, its own thread does it.
 
 `refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
@@ -2132,6 +2134,11 @@ follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0
 `.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
 fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
 
+A file often has a `Fill 1` in each of its groups, and the name alone is for all of them. The names around it tell one
+apart, from the outside in: `.color("Boat/Hull/Fill 1", theme::accent)`. The last ones are enough where no other shape
+has them, as `Hull/Fill 1`, and none of those between them can be left out. `paths()` lists them, and one that is not in
+the file is printed in development. The color of what is inside counts, and of two for the same shape the later one.
+
 The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
 plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
 frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
@@ -2148,7 +2155,7 @@ file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole 
 - `.between(from: impl Into<String>, to: impl Into<String>)`: Plays only from the start of one marker of the file to the end of another, by their names. Both may be the same marker.
 - `.playing(playing: ~bool)`: Pauses it while this is `false`. Then it goes on, or starts again if it had ended.
 - `.progress(part: ~f32)`: Follows a value instead of the time: 0.0 is the start and 1.0 the end, as for a scroll or a drag.
-- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent` makes it follow the theme.
+- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. Names around it tell it apart from others, as `Boat/Hull/Fill 1`. `theme::accent` makes it follow the theme.
 - `.fit(fit: Fit)`: Sets how it fills a box with another aspect ratio. By default all of it is visible.
 - `.size(width: f32, height: f32)`
 - `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
@@ -2162,6 +2169,7 @@ file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole 
 - `.seconds() -> f32`: How long it plays at normal speed.
 - `.markers() -> Vec<&str>`: The names of its markers, for `between`.
 - `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
+- `.paths() -> Vec<String>`: The names with those around them, from the outside in, for a `color` of one shape among others of its name: `Boat/Hull/Fill 1`.
 - `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
 - `struct LottieSource`: Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a server.
 - `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server, downloaded over HTTP and kept in the cache of the system.
@@ -2189,7 +2197,7 @@ fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` 
 
 A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
 test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
-the `notes` example keeps such texts in a database.
+the `notes` example keeps such texts on the disk.
 
 - `rich_area(editor: Editor) -> Element`: A field of several lines for a text with styles. It takes the style properties of `text`, and those of a `text_area`, such as `placeholder`, `focused` and `max_lines`.
 - `format_bar(editor: Editor) -> Element`: A bar of buttons for what is written in a `rich_area`: headings, bold and other letters, lists, and steps back. As the `footer` of a `page` it stands over the keyboard. Its children come after them.

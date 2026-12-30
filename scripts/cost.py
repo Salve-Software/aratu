@@ -6,7 +6,7 @@
     python3 -B scripts/cost.py twice [<word>…]            one program two times, which tells what is noise
     python3 -B scripts/cost.py table <commit> <file>…     one table of what `--to <file>` wrote on several machines
 
-With a word only the screens that have it in their names are counted. What costs more than a limit fails, unless a
+With a word only the screens that have it in their names are counted, or those of the crate of that name. What costs more than a limit fails, unless a
 commit of the branch says why in its message:
 
     Costs: a text looks for links
@@ -34,10 +34,16 @@ ORDER = pathlib.Path("crates/aratu-cli/src/order/android.txt")
 # In per cent. A build with other code in it moves a screen by up to 2.6, and all of them by 0.7. The cycles of a cold
 # frame move by up to 10.
 LIMITS = {"screen": 3.0, "cold": 10.0, "all": 1.0, "app": 0.5, "order": -10.0}
+# In per cent too. The same program moves some painted screens by 1.5 from one run to the next, on the machines of GitHub.
+DOUBTFUL = 1.0
 WHY = re.compile(r"^Costs: *(\S.*)$", re.MULTILINE)
 DUMP = re.compile(r"^desc: Trigger: Client Request: (.*)$", re.MULTILINE)
 # Not `summary`, which also has what other threads did since they began.
 TOTAL = re.compile(r"^totals: (\d+)", re.MULTILINE)
+# Fewer screens move together by more than the limit of all, so then each one is judged by itself.
+ENOUGH_FOR_A_MEAN = 20
+# The bot finds what it wrote before by the first word, and writes nothing new if nothing costs more.
+MORE, NO_MORE = "<!-- cost: more -->", "<!-- cost: as before -->"
 SHOWN = {"nothing": "Aratu alone", "surfaces": "Painted for Android", "layers": "Given to Core Animation"}
 
 
@@ -84,7 +90,13 @@ def bring_what_is_here(*parts):
     """Takes over what differs, also if it is not committed. Its time is that of the copy, by which cargo sees it."""
     here = files_in(ROOT, *parts)
     for name in files_in(TREE, *parts) - here:
-        (TREE / name).unlink()
+        gone = TREE / name
+        gone.unlink()
+        # Cargo takes an empty folder in `crates` for a crate without a manifest.
+        for folder in gone.parents:
+            if folder == TREE or any(folder.iterdir()):
+                break
+            folder.rmdir()
     for name in here:
         there = TREE / name
         if not there.exists() or not filecmp.cmp(ROOT / name, there, shallow=False):
@@ -142,8 +154,20 @@ def counted(program, words):
 
 
 def frames(before, now, words):
-    was = counted(before, words) if before else {}
-    return [Row("screen", *name, was.get(name), count) for name, count in sorted(counted(now, words).items())]
+    was, found = counted(before, words) if before else {}, counted(now, words)
+    doubtful = doubtful_screens(was, found)
+    if doubtful:
+        was, found = least(was, counted(before, doubtful)), least(found, counted(now, doubtful))
+    return [Row("screen", *name, was.get(name), count) for name, count in sorted(found.items())]
+
+
+def doubtful_screens(was, found):
+    """The names of the screens that seem to cost more, to be counted again."""
+    return sorted({name[1] for name, count in found.items() if name in was and count > was[name] * (1 + DOUBTFUL / 100)})
+
+
+def least(counts, again):
+    return {name: min(count, again.get(name, count)) for name, count in counts.items()}
 
 
 def cold_frames(before, now, words):
@@ -189,21 +213,40 @@ def means(rows):
     known = [row for row in rows if row.of in ("screen", "cold") and row.before]
     for where in sorted({row.where for row in known}):
         parts = [float(row.now) / float(row.before) for row in known if row.where == where]
-        yield Row("all", where, "All screens, in the mean", None, 1.0, statistics.geometric_mean(parts))
+        if len(parts) >= ENOUGH_FOR_A_MEAN:
+            yield Row("all", where, "All screens, in the mean", None, 1.0, statistics.geometric_mean(parts))
+
+
+def listed(rows):
+    head = "| | | Size | Before | Now | |\n| --- | --- | ---: | ---: | ---: | ---: |"
+    return "\n".join([head, *map(str, rows)])
 
 
 def table(rows):
     """Those that changed most come first, after the means."""
     rows = [*means(rows), *sorted(rows, key=lambda row: -abs(row.change or 0.0))]
-    head = "| | | Size | Before | Now | |\n| --- | --- | ---: | ---: | ---: | ---: |"
-    return "\n".join([head, *map(str, rows)]), [row for row in rows if row.is_past]
+    return listed(rows), [row for row in rows if row.is_past]
 
 
-def judged(rows, base):
-    """Prints the table, and returns the exit code."""
+def comment(past, why, base):
+    """What a pull request is told, for the one who reads it and has not asked."""
+    if not past:
+        return f"{NO_MORE}\n**Nothing costs more than the limits any longer**, against `{base[:8]}`.\n"
+    if why:
+        reason = "Its commits say why: " + "; ".join(why) + "."
+    else:
+        reason = "The checks fail until it costs less, or a commit says why it has to: `Costs: …`"
+    what = "Instructions of a frame, and bytes of a small app"
+    return f"{MORE}\n**This makes apps dearer.** {what}, against `{base[:8]}`:\n\n{listed(past)}\n\n{reason}\n"
+
+
+def judged(rows, base, told=None):
+    """Prints the table, writes the comment to a file, and returns the exit code."""
     shown, past = table(rows)
     print(f"## What it costs\n\nInstructions of a frame, and bytes of a small app, against `{base[:8]}`.\n\n{shown}")
     why = WHY.findall(output("git", "log", "--format=%B", f"{base}..HEAD"))
+    if told:
+        told.write_text(comment(past, why, base))
     if past and why:
         print("\nWhat costs more has a reason: " + "; ".join(why) + ".")
     elif past:
@@ -221,6 +264,7 @@ def main():
     parser.add_argument("what", choices=["frames", "cold", "android", "ios", "twice", "table"])
     parser.add_argument("words", nargs="*", help=argparse.SUPPRESS)
     parser.add_argument("--to", type=pathlib.Path, metavar="FILE", help="writes the numbers there, and judges nothing")
+    parser.add_argument("--comment", type=pathlib.Path, metavar="FILE", help="writes there what to tell the pull request")
     options = parser.parse_args()
     PLACE.mkdir(parents=True, exist_ok=True)
     if options.what == "twice":
@@ -234,7 +278,7 @@ def main():
     base = output("git", "merge-base", "HEAD", commit)
     if options.what == "table":
         lines = (line for file in words for line in pathlib.Path(file).read_text().splitlines())
-        return judged([Row(*line.split("\t")) for line in lines], base)
+        return judged([Row(*line.split("\t")) for line in lines], base, options.comment)
     if options.what == "cold":
         print(table(cold_frames(counter_before(base), counter_now(), words))[0])
         return 0

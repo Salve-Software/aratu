@@ -32,8 +32,8 @@ thread_local! {
     static WATCH: RefCell<Watch> = RefCell::default();
 }
 
-/// Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its
-/// way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
+/// Waits until the app has been active for 2 seconds, nothing moves or is on its way, and nobody writes. It is
+/// for what can wait, as numbers of use. After 10 seconds it only waits for who writes to pause for 2.
 pub async fn settled() {
     if unseen::is_unseen() {
         return;
@@ -58,16 +58,20 @@ fn look_later() {
 fn look() {
     let is_seen = untrack(app_state) != AppState::Hidden;
     let is_still = fact_of_now("stands still", stands_still);
-    let is_over = WATCH.with_borrow_mut(|watch| {
+    let (was_still, is_late) = WATCH.with_borrow_mut(|watch| {
         watch.looks += u32::from(is_seen);
         let was_still = std::mem::replace(&mut watch.was_still, is_still);
-        was_still && is_still || STILL_FOR * watch.looks >= LONGEST
+        (was_still, STILL_FOR * watch.looks >= LONGEST)
     });
-    if is_over {
+    if was_still && is_still || is_late && fact_of_now("nobody writes", nobody_writes) {
         tell();
     } else {
         look_later();
     }
+}
+
+fn nobody_writes() -> bool {
+    rest::edited_at().is_none_or(|at| clock::now() >= at + SOON)
 }
 
 fn stands_still() -> bool {
@@ -76,8 +80,9 @@ fn stands_still() -> bool {
     let is_active = environment::active_since().is_some_and(is_for(ACTIVE_FOR));
     let is_as_it_was = bars::changed_at().is_none_or(is_for(STILL_FOR));
     let moves = animation::is_any_ending() || !rest::is_calm() || gestures::is_any_finger_down();
+    let writes = rest::edited_at().is_some();
     let comes = background::is_any_pending() || timer::next().is_some_and(|at| at < now + SOON);
-    is_active && is_as_it_was && !moves && !comes
+    is_active && is_as_it_was && !moves && !writes && !comes
 }
 
 pub(crate) fn tell() -> bool {
@@ -103,6 +108,7 @@ mod tests {
     use crate::unseen::run_unseen;
     use crate::{
         Config, Headless, Signal, after, animate, column, run, signal, sleep, spawn, text,
+        text_input,
     };
 
     fn settles_at(begin: impl FnOnce() + 'static) -> f64 {
@@ -160,6 +166,30 @@ mod tests {
             });
         };
         assert_eq!(settles_at(clock), 10.2);
+    }
+
+    #[test]
+    fn it_waits_for_who_writes_and_after_ten_seconds_for_a_pause() {
+        let writes = |seconds: u32| {
+            let (is_told, is_writing) = (signal(false), signal(true));
+            let mut app = Headless::new(300.0, 600.0, 1.0, move || {
+                tell_when_settled(is_told);
+                text_input(signal(String::new())).focused(is_writing)
+            });
+            for _ in 0..seconds {
+                app.advance(1.0);
+                app.type_text("a");
+                assert!(!is_told.get_untracked());
+            }
+            (app, is_told, is_writing)
+        };
+        let (mut app, is_told, is_writing) = writes(4);
+        is_writing.set(false);
+        assert_eq!(time_until(&mut app, is_told), 0.5);
+        let (mut app, is_told, _) = writes(20);
+        assert_eq!(time_until(&mut app, is_told), 2.2);
+        let (mut app, is_told, _) = writes(1);
+        assert_eq!(time_until(&mut app, is_told), 9.2);
     }
 
     #[test]

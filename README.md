@@ -1,8 +1,13 @@
-# Aratu
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-dark.png">
+    <img src="assets/logo/logo.png" width="480" alt="Aratu">
+  </picture>
+</h1>
 
 A UI framework for iOS, Android and macOS, written in Rust, with its own renderer.
 
-The aratu is a small, fast crab of the Brazilian mangroves.
+The aratu is a small, fast crab of the Brazilian mangroves. The blades behind its claw are frames.
 
 <img src="docs/assets/mail.png" width="800" alt="The mail example: the inbox and a message on iOS,
 and the inbox on Android">
@@ -61,7 +66,7 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   sounds, films in a feed, and notes that the user speaks. A call, headphones and a lost network are dealt with.
 - **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
   photos, files, PDF documents, contacts, the calendar, sign-in with the browser, the face or the finger of the user,
-  secrets, and SQLite with queries that follow the data.
+  and secrets.
 - **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
   as clusters, ways and zones, and a camera that flies from place to place.
 - **Charts.** Lines, areas, bars, parts of a whole and small lines, from the items of the app: with round
@@ -135,7 +140,7 @@ tests.
 ## Versions
 
 Each [version](https://github.com/Salve-Software/aratu/releases) has a page with what is new and what an app
-has to change. `main` is the last one, and `develop` the next, which has betas until then.
+has to change. `main` is the last one, and `develop` the next, which has betas once its branch is made.
 [`docs/VERSIONS.md`](docs/VERSIONS.md) says what an app can count on.
 
 ## Running
@@ -158,7 +163,7 @@ cargo run --release -p tasks       # a to-do list, with rows to swipe and to put
 cargo run --release -p shopping    # the app of the guide
 cargo run --release -p starter     # what `aratu new` makes
 cargo run --release -p components  # a gallery of the components, each beside its code
-cargo run --release -p notes       # notes in a database
+cargo run --release -p notes       # notes with styles, and a search
 cargo run --release -p services    # notifications, camera, sound, sign in, sharing and secrets
 cargo run --release -p push        # what a server tells an app, on the phones
 ```
@@ -303,7 +308,6 @@ small scenes and in the list.
 | `aratu-charts` | charts of lines, areas, bars and parts |
 | `aratu-lottie` | animations of Lottie files |
 | `aratu-writing` | texts with styles, and the field in which they are written |
-| `aratu-database` | SQLite, with live queries |
 | `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-push` | notifications that a server sends, through Apple and Firebase |

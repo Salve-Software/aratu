@@ -196,10 +196,11 @@ What is spawned while a screen is described ends with the screen, and in an `eff
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again.
+`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
+a database does, `aratu docs libraries` has a thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
-still: the moment to count a visit, or to load what the next screen shows.
+still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
@@ -409,11 +410,11 @@ out by itself is not in the file and is another one each time: a random number, 
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
 Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
-one of the user. A thread of `std::thread` knows nothing of a test.
+one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs libraries` says what it needs.
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
-answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+answered, the files of the app, the language and the clock: 32 MB at most. Not in it are
 what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
 name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
 nobody else may see. Say this to who is asked, in the words of the app.
@@ -515,8 +516,23 @@ or a `button`, has its padding.
 ## system
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
-changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
-nothing is shared or copied, and there are no photos to pick.
+changes is written by itself. All of it is written then, so thousands of rows want a database, which is
+a library: `aratu docs libraries`. Tokens go in `secret`. In a test nothing is shared or copied, and
+there are no photos to pick.
+
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
@@ -585,16 +601,6 @@ Who closes an app in the list of open ones on an iPhone ends its transfers until
 In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
 `app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
 
-## database
-
-A query is a signal, which follows what is written through the same database:
-`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
-`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
-`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
-`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
-says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
-
 ## notifications
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then
@@ -643,7 +649,7 @@ async fn look_for_messages(wake: Wake) {
 }
 ```
 
-There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+There `fetch`, `persisted`, `secret`, `background` and `Notification` work as they do in the app, and what needs a
 screen does nothing. If the app is open behind another one, its own thread does it.
 
 `refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
@@ -828,6 +834,11 @@ follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0
 `.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
 fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
 
+A file often has a `Fill 1` in each of its groups, and the name alone is for all of them. The names around it tell one
+apart, from the outside in: `.color("Boat/Hull/Fill 1", theme::accent)`. The last ones are enough where no other shape
+has them, as `Hull/Fill 1`, and none of those between them can be left out. `paths()` lists them, and one that is not in
+the file is printed in development. The color of what is inside counts, and of two for the same shape the later one.
+
 The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
 plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
 frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
@@ -860,7 +871,7 @@ fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` 
 
 A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
 test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
-the `notes` example keeps such texts in a database.
+the `notes` example keeps such texts on the disk.
 
 ## media
 

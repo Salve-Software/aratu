@@ -81,6 +81,10 @@ fn an_app_says_its_words_in_the_language_of_its_user() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about what an iPhone does itself"
+)]
 fn what_is_counted_has_the_form_of_its_number() {
     let forms = |tag: &str, counts: &[u64]| -> Vec<String> {
         let _app = opened_in(tag);

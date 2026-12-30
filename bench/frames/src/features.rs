@@ -18,7 +18,7 @@ type Tide = (Date, f32);
 const HARBOR: Place = Place::new(-27.5954, -48.5480);
 const SEA: Rgba = Rgba::hex(0x78_aa_d2);
 
-pub(crate) const FEATURES: &[Case] = &[
+pub(crate) const CHARTS: &[Case] = &[
     case("first frame, a chart", [100, 1_000], |on, count, name| {
         first_frame(on, name, move || page(steps(signal(tides(count)))))
     }),
@@ -46,6 +46,9 @@ pub(crate) const FEATURES: &[Case] = &[
             screen.move_finger([60.0 + (step * 2) as f32, 120.0]);
         })
     }),
+];
+
+pub(crate) const MAPS: &[Case] = &[
     case("first frame, a map", [10, 100], |on, count, name| {
         first_frame(on, name, move || {
             harbor(count, MapCamera::new(HARBOR, 13.0))
@@ -66,15 +69,20 @@ pub(crate) const FEATURES: &[Case] = &[
             screen.go_on();
         })
     }),
-    case("a letter in a styled text", [20, 200], |on, count, name| {
+];
+
+pub(crate) const STYLED_TEXTS: &[Case] = &[case(
+    "a letter in a styled text",
+    [20, 200],
+    |on, count, name| {
         let mut screen = Screen::open(on, move || {
             let area = rich_area(Editor::new(RichText::from_markdown(&notes(count))));
             column().fill().child(scroll().padding(20.0).child(area))
         });
         screen.tap([100.0, 32.0]);
         screen.each(name, [5, 60], Screen::type_a_letter)
-    }),
-];
+    },
+)];
 
 fn open_map(on: System, pins: usize) -> (Screen, MapCamera) {
     let camera = Rc::new(Cell::new(None));

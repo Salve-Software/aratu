@@ -30,7 +30,7 @@ class Versions(unittest.TestCase):
 
     def write(self, name, text):
         file = self.folder / name
-        file.parent.mkdir(exist_ok=True)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
     def git(self, *arguments):
@@ -134,6 +134,17 @@ class Versions(unittest.TestCase):
         self.git("merge", "--quiet", "--message", "Merge main", "main")
         self.assertEqual(self.next("--beta"), "0.1.2-beta.1")
 
+    def test_a_branch_has_the_name_of_what_is_in_it(self):
+        self.commit("feat: draw a box")
+        self.release()
+        self.assertIn("no version to bring out", self.ask("branch").stderr)
+        self.commit("fix: draw it once")
+        self.assertEqual(self.ask("branch").stdout.strip(), "release/v0.1.1")
+        self.assertEqual(self.ask("branch", "release/v0.1.1").returncode, 0)
+        self.commit("feat!: name the box")
+        asked = self.ask("branch", "release/v0.1.1")
+        self.assertEqual((asked.returncode, "a branch release/v0.2.0" in asked.stderr), (1, True))
+
     def test_a_change_that_breaks_apps_has_to_say_so(self):
         self.commit("feat: draw a box")
         self.release()
@@ -177,6 +188,21 @@ class Versions(unittest.TestCase):
         self.assertNotIn("two", page)
         self.assertNotIn("Refs", page)
         self.assertIn("compare/v0.1.0...v0.2.0", page)
+
+    def test_what_was_new_in_a_crate_that_is_gone_is_left_out(self):
+        for crate in ("maps", "ui"):
+            self.write(f"crates/aratu-{crate}/lib.rs", "")
+        self.commit("feat: draw a box")
+        self.release()
+        self.commit("feat(maps): turn a map", "feat(ui): turn a box", "fix(ui): turn it back")
+        (self.folder / "crates/aratu-maps/lib.rs").unlink()
+        (self.folder / "crates/aratu-maps").rmdir()
+        self.commit("feat(maps)!: leave them to a library\n\nBREAKING CHANGE: take one of these.")
+        self.assertEqual(self.release(), "0.2.0")
+        page = self.ask("notes", "0.2.0").stdout
+        self.assertNotIn("turn a map", page)
+        for told in ("leave them to a library", "take one of these", "turn a box", "turn it back"):
+            self.assertIn(told, page)
 
     def announced(self, *arguments):
         asked = self.ask("announce", *arguments)

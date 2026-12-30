@@ -87,6 +87,10 @@ pub(crate) fn is_calm() -> bool {
     read(|host| host.rest.is_calm)
 }
 
+pub(crate) fn edited_at() -> Option<Instant> {
+    read(|host| host.editing_field().map(|_| host.fields.blink_from))
+}
+
 pub(crate) fn begin_call() {
     keeping_rest(|host| host.rest.is_between_calls = false);
 }

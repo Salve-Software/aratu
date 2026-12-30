@@ -22,6 +22,7 @@ mod span;
 mod split;
 mod sprite;
 mod stage;
+mod ways;
 
 pub use lottie::{Lottie, lottie};
 pub use read::Error;

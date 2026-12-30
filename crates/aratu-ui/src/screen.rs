@@ -20,7 +20,8 @@ use crate::tape::calls::Call;
 use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{
-    animation, back, bars, clock, language, link, place, root, saved, task, timer, today, unseen,
+    animation, back, bars, clock, frame_time, language, link, place, root, saved, task, timer,
+    today, unseen,
 };
 
 pub(crate) struct ScreenApp<F> {
@@ -273,6 +274,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         native_views::native_view_at(scene, x, y)
     }
 
+    fn glass_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        native_views::glass_at(scene, x, y)
+    }
+
     fn native_view_hit_areas(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         native_views::native_view_hit_areas(scene)
     }
@@ -347,6 +352,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         recorder::begin_call(cx, |_| Call::Frame(tick.delta));
         begin_call();
+        frame_time::note(tick.previous);
         let now = self.seconds_at(clock::now());
         let fired = gestures::fire_long_presses(now);
         if fired && cfg!(target_os = "android") {
@@ -392,6 +398,7 @@ pub(crate) fn forget_unowned() {
     place::forget();
     network::forget();
     bars::forget();
+    frame_time::forget();
 }
 
 fn begin_call() {

@@ -1,6 +1,7 @@
 """The version that Aratu gets next, by what the commits since the last one say of themselves.
 
     python3 -B scripts/release.py next [--beta]     tells it, and why. Nothing if an app would see no change
+    python3 -B scripts/release.py branch [<name>]   tells the name of the branch that brings it out, or fails if it is not this
     python3 -B scripts/release.py check [<commit>]  fails if a commit since then does not say what it is, or that it breaks apps
     python3 -B scripts/release.py notes <version>   tells what is new in it, for its page on GitHub
     python3 -B scripts/release.py announce <version> [--role <id>]
@@ -127,6 +128,17 @@ def next_version(is_beta):
     return beta, told(beta, stable, changes)
 
 
+def branch(name=None):
+    """The one that gathers the next version. What comes into it later may ask for another number than its name has."""
+    version, why = next_version(is_beta=False)
+    if not version:
+        sys.exit(f"There is no version to bring out: {why}.")
+    needed = f"release/{version.tag}"
+    if name and name != needed:
+        sys.exit(f"This is {name}, and what is in it makes {version}. Go on in a branch {needed}, made of this one.")
+    return needed
+
+
 def told(version, stable, changes):
     counts = [(title, sum(1 for commit in changes if commit.kind == kind)) for kind, title in FOR_APPS.items()]
     counts.append(("Not compatible", sum(1 for commit in changes if commit.breaks is not None)))
@@ -195,19 +207,25 @@ def notes(version):
     return f"{news(version)}\n\n{how}\n"
 
 
+def gone_since(earlier):
+    """The crates that a version had and that are not here: what became new in them later is in no version."""
+    crates = git("ls-tree", "--name-only", earlier.tag, "crates/").split()
+    return {pathlib.Path(crate).name.removeprefix("aratu-") for crate in crates if not pathlib.Path(crate).exists()}
+
+
 def news(version):
     earlier = [other for other in versions() if other.order < version.order and (version.beta is not None or other.beta is None)]
     if not earlier:
         return f"The first version. [What there is]({REPOSITORY}/blob/{version.tag}/README.md), and [what a version promises]({REPOSITORY}/blob/{version.tag}/docs/VERSIONS.md)."
     changes = commits(earlier[-1].made_of)
     line = lambda commit: "- " + (f"**{commit.part}**: " if commit.part else "") + f"{commit.subject} ({commit.id})"
-    parts = []
+    parts, gone = [], gone_since(earlier[-1])
     breaking = [commit for commit in changes if commit.breaks is not None]
     if breaking:
         text = lambda commit: line(commit) + "".join(f"\n  {part}" for part in commit.breaks.splitlines())
         parts.append("## What an app has to change\n\n" + "\n".join(map(text, breaking)))
     for kind, title in FOR_APPS.items():
-        lines = [line(commit) for commit in changes if commit.kind == kind and commit.breaks is None]
+        lines = [line(commit) for commit in changes if commit.kind == kind and commit.breaks is None and commit.part not in gone]
         if lines:
             more = [f"- and {len(lines) - MOST_IN_A_LIST} more"] if len(lines) > MOST_IN_A_LIST else []
             parts.append(f"## {title}\n\n" + "\n".join(lines[:MOST_IN_A_LIST] + more))
@@ -245,6 +263,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("next").add_argument("--beta", action="store_true")
+    commands.add_parser("branch").add_argument("name", nargs="?")
     commands.add_parser("check").add_argument("since", nargs="?")
     for name in ("notes", "set"):
         commands.add_parser(name).add_argument("version", type=Version.read)
@@ -256,6 +275,8 @@ def main():
         version, why = next_version(asked.beta)
         print(why, file=sys.stderr)
         print(version or "")
+    elif asked.command == "branch":
+        print(branch(asked.name))
     elif asked.command == "check":
         stable = last_stable()
         check(asked.since or stable and stable.made_of)
