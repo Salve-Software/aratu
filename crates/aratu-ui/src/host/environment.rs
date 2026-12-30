@@ -4,6 +4,7 @@ use std::cell::Cell;
 #[cfg(feature = "hosted")]
 use std::cell::RefCell;
 use std::thread::LocalKey;
+use std::time::Instant;
 
 use aratu_reactive::{Signal, context, provide, reading, signal_per_app, untrack};
 use aratu_scene::{Rgba, Scene};
@@ -23,6 +24,7 @@ thread_local! {
     static BOTTOM_BAR: Signal<f32> = signal_per_app(|| 0.0);
     static WINDOW_SIZE: Signal<[f32; 2]> = signal_per_app(|| [0.0; 2]);
     static LIFE: Signal<AppState> = signal_per_app(AppState::default);
+    static ACTIVE_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
     static SCHEME: Signal<Scheme> = signal_per_app(Scheme::default);
     static PREFERENCES: Signal<Preferences> = signal_per_app(|| Preferences::NONE);
     static USER_LETTERS: Signal<UserLetters> = signal_per_app(|| UserLetters::AS_WRITTEN);
@@ -344,7 +346,9 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
         today::look_at_the_clock();
         place::tell_if_it_is_another();
     }
-    set_if_other(&LIFE, now);
+    if set_if_other(&LIFE, now) {
+        ACTIVE_SINCE.set((now == AppState::Active).then(clock::now));
+    }
     if now == AppState::Hidden {
         #[cfg(feature = "hosted")]
         tell_what_keeps_values();
@@ -369,12 +373,18 @@ pub(crate) fn tell_what_keeps_values() {
 
 #[cfg(feature = "hosted")]
 pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&ACTIVE_SINCE, None);
     kept.cell(&WINDOW_COLORS, [Rgba::WHITE; 2]);
     kept.cell(&TEXT_COLORS, [None; 2]);
 }
 
 pub(crate) fn reset_app_state() {
     set_if_other(&LIFE, AppState::default());
+    ACTIVE_SINCE.take();
+}
+
+pub(crate) fn active_since() -> Option<Instant> {
+    ACTIVE_SINCE.get()
 }
 
 pub(crate) fn free_memory(scene: &mut Scene) {

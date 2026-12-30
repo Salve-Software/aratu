@@ -83,6 +83,10 @@ pub(crate) fn has_work_left() -> bool {
     read(|host| host.rest.has_work)
 }
 
+pub(crate) fn is_calm() -> bool {
+    read(|host| host.rest.is_calm)
+}
+
 pub(crate) fn begin_call() {
     keeping_rest(|host| host.rest.is_between_calls = false);
 }

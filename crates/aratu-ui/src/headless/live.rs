@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use aratu_shell::driver::Driver;
-use aratu_shell::{Appearance, Error, Input, Insets, Tick, View, Waker};
+use aratu_shell::{AppState, Appearance, Error, Input, Insets, Tick, View, Waker};
 
 use super::device;
 use crate::screen::ScreenApp;
@@ -173,6 +173,7 @@ fn live(
         due: None,
         last_frame: Instant::now(),
     };
+    phone.input(Input::AppState(AppState::Active));
     let lived = catch_unwind(AssertUnwindSafe(|| live(&mut phone)));
     if lived.is_err() {
         tape::note_panic("as a test wants it");

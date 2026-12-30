@@ -200,6 +200,7 @@ own is for what there is not.
 | `background` | DispatchQueue.global, Task.detached, actor | Dispatchers.IO, withContext, Dispatchers.Default | compute, Isolate | worklet, Web Worker | | A signal stays on the thread of the app: it is set after the `await`, and not in the work. |
 | `after` | DispatchQueue.main.asyncAfter, Task.sleep | delay, Handler.postDelayed | Future.delayed, Timer | setTimeout | setTimeout | In a test, `advance(0.3)` lets the time pass, and `settle` does not. |
 | `sleep` | Timer.publish, TimelineView | | Timer.periodic | setInterval | setInterval, requestAnimationFrame | |
+| `settled` | | IdleHandler, addIdleHandler, App Startup | addPostFrameCallback, endOfFrame, scheduleTask | InteractionManager, runAfterInteractions | requestIdleCallback | For what can wait until the app is open and still. |
 | `app_state` | scenePhase, applicationDidEnterBackground | LifecycleEventObserver, onPause | WidgetsBindingObserver, AppLifecycleState | AppState, AppState.addEventListener | visibilitychange, beforeunload | |
 | `on_resume` | willEnterForeground, applicationWillEnterForeground | onResume, onRestart, LifecycleResumeEffect | didChangeAppLifecycleState | refetchOnWindowFocus | | |
 | `on_link` | onOpenURL, deep link, universal link, associated domains, applinks | intent-filter, onNewIntent, navDeepLink, App Links, assetlinks.json, autoVerify | app_links, uni_links | Linking.getInitialURL, Linking.addEventListener | | `links` in `[package.metadata.aratu]` has the schemes of the app and the addresses of its site: `aratu docs links`. |

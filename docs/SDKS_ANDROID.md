@@ -126,4 +126,5 @@ activity = "com.example.boats.BoatsActivity"
 ## 6. What it does to the start
 
 What an SDK starts by itself runs before the first screen, on the main thread. Its manifest has a
-`<provider>` for that. `without` leaves it out, and your Java starts the SDK later, as its maker tells.
+`<provider>` for that. `without` leaves it out, and your Java starts the SDK later, as its maker tells:
+after `settled().await`, no screen waits for it.

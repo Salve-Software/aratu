@@ -2,12 +2,12 @@
 
 use std::io::{Error, Result};
 
-use aratu_ui::{Headless, ReplySender, ask_outside, first_frame};
+use aratu_ui::{Headless, ReplySender, ask_outside, settled};
 
-/// Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once its first screen is
-/// there, so that it opens as if it had none. In a test and on other systems there is none to load.
+/// Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`,
+/// so that it opens as if it had none. In a test and on other systems there is none to load.
 pub async fn load_framework(name: &str) -> Result<()> {
-    first_frame().await;
+    settled().await;
     let loaded = ask_outside("load a framework", |sender| {
         if Headless::is_running() {
             sender.send(Err(format!("a test has no framework {name}")));
