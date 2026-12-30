@@ -337,7 +337,6 @@ name = "aratu-explorer"
 version = "0.0.0-dev"
 dependencies = [
  "aratu-components",
- "aratu-database",
  "aratu-ui",
  "serde_json",
 ]

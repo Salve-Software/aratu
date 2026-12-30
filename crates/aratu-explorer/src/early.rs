@@ -86,8 +86,8 @@ pub(crate) fn find_early(
         ),
         Asked::Disk => (
             format!("this says {words} for a moment, until the rows are read from the disk"),
-            "ask the rows themselves: `show(move || rows.is_empty(), …)`, with what `Database::live` \
-             returns, waits until that is known",
+            "tell what is on its way from what is not there: say this only once the first rows were \
+             read. `aratu docs libraries` has code for it",
         ),
     };
     let at = (at, Rect::default());
