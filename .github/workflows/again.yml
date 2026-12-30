@@ -10,6 +10,7 @@ on:
 permissions:
   actions: write
   checks: read
+  contents: read
 
 jobs:
   again:
@@ -20,8 +21,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN: ${{ github.event.workflow_run.id }}
+      CHECKED: ${{ github.event.workflow_run.name == 'Check' && github.event.workflow_run.head_sha || '' }}
+      FROM: ${{ github.event.workflow_run.head_repository.full_name }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
+      # A branch that went on has a check of its own, which this one would end.
       - run: |
+          if [ -n "$CHECKED" ] && [ "$(gh api "repos/$FROM/commits/heads/$BRANCH" --jq .sha)" != "$CHECKED" ]; then
+            echo "$BRANCH has another commit by now"
+            exit
+          fi
           jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id')"
           for job in $jobs; do
             if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep "not acquired by Runner"; then
