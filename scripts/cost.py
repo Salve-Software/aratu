@@ -93,8 +93,9 @@ def bring_what_is_here(*parts):
 
 
 def counter(name):
-    run("cargo", "build", "--release", "--package", "frame-cost", "--target-dir", PLACE / "build", cwd=TREE)
-    return shutil.copy2(PLACE / "build/release/frame-cost", PLACE / name)
+    """Built as apps are shipped, since a release build puts other functions into one another."""
+    run("cargo", "build", "--profile", "ship", "--package", "frame-cost", "--target-dir", PLACE / "build", cwd=TREE)
+    return shutil.copy2(PLACE / "build/ship/frame-cost", PLACE / name)
 
 
 def counter_before(commit):
@@ -133,7 +134,10 @@ def counted(program, words):
     shutil.rmtree(dumps, ignore_errors=True)
     dumps.mkdir(parents=True)
     callgrind = ["valgrind", "--quiet", "--tool=callgrind", f"--callgrind-out-file={dumps}/out"]
-    run(*callgrind, program, *words, stdout=subprocess.DEVNULL)
+    # A large block always comes from the system, which empties it. One that was used before is emptied by the program,
+    # and changes elsewhere decide which of the two it is (ADR-0155).
+    memory = {**os.environ, "MALLOC_MMAP_THRESHOLD_": "131072"}
+    run(*callgrind, program, *words, stdout=subprocess.DEVNULL, env=memory)
     return dict(filter(None, (told(dump.read_text(errors="replace")) for dump in dumps.iterdir())))
 
 

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -25,7 +25,7 @@ The function that makes the element puts pointers into it, and the host calls th
 
 - `image` and `preload_image` bring an `ImageReader`: what makes the decoder, and what covers a shape at once.
 - `Icon::new` brings the function that reads its SVG, and that one brings what paints it. `Icon::system` has neither.
-- A drawing on a `canvas` brings its painter.
+- A drawing on a `canvas` brings its painter. It has no `ImageReader` since version 1.1, as nothing of it is in a file.
 
 Nothing but these functions names the code. An app that never calls `image` has no mention of a decoder, and the
 linker leaves it out. The app says nothing about it, in its code or in its `Cargo.toml`.
@@ -69,6 +69,8 @@ and kept, and a first frame of texts takes 0 to 0.3% more instructions, or 0.2 t
   | The painter with `canvas` | 3,953,664 | -1.7% | 1,544,096 |
   | The shaper for size | 3,857,240 | -2.4% | 1,511,136 |
 
+- An app with a canvas and no image is 137,136 bytes smaller without that reader, and one with a chart 96,752 (version
+  1.1).
 - A frame takes no more instructions than before, by `bench/frames`.
 
 ### Negative

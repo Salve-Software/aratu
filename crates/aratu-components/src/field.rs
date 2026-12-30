@@ -1,5 +1,6 @@
-//! A text field with a label and an error, and those for a number, a password and a search.
+//! A text field with a label and an error, and those for a number, a password, a search and a mask.
 
+pub(crate) mod masked;
 pub(crate) mod number;
 mod search;
 mod secret;
@@ -33,11 +34,14 @@ pub struct TextField {
     is_focused: Signal<bool>,
     disabled: Option<Condition>,
     on_submit: Option<Submit>,
+    selection: Option<Signal<Selection>>,
+    follow_mask: Option<FollowMask>,
     is_search: bool,
     is_secret: bool,
 }
 
 type Submit = Box<dyn FnMut(&str)>;
+type FollowMask = Box<dyn FnOnce(Signal<Selection>)>;
 
 struct Check {
     form: Form,
@@ -85,6 +89,8 @@ impl TextField {
             is_focused,
             disabled: None,
             on_submit: None,
+            selection: None,
+            follow_mask: None,
             is_search: false,
             is_secret: false,
         }
@@ -166,8 +172,12 @@ impl TextField {
 
     /// Called with the text when the field is left: by a touch on what has no tap, for another field,
     /// or as its screen closes.
-    pub fn on_blur<R: Ignorable>(mut self, handler: impl FnMut(&str) -> R + 'static) -> Self {
-        self.input = self.input.on_blur(handler);
+    pub fn on_blur<R: Ignorable>(mut self, mut handler: impl FnMut(&str) -> R + 'static) -> Self {
+        let masked = self.follow_mask.as_ref().map(|_| self.value);
+        self.input = self.input.on_blur(move |text| match masked {
+            Some(value) => handler(&value.get_untracked()),
+            None => handler(text),
+        });
         self
     }
 
@@ -181,6 +191,7 @@ impl TextField {
     /// Binds what is selected to a signal, both ways.
     pub fn selection(mut self, selection: Signal<Selection>) -> Self {
         self.input = self.input.selection(selection);
+        self.selection = Some(selection);
         self
     }
 
@@ -207,6 +218,21 @@ impl TextField {
         self.check = Some(Check {
             form,
             problem_in: Box::new(problem_in),
+        });
+        self
+    }
+}
+
+impl TextField {
+    fn with_mask(mut self, follow_mask: FollowMask) -> Self {
+        let selection = self
+            .selection
+            .unwrap_or_else(|| signal(Selection::default()));
+        self.input = self.input.selection(selection);
+        follow_mask(selection);
+        let value = self.value;
+        self.on_submit = self.on_submit.map(|mut on_submit| -> Submit {
+            Box::new(move |_| on_submit(&value.get_untracked()))
         });
         self
     }
@@ -247,7 +273,10 @@ impl Check {
 
 impl From<TextField> for Element {
     #[track_caller]
-    fn from(field: TextField) -> Self {
+    fn from(mut field: TextField) -> Self {
+        if let Some(follow_mask) = field.follow_mask.take() {
+            field = field.with_mask(follow_mask);
+        }
         let is_focused = field.is_focused;
         let disabled = Disabled::when(field.disabled);
         disabled.end_focus(is_focused);

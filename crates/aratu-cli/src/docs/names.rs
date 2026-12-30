@@ -69,7 +69,7 @@ mod tests {
                 "`KeyboardAvoidingView` of React Native is `page`",
             ),
             ("&&", "`&&` of React Native is `show` here."),
-            ("LazyVGrid", "`LazyVGrid` of SwiftUI: There is no grid."),
+            ("LazyVGrid", "`LazyVGrid` of SwiftUI is `columns` here."),
             (
                 "onChangeText",
                 "`onChangeText` of React Native is `Signal` here.",

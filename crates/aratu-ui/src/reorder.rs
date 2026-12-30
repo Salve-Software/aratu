@@ -1,85 +1,61 @@
-//! Lists whose rows are put in another order by holding and dragging them.
+//! Lists whose rows are put in another order, or into another list, by holding and dragging them.
 
-use std::cell::Cell;
+mod board;
+mod carrier;
+mod copy;
+mod edges;
+mod words;
+
 use std::rc::Rc;
-use std::time::Instant;
 
-use aratu_reactive::{
-    Ignorable, Signal, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
-};
-use aratu_scene::{Rect, Rgba};
-use aratu_shell::{Appearance, Haptic, haptic};
+use aratu_layout::Axis;
+use aratu_reactive::{Ignorable, Signal, context, on_cleanup, provide};
 
-use crate::animation::{repeat, spring, spring_then, stop_animation};
-use crate::element::decoration::Shadow;
 use crate::element::lists::overlay;
 use crate::element_ref::{ElementRef, element_ref};
-use crate::host::gestures::pans::{Pan, PanAxis, PanPhase};
-use crate::host::nodes::NodeRef;
-use crate::host::row_places::{
-    Ground, finish_moving, ground_of, index_for_row, row_count, row_of, scroll_rows, top_of_row,
-};
-use crate::{Element, Phrase, Spring, appearance, clock, column};
+use crate::host::gestures::pans::PanAxis;
+use crate::host::gestures::touched::HitTest;
+use crate::host::row_places::{are_side_by_side, flow_of, runs_against_the_app};
+use crate::{Element, Phrase, Spring, is_right_to_left};
+use carrier::{Carrier, ListOfRows};
+use words::Move;
+
+pub use board::{Board, Slot};
 
 const MAKE_ROOM: Spring = Spring::new(3.5, 1.0);
-const LAND: Spring = Spring::new(4.0, 1.0);
-const LIFTED_SCALE: f32 = 1.03;
-const SHADOW_OPACITY: f32 = 0.28;
-const LIGHT_IN_THE_DARK: f32 = 0.08;
-const EDGE: f32 = 56.0;
-const FASTEST_SCROLL: f32 = 900.0;
-const LONGEST_STEP: f32 = 0.05;
-
-type BuildRow = Rc<dyn Fn(Signal<usize>) -> Element>;
-
-#[derive(Clone, Copy, PartialEq)]
-struct Lifted {
-    index: Signal<usize>,
-    row: NodeRef,
-    ground: Ground,
-}
 
 struct RowHandle {
-    reorder: Rc<Reorder>,
+    carrier: Rc<Carrier>,
+    list: Rc<ListOfRows>,
     index: Signal<usize>,
-}
-
-struct Reorder {
-    list: ElementRef,
-    build: BuildRow,
-    on_move: Box<dyn Fn(usize, usize)>,
-    lifted: Signal<Option<Lifted>>,
-    is_held: Signal<bool>,
-    top: Signal<f32>,
-    rise: Signal<f32>,
 }
 
 impl Element {
     /// Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one
     /// passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
     pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
-        let on_move = move |from, to| {
-            on_move(from, to);
-        };
-        self.with_rows("reorderable", |rows| {
-            let list = element_ref();
-            let reorder = Rc::new(Reorder {
-                list,
-                build: Rc::clone(&rows.build),
-                on_move: Box::new(on_move),
-                lifted: signal(None),
-                is_held: signal(false),
-                top: signal(0.0),
-                rise: signal(0.0),
-            });
-            rows.reordered = Some(list);
-            rows.build = Rc::new(move |index| Rc::clone(&reorder).row(index));
-        })
+        let carrier = Carrier::new(None, move |from, to| {
+            on_move(from.index, to.index);
+        });
+        self.carried_by(&Rc::new(carrier)).0
     }
 
-    fn rounded(mut self, ground: Ground) -> Self {
-        self.radii = ground.radii;
-        self
+    /// Lets the rows of a list be held and put in another place of it, or into another list of the board.
+    /// `list` is what the board calls this one: a number, a case of an enum or an id.
+    pub fn reorderable_on<L: Clone + PartialEq + 'static>(self, board: Board<L>, list: L) -> Self {
+        let (element, id) = self.carried_by(&board.carrier());
+        board.name(id, list);
+        element
+    }
+
+    /// Takes the rows that are let go over the element, as a list of the board with none of its own: a
+    /// trash can, or a list that is closed. `on_move` hears of it only then, with an index of 0.
+    pub fn drop_zone<L: Clone + PartialEq + 'static>(self, board: Board<L>, zone: L) -> Self {
+        let (carrier, element) = (board.carrier(), element_ref());
+        let id = carrier.add_zone(element);
+        board.name(id, zone);
+        on_cleanup(move || carrier.remove_zone(id));
+        self.reference(element)
     }
 
     /// Makes an element inside of a row of a `reorderable` list take the row when it is dragged,
@@ -88,225 +64,96 @@ impl Element {
         let Some(row) = context::<RowHandle>() else {
             return self;
         };
-        self.on_pan(PanAxis::Vertical, move |pan| {
-            row.reorder.drag(row.index, pan);
-        })
+        let flow = flow_of(row.list.element);
+        let is_grid = flow.is_some_and(|flow| flow.is_grid);
+        let axis = if is_grid || row.carrier.ways_out.is_some() {
+            PanAxis::Any
+        } else if flow.is_some_and(|flow| flow.axis == Axis::Horizontal) {
+            PanAxis::Horizontal
+        } else {
+            PanAxis::Vertical
+        };
+        self.on_pan(axis, move |pan| row.carrier.take(&row.list, row.index, pan))
+    }
+
+    fn carried_by(self, carrier: &Rc<Carrier>) -> (Self, usize) {
+        let mut list = None;
+        let mut element = self.with_rows("reorderable", |rows| {
+            let own = carrier.add_list(element_ref(), Rc::clone(&rows.build));
+            rows.reordered = Some(own.element);
+            let (carrier, shown) = (Rc::clone(carrier), Rc::clone(&own));
+            rows.build = Rc::new(move |index| carrier.row(&shown, index));
+            list = Some(own);
+        });
+        let Some(list) = list else {
+            return (element, 0);
+        };
+        element.push_overlay(carrier.over_the_app(&list));
+        (element, list.id)
     }
 }
 
-impl Reorder {
-    fn row(self: Rc<Self>, index: Signal<usize>) -> Element {
-        let [handled, dragged, above, below, copied, left] = [(); 6].map(|()| Rc::clone(&self));
+impl Carrier {
+    // It is dragged by its copy from the moment that it is taken, as the row may go to another list.
+    fn over_the_app(self: &Rc<Self>, list: &Rc<ListOfRows>) -> Element {
+        let [asked, copied, dragged, left] = [(); 4].map(|()| Rc::clone(self));
+        let (id, shown) = (list.id, Rc::clone(list));
+        on_cleanup(move || left.remove_list(id));
+        overlay(
+            move || asked.is_shown_by(id),
+            move || copied.copy_of_row(&shown),
+        )
+        .reference(list.copy)
+        .hit_test(HitTest::Nothing)
+        .on_held_pan(move |pan| dragged.drag(pan))
+    }
+
+    fn row(self: &Rc<Self>, list: &Rc<ListOfRows>, index: Signal<usize>) -> Element {
+        let [handled, dragged, hidden, left] = [(); 4].map(|()| Rc::clone(self));
+        let [held_in, taken_from] = [(); 2].map(|()| Rc::clone(list));
+        if let Some(ways) = self.ways_out {
+            (ways.welcome)(self, list, index);
+        }
         provide(RowHandle {
-            reorder: handled,
+            carrier: handled,
+            list: held_in,
             index,
         });
-        on_cleanup(move || left.forget(index));
-        let lifted = self.lifted;
-        let is_lifted = memo(move || lifted.get().is_some_and(|lifted| lifted.index == index));
-        (self.build)(index)
+        on_cleanup(move || left.lose(index));
+        let row = (list.build)(index)
             .into_box()
             .animate_layout_or(MAKE_ROOM)
-            .fade_too(move || if is_lifted.get() { 0.0 } else { 1.0 })
-            .on_held_pan(move |pan| dragged.drag(index, pan))
-            .accessibility_action(|| Phrase::MoveUp.text(), move || above.step(index, false))
-            .accessibility_action(|| Phrase::MoveDown.text(), move || below.step(index, true))
-            .child(overlay(is_lifted, move || copied.lifted_row()))
+            .fade_too(move || if hidden.is_away(index) { 0.0 } else { 1.0 })
+            .on_held_pan(move |pan| dragged.take(&taken_from, index, pan));
+        self.with_steps(row, list, index)
     }
 
-    fn forget(&self, index: Signal<usize>) {
-        let lifted = self.lifted.is_alive().then(|| self.lifted.get_untracked());
-        if lifted.flatten().is_some_and(|lifted| lifted.index == index) {
-            self.is_held.set(false);
-            self.lifted.set(None);
-        }
-    }
-
-    fn step(&self, index: Signal<usize>, is_down: bool) {
-        let from = index.get_untracked();
-        let to = if is_down {
-            Some(from + 1).filter(|to| *to < row_count(self.list))
-        } else {
-            from.checked_sub(1)
-        };
-        if let Some(to) = to {
-            (self.on_move)(from, to);
-        }
-    }
-
-    fn lifted_row(self: &Rc<Self>) -> Element {
-        let Some(lifted) = self.lifted.get_untracked() else {
-            return column();
-        };
-        self.follow(lifted);
-        let (top, rise, ground) = (self.top, self.rise, lifted.ground);
-        let content = (self.build)(lifted.index).grow(1.0);
-        let row = placed(Rect {
-            y: 0.0,
-            ..ground.row
-        })
-        .offset(move || [0.0, top.get()])
-        .scale(move || 1.0 + (LIFTED_SCALE - 1.0) * rise.get())
-        .accessibility_hidden();
-        let light = (appearance() == Appearance::Dark).then(|| {
-            let light = placed(ground.card).rounded(ground);
-            light.background(move || Rgba::WHITE.with_opacity(LIGHT_IN_THE_DARK * rise.get()))
+    // For who does not drag it.
+    fn with_steps(
+        self: &Rc<Self>,
+        row: Element,
+        list: &Rc<ListOfRows>,
+        index: Signal<usize>,
+    ) -> Element {
+        let element = list.element;
+        let row = [false, true].into_iter().fold(row, |row, is_forward| {
+            let (carrier, list) = (Rc::clone(self), Rc::clone(list));
+            let step = move || carrier.step(&list, index, is_forward);
+            row.accessibility_action(move || name_of_step(element, is_forward), step)
         });
-        if ground.is_whole_row() {
-            return self.raise(row, ground).child(content).children(light);
-        }
-        row.child(self.raise(placed(ground.card), ground))
-            .child(column().relative().grow(1.0).child(content))
-            .children(light.map(Element::relative))
-    }
-
-    fn raise(&self, element: Element, ground: Ground) -> Element {
-        let rise = self.rise;
-        let shadow = move || Shadow {
-            color: Rgba::BLACK.with_opacity(SHADOW_OPACITY * rise.get().clamp(0.0, 1.0)),
-            blur: 18.0,
-            offset: [0.0, 6.0],
-            spread: 0.0,
-        };
-        (element.background(ground.color).shadow(shadow)).rounded(ground)
-    }
-
-    fn follow(self: &Rc<Self>, lifted: Lifted) {
-        let (reorder, ticks) = (Rc::clone(self), Ticks::new());
-        effect(move || {
-            let is_held = reorder.is_held.get();
-            if is_held {
-                reorder.top.get();
-                ticks.signal.get();
-            }
-            untrack(|| {
-                let speed = reorder.scroll_speed(lifted);
-                let by = speed * ticks.seconds_since_last(speed != 0.0);
-                if by != 0.0 {
-                    scroll_rows(reorder.list, by);
-                }
-                if is_held {
-                    reorder.make_room(lifted);
-                }
-            });
-        });
-        let place = Cell::new(lifted.index.get_untracked());
-        effect(move || {
-            let now = lifted.index.get();
-            if place.replace(now) != now {
-                haptic(Haptic::Selection);
-            }
-        });
-    }
-
-    fn drag(&self, index: Signal<usize>, pan: Pan) {
-        let held = self.lifted.get_untracked();
-        let held = held.filter(|_| self.is_held.get_untracked());
-        let is_moved = pan.phase == PanPhase::Moved;
-        let lifted = match held {
-            Some(held) if held.index != index => None,
-            None if is_moved => self.lift(index),
-            held => held,
-        };
-        match lifted {
-            Some(lifted) if is_moved => self.top.set(lifted.ground.row.y + pan.by[1]),
-            Some(lifted) => self.land(lifted, pan.speed[1]),
-            None => {}
-        }
-    }
-
-    fn lift(&self, index: Signal<usize>) -> Option<Lifted> {
-        let row = row_of(self.list, index)?;
-        let ground = ground_of(row)?;
-        let lifted = Lifted { index, row, ground };
-        stop_animation(self.top);
-        self.top.set(ground.row.y);
-        self.is_held.set(true);
-        self.lifted.set(Some(lifted));
-        spring(self.rise, 1.0, LAND);
-        haptic(Haptic::Medium);
-        Some(lifted)
-    }
-
-    fn make_room(&self, lifted: Lifted) {
-        let from = lifted.index.get_untracked();
-        let to = index_for_row(self.list, from, self.top.get_untracked());
-        if to != from {
-            unowned(|| (self.on_move)(from, to));
-        }
-    }
-
-    fn land(&self, lifted: Lifted, speed: f32) {
-        self.is_held.set(false);
-        let to = top_of_row(self.list, lifted.index.get_untracked());
-        let to = to.unwrap_or(self.top.get_untracked());
-        let shown = self.lifted;
-        let on_their_way = Rc::new(Cell::new(2));
-        for (signal, to, speed) in [(self.top, to, Some(speed)), (self.rise, 0.0, None)] {
-            let on_their_way = Rc::clone(&on_their_way);
-            spring_then(signal, to, speed, LAND, move || {
-                on_their_way.set(on_their_way.get() - 1);
-                if on_their_way.get() == 0 {
-                    finish_moving(lifted.row);
-                    shown.set(None);
-                }
-            });
-        }
-    }
-
-    fn scroll_speed(&self, lifted: Lifted) -> f32 {
-        let list = self.list.frame().filter(|_| self.is_held.get_untracked());
-        let place = top_of_row(self.list, lifted.index.get_untracked());
-        let Some((list, place)) = list.zip(place) else {
-            return 0.0;
-        };
-        let (top, height) = (self.top.get_untracked(), lifted.ground.row.h);
-        let past_top = list.y + EDGE - top;
-        let past_bottom = top + height - (list.y + list.h - EDGE);
-        let past = past_bottom.max(0.0) - past_top.max(0.0);
-        let is_left_behind = if past > 0.0 {
-            place + height < list.y
-        } else {
-            place > list.y + list.h
-        };
-        if is_left_behind {
-            0.0
-        } else {
-            (past / EDGE).clamp(-1.0, 1.0) * FASTEST_SCROLL
+        match self.ways_out {
+            None => row,
+            Some(ways) => (ways.offer_lists)(self, row, list, index),
         }
     }
 }
 
-fn placed(Rect { x, y, w, h }: Rect) -> Element {
-    column().absolute().left(x).top(y).width(w).height(h)
-}
-
-struct Ticks {
-    signal: Signal<f32>,
-    last: Cell<Option<Instant>>,
-}
-
-impl Ticks {
-    fn new() -> Self {
-        Self {
-            signal: signal(0.0),
-            last: Cell::new(None),
-        }
-    }
-
-    fn seconds_since_last(&self, goes_on: bool) -> f32 {
-        let now = clock::now();
-        let last = self.last.replace(goes_on.then_some(now));
-        match last {
-            None if goes_on => {
-                repeat(self.signal, 1.0, 1.0);
-            }
-            Some(_) if !goes_on => {
-                stop_animation(self.signal);
-            }
-            _ => {}
-        }
-        let since = last.map_or(0.0, |last| now.duration_since(last).as_secs_f32());
-        since.min(LONGEST_STEP)
+fn name_of_step(list: ElementRef, is_forward: bool) -> &'static str {
+    let goes_left = is_right_to_left() != runs_against_the_app(list);
+    match (are_side_by_side(list), is_forward) {
+        (false, false) => Phrase::MoveUp.text(),
+        (false, true) => Phrase::MoveDown.text(),
+        _ if is_forward == goes_left => Move::Left.text(),
+        _ => Move::Right.text(),
     }
 }

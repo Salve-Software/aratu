@@ -6,6 +6,7 @@ use std::rc::Rc;
 use aratu_media::{
     MediaSource, Player, PlayerState, begin_call, end_call, playing, pull_headphones,
 };
+use aratu_system::{Microphone, set_microphone};
 use aratu_ui::{Headless, row};
 
 const TALK: &str = "https://tides.example/talk.mp3";
@@ -71,6 +72,46 @@ fn what_is_played_during_a_call_is_heard_after_it() {
     end_call();
     app.settle();
     assert_eq!(heard(), [TALK.into(), RAIN.into()]);
+}
+
+#[test]
+fn nothing_is_heard_while_the_app_records_but_what_the_user_plays_then() {
+    let (mut app, [talk, rain]) = open([TALK, RAIN]);
+    talk.play();
+    app.advance(1.0);
+    set_microphone(Microphone::Open);
+    app.advance(5.0);
+    assert_eq!(heard(), []);
+    rain.play();
+    app.settle();
+    assert_eq!(heard(), [RAIN.into()]);
+    set_microphone(Microphone::Closed);
+    app.settle();
+    assert_eq!(heard(), [TALK.into(), RAIN.into()]);
+}
+
+#[test]
+fn what_stands_still_for_a_call_and_the_microphone_waits_for_both() {
+    let (mut app, [talk]) = open([TALK]);
+    talk.play();
+    app.advance(1.0);
+    for is_call_first in [true, false] {
+        set_microphone(Microphone::Open);
+        begin_call();
+        app.settle();
+        assert_eq!(heard(), []);
+        if is_call_first {
+            end_call();
+        } else {
+            set_microphone(Microphone::Closed);
+        }
+        app.settle();
+        assert_eq!(heard(), [], "one of the two is still there");
+        end_call();
+        set_microphone(Microphone::Closed);
+        app.settle();
+        assert_eq!(heard(), [TALK.into()]);
+    }
 }
 
 #[test]

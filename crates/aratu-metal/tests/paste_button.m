@@ -3,10 +3,15 @@
 // and nothing on the clipboard is read. No test can tap it: UIKit takes only the finger of a person.
 #import "app_test.h"
 
-static UIPasteControl *pasteButton(void) {
+static UIPasteControl *buttonThatShows(UIPasteControlDisplayMode mode) {
     return (UIPasteControl *)findView(aratuView(), ^BOOL(UIView *view) {
-        return [view isKindOfClass:UIPasteControl.class];
+        return [view isKindOfClass:UIPasteControl.class]
+            && ((UIPasteControl *)view).configuration.displayMode == mode;
     });
+}
+
+static UIPasteControl *pasteButton(void) {
+    return buttonThatShows(UIPasteControlDisplayModeLabelOnly);
 }
 
 static BOOL openPage(NSString *name) {
@@ -53,9 +58,14 @@ static void runTests(void) {
     });
     check(@"it has words alone, on the color of a second button", ^BOOL {
         UIPasteControlConfiguration *look = pasteButton().configuration;
-        return look.displayMode == UIPasteControlDisplayModeLabelOnly && look.cornerRadius > 0
+        return look.cornerRadius > 0
             && shareOf(look.baseBackgroundColor, 3) == 1
             && fabs(shareOf(look.baseBackgroundColor, 0) - shareOf(look.baseForegroundColor, 0)) > 0.4;
+    });
+    check(@"another one has an icon alone, in a circle", ^BOOL {
+        UIPasteControl *icon = buttonThatShows(UIPasteControlDisplayModeIconOnly);
+        CGSize size = icon.bounds.size;
+        return size.width == 48 && size.height == 48 && icon.configuration.cornerRadius == 24;
     });
     check(@"nothing is drawn over it", ^BOOL {
         BOOL isPast = NO;

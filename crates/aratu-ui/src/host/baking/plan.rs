@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use aratu_reactive::untrack;
 use aratu_scene::{Placement, Track};
 
 use super::{BAKE_STEP, Course, MAX_BAKED_STEPS};
@@ -9,15 +10,19 @@ use crate::animation::Trajectory;
 
 pub(super) const SPAN_OF_LOOPS: Duration = Duration::from_hours(1);
 const MIN_LOOP_STEPS: u32 = 120;
+const STEPS_OF_A_LONG_TURN: u32 = 240;
+const PACE_OF_A_LONG_TURN: u32 = 2;
 const UNSEEN_PART_OF_A_STEP: f64 = 0.1;
 const MOMENT: f64 = 1e-6;
 
 // Of loops alone it is one turn, from where the first of them starts again on. So the last step is the
-// end of that loop, and not a place on the way back from there.
+// end of that loop, and not a place on the way back from there. A long loop that is alone, which jumps
+// nowhere else, takes steps of twice the length.
 #[derive(Clone, Copy)]
 pub(super) struct Plan {
     pub(super) last_step: u32,
     next_turn: Option<f64>,
+    pace: u32,
 }
 
 impl Plan {
@@ -25,16 +30,26 @@ impl Plan {
         Self {
             last_step,
             next_turn: None,
+            pace: 1,
         }
     }
 
     pub(super) fn of_loops(courses: &[Course]) -> Option<Self> {
-        let last_step = steps_of_a_turn(courses)?;
+        let steps = steps_of_a_turn(courses)?;
+        let is_long = steps > STEPS_OF_A_LONG_TURN && steps.is_multiple_of(PACE_OF_A_LONG_TURN);
+        let pace = if is_long && courses.len() == 1 {
+            PACE_OF_A_LONG_TURN
+        } else {
+            1
+        };
+        let last_step = steps / pace;
+        (last_step <= MAX_BAKED_STEPS).then_some(())?;
         let (_, first, elapsed) = courses.first()?;
         let turn = first.seconds_of_a_turn()?;
         Some(Self {
             last_step,
             next_turn: Some(turn - elapsed % turn),
+            pace,
         })
     }
 
@@ -46,7 +61,7 @@ impl Plan {
         let Some(next_turn) = self.next_turn else {
             return seconds_after(step);
         };
-        let seconds = next_turn + seconds_after(step);
+        let seconds = next_turn + seconds_after(step * self.pace);
         if step == 0 {
             seconds + MOMENT
         } else if step == self.last_step {
@@ -56,15 +71,39 @@ impl Plan {
         }
     }
 
+    pub(super) fn look_ahead(self, courses: &[Course], mut goes_on: impl FnMut(u32) -> bool) {
+        let mut steps = 0..=self.last_step;
+        keeping_values(courses, || {
+            steps.all(|step| {
+                let later = self.seconds_until(step);
+                for (signal, trajectory, elapsed) in courses {
+                    signal.set_untracked(trajectory.sample(elapsed + later).value);
+                }
+                untrack(|| goes_on(step))
+            })
+        });
+    }
+
     pub(super) fn track(self, now: Instant, places: &[Placement]) -> Track {
         let Some(next_turn) = self.next_turn else {
             return Track::new(now, BAKE_STEP, places);
         };
         let left = Duration::from_secs_f64(next_turn);
-        let gone = (BAKE_STEP * self.last_step).saturating_sub(left);
+        let step = BAKE_STEP * self.pace;
+        let gone = (step * self.last_step).saturating_sub(left);
         let start = now.checked_sub(gone).unwrap_or(now);
-        Track::repeating(start, BAKE_STEP, places)
+        Track::repeating(start, step, places)
     }
+}
+
+pub(super) fn keeping_values<R>(courses: &[Course], look_ahead: impl FnOnce() -> R) -> R {
+    let values = courses.iter().map(|(signal, ..)| signal.get_untracked());
+    let values: Vec<f32> = values.collect();
+    let seen = look_ahead();
+    for ((signal, ..), value) in courses.iter().zip(values) {
+        signal.set_untracked(value);
+    }
+    seen
 }
 
 pub(super) fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {
@@ -96,11 +135,12 @@ fn steps_of_a_turn(courses: &[Course]) -> Option<u32> {
         if whole < 1.0 || strayed > UNSEEN_PART_OF_A_STEP {
             return None;
         }
-        let mut together = (1..=MAX_BAKED_STEPS / all).map(|times| times * all);
+        let most = MAX_BAKED_STEPS * PACE_OF_A_LONG_TURN;
+        let mut together = (1..=most / all).map(|times| times * all);
         together.find(|steps| steps.is_multiple_of(whole as u32))
     })
 }
 
-fn seconds_after(step: u32) -> f64 {
+pub(super) fn seconds_after(step: u32) -> f64 {
     f64::from(step) * BAKE_STEP.as_secs_f64()
 }

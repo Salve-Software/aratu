@@ -16,17 +16,22 @@ auth = ["dep:aratu-auth"]
 biometrics = ["dep:aratu-biometrics"]
 camera = ["dep:aratu-camera"]
 charts = ["dep:aratu-charts"]
+codes = ["dep:aratu-codes", "aratu-camera?/codes"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
+lottie = ["dep:aratu-lottie"]
 maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
+microphone = ["dep:aratu-microphone"]
+pdf = ["dep:aratu-pdf"]
 notifications = ["dep:aratu-notifications"]
 push = ["dep:aratu-push"]
 refresh = ["dep:aratu-refresh"]
 system = ["dep:aratu-system"]
 transfers = ["dep:aratu-transfers"]
 web = ["dep:aratu-web"]
+widgets = ["dep:aratu-widgets"]
 writing = ["dep:aratu-writing"]
 
 [dependencies]
@@ -34,12 +39,16 @@ aratu-auth = { workspace = true, optional = true }
 aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
 aratu-charts = { workspace = true, optional = true }
+aratu-codes = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-location = { workspace = true, optional = true }
+aratu-lottie = { workspace = true, optional = true }
 aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
+aratu-microphone = { workspace = true, optional = true }
+aratu-pdf = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-push = { workspace = true, optional = true }
 aratu-refresh = { workspace = true, optional = true }
@@ -47,6 +56,7 @@ aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }
 libloading = "0.8"
 

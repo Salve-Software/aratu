@@ -1,7 +1,8 @@
 use aratu::net::{Response, respond_with};
 use aratu::prelude::*;
+use aratu::widgets::{Size, shown};
 
-use super::{run, words};
+use super::{look, run, to_buy, words};
 
 fn open() -> Headless {
     Headless::launch(run)
@@ -97,6 +98,30 @@ fn an_address_where_there_is_no_list_says_so() {
 }
 
 #[test]
+fn the_home_screen_has_what_is_left_to_buy() {
+    let mut app = open();
+    add(&mut app, "Milk");
+    add(&mut app, "Bread");
+    app.tap("Milk");
+    app.settle();
+    let widget = shown(look, to_buy, Size::Small);
+    assert_eq!(widget.read(), ["1 to buy", "Bread"]);
+}
+
+#[test]
+fn an_item_of_the_widget_opens_the_app_at_its_screen() {
+    let mut app = open();
+    add(&mut app, "Milk");
+    add(&mut app, "Bread");
+    Headless::open_link("shopping://item/2");
+    app.settle();
+    assert_eq!(app.find("Name").expect("its field").value, "Bread");
+    app.go_back();
+    app.settle();
+    assert!(app.find("2 to buy").is_some());
+}
+
+#[test]
 fn it_speaks_arabic_and_runs_from_right_to_left() {
     Headless::set_locale("ar");
     let mut app = open();
@@ -130,6 +155,7 @@ fn the_guide_quotes_this_app() {
         include_str!("settings.rs"),
         include_str!("store.rs"),
         include_str!("tests.rs"),
+        include_str!("widget.rs"),
         include_str!("words.rs"),
     ];
     let unindented = |code: &str| -> String {

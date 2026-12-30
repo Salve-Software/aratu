@@ -76,10 +76,11 @@ run_part() {
             cargo aratu build android --package services --profile ship
             cargo aratu build android --store --package services --profile ship
             cargo aratu build android --package push --profile quick
+            cargo aratu build android --package shopping --profile quick
             ;;
         app-apple)
             cargo aratu build desktop --package services --profile quick
-            cargo aratu build ios --package services --profile quick
+            cargo aratu build ios --package shopping --profile quick
             cargo aratu build ios --store --package services --profile ship
             ;;
         *)

@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use aratu_ui::{
-    AppState, Signal, app_state, effect, on_test_phone, signal, test_clipboard,
-    test_clipboard_image, unowned,
+    Signal, on_active_again, on_test_phone, signal, test_clipboard, test_clipboard_image, unowned,
 };
 
 use crate::test_files::expect;
@@ -163,15 +162,12 @@ pub(crate) fn ask(current: Permission) -> Permission {
 
 pub(crate) fn open_settings() {
     on_test_phone(|asked: &mut Asked| asked.opened.push(SETTINGS.to_owned()));
-    let mut has_left = false;
     let mut is_back = false;
     unowned(|| {
-        effect(move || {
-            let is_active = app_state() == AppState::Active;
-            if is_active && has_left && !std::mem::replace(&mut is_back, true) {
+        on_active_again(move || {
+            if !std::mem::replace(&mut is_back, true) {
                 choose_in_settings();
             }
-            has_left |= !is_active;
         });
     });
 }
@@ -189,7 +185,11 @@ fn choose_in_settings() {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Config, Element, Error, Headless, column, spawn, text};
+    use std::time::Duration;
+
+    use aratu_ui::{
+        AppState, Config, Element, Error, Headless, column, resumable, saved, sleep, spawn, text,
+    };
 
     use super::*;
     use crate::{
@@ -292,6 +292,35 @@ mod tests {
         copy("high at noon");
         assert_eq!(copied().as_deref(), Some("high at noon"));
         assert_eq!(copied_image(), None);
+    }
+
+    #[test]
+    fn a_task_that_begins_again_has_the_photos_that_were_picked() {
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        pick_photos_with(move |_| {
+            count.set(count.get() + 1);
+            Vec::new()
+        });
+        let app = || {
+            run(|| {
+                let sent = saved("sent", false);
+                let send = resumable("send", move || async move {
+                    let photos = pick_photos(2).await;
+                    sleep(Duration::from_secs(5)).await;
+                    sent.set(photos.is_empty());
+                });
+                let state = move || if sent.get() { "Sent" } else { "Send" };
+                column().child(text(state).on_tap(move || send.start()))
+            })
+        };
+        let mut phone = Headless::launch(app);
+        phone.tap("Send");
+        phone.advance(1.0);
+        phone.restart(app);
+        phone.advance(6.0);
+        assert_eq!(phone.read(), ["Sent"]);
+        assert_eq!(asked.get(), 1, "the user picked them once");
     }
 
     #[test]

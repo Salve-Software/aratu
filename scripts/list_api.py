@@ -36,14 +36,14 @@ CORE = [
     ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
     ("layout", "Sizes, room and places", "layout.rs edges.rs Align Justify Side Length Insets"),
     ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
-    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
+    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs live_drawing.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
-    ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
+    ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Board Slot Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Autofill Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
     ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
-    ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
+    ("async", "Futures, other threads and time", "spawn Task resumable Resumable step sleep Sleep settled background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
     ("languages", "The words of an app in several languages", "words languages direction.rs is_right_to_left"),
     ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime time_zone locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch is_online net.rs"),
@@ -62,7 +62,7 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button round_button paste_button Button ButtonKind PasteButton title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField number_field NumberField masked_field masked form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar calendar_view Calendar DayLook time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
 ]
 FEATURES = [
@@ -71,12 +71,17 @@ FEATURES = [
     ("notifications", "Notifications that the app shows"),
     ("push", "Notifications that a server sends"),
     ("refresh", "What the app does while nobody sees it"),
+    ("widgets", "What the app shows on the home screen of a phone"),
     ("camera", "Photos and a live preview"),
+    ("codes", "QR codes and bar codes, shown and read"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
     ("charts", "Charts of lines, areas, bars and parts"),
+    ("lottie", "Animations of Lottie files"),
     ("writing", "Texts with styles, and the field in which they are written"),
     ("media", "Sounds and films"),
+    ("microphone", "What the user says, recorded into a file"),
+    ("pdf", "PDF documents, shown and read"),
     ("transfers", "Files that come and go while the app is out of sight, and after it has ended"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),
@@ -229,7 +234,7 @@ class Reader:
             of_value = re.sub(r"\((&?(mut )?)?self(, )?", "(", signature, count=1)
             prefix = "async " if of_value.startswith("async ") else ""
             of_value = of_value.removeprefix("async ")
-            signature = f"{prefix}.{of_value}" if "self" in signature.split(")")[0] else f"{owner}::{signature}"
+            signature = f"{prefix}.{of_value}" if "self" in signature.split(")")[0] else f"{prefix}{owner}::{of_value}"
         return [f"- `{signature}`" + (f": {doc}" if doc else "")]
 
     def lines_of(self, shown, public):

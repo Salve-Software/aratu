@@ -1,25 +1,28 @@
 //! The classes of `dev.aratu.camera`.
 
+#[cfg(feature = "codes")]
+mod codes;
+
 use std::path::PathBuf;
 
 use aratu_android::{
-    PermissionState, ViewHandle, callback, permission_state, request_permissions,
+    PermissionState, ViewHandle, callback, kept_ask, permission_state, request_permissions,
     run_on_main_thread, text_of,
 };
 use aratu_system::Permission;
-use aratu_ui::{NativeView, ReplySender, on_cleanup};
+use aratu_ui::{KeptAsk, NativeView, ReplySender, on_cleanup};
 use jni::objects::{JObject, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
-use crate::{Facing, Preview as SharedPreview};
+use crate::{Facing, Options, Preview as SharedPreview};
 
 const CAMERA_VIEW: &JNIStr = jni_str!("dev/aratu/camera/CameraView");
 const SYSTEM_CAMERA: &JNIStr = jni_str!("dev/aratu/camera/SystemCamera");
 static PERMISSIONS: [&str; 1] = ["android.permission.CAMERA"];
 
 pub(crate) struct Preview {
-    view: ViewHandle,
+    pub view: ViewHandle,
 }
 
 impl Preview {
@@ -51,7 +54,7 @@ impl Preview {
 
 pub(crate) fn native_view(
     preview: SharedPreview,
-    (facing, is_torch_on): (Facing, bool),
+    (facing, is_torch_on, prepare): Options,
 ) -> NativeView {
     let view = NativeView::new(move |env, activity| {
         let signature = jni_sig!("(Landroid/app/Activity;Z)V");
@@ -65,6 +68,9 @@ pub(crate) fn native_view(
         view: view.handle(),
     };
     shown.set_torch(is_torch_on);
+    if let Some(prepare) = prepare {
+        prepare(&shown);
+    }
     *preview.borrow_mut() = Some(shown);
     on_cleanup(move || *preview.borrow_mut() = None);
     view
@@ -83,11 +89,18 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
 }
 
 pub(crate) fn open_camera(sender: ReplySender<Option<PathBuf>>) {
+    let ask = KeptAsk::current();
     run_on_main_thread(move |env, activity| {
         let on_taken = send_path(env, sender)?;
         let class = env.find_class(SYSTEM_CAMERA)?;
-        let signature = jni_sig!("(Landroid/app/Activity;Ljava/util/function/Consumer;)V");
-        let arguments = [JValue::Object(activity), JValue::Object(&on_taken)];
+        let ask = kept_ask(env, ask.as_ref().map(KeptAsk::parts))?;
+        let signature =
+            jni_sig!("(Landroid/app/Activity;Ldev/aratu/KeptAsk;Ljava/util/function/Consumer;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&ask),
+            JValue::Object(&on_taken),
+        ];
         env.call_static_method(class, jni_str!("takePhoto"), signature, &arguments)?;
         Ok(())
     });

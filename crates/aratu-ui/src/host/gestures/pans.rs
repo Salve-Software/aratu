@@ -1,8 +1,9 @@
 use aratu_layout::Axis;
+use aratu_scene::Rect;
 
-use super::drags::{Drag, VELOCITY_WINDOW};
-use crate::host::Host;
+use super::drags::{Drag, DragTarget, VELOCITY_WINDOW};
 use crate::host::nodes::NodeRef;
+use crate::host::{Host, with};
 
 /// The direction a drag must have to start a pan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,10 @@ pub enum PanAxis {
     Up,
     Down,
     Any,
+}
+
+pub(crate) fn pass_pan(from: NodeRef, to: NodeRef) -> Option<[f32; 2]> {
+    with(|host| host.pass_pan(from, to))
 }
 
 impl PanAxis {
@@ -72,6 +77,34 @@ impl PanSpec {
 }
 
 impl Host {
+    // Has a finger that drags something in an element go on with another one, also if the first is gone.
+    // Returns where the finger is in the app.
+    fn pass_pan(&mut self, from: NodeRef, to: NodeRef) -> Option<[f32; 2]> {
+        let is_from = |element: NodeRef| {
+            element == from
+                || self.is_alive(from)
+                    && self.is_alive(element)
+                    && self.is_within(element.node, from.node)
+        };
+        let drags = self.pointers.fingers.iter().enumerate();
+        let (at, drag) = drags
+            .filter_map(|(at, finger)| Some((at, finger.drag.as_ref()?)))
+            .find(|(_, drag)| match drag.target {
+                Some(DragTarget::Pan(target)) => is_from(target.element),
+                _ => false,
+            })?;
+        let [x, y] = drag.last;
+        let taken = DragTarget::Pan(PanTarget {
+            element: to,
+            was_held: true,
+        });
+        if let Some(drag) = &mut self.pointers.fingers[at].drag {
+            drag.target = Some(taken);
+        }
+        let Rect { x, y, .. } = self.frame_for_app(Rect::new(x, y, 0.0, 0.0));
+        Some([x, y])
+    }
+
     pub(crate) fn containing_pane(&self, node: usize) -> usize {
         let Some((layer, _)) = self.boxes.quads[node] else {
             return 0;

@@ -12,13 +12,19 @@ import android.util.SparseArray;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** The activities and permission dialogs whose answers are awaited. */
 final class ActivityRequests {
     private static final String REFUSALS = "dev.aratu.refusals";
     private static final String LAST_CODE = "dev.aratu.last_code";
-    private static final String TAKERS = "dev.aratu.takers";
+    private static final String KEPT = "dev.aratu.kept";
+    private static final int NAME = 0;
+    private static final int NOTE = 1;
+    private static final int TAKER = 2;
     private static final int UNDECIDED = 0;
     private static final int GRANTED = 1;
     private static final int DENIED = 2;
@@ -26,7 +32,8 @@ final class ActivityRequests {
 
     private final Activity activity;
     private final SparseArray<Consumer<Intent>> results = new SparseArray<>();
-    private final SparseArray<String[]> lateTakers = new SparseArray<>();
+    private final SparseArray<String[]> kept = new SparseArray<>();
+    private final Map<String, LateAnswer> lateAnswers = new HashMap<>();
     private final SparseArray<Consumer<Boolean>> permissions = new SparseArray<>();
     private final ArrayDeque<Runnable> nextQuestions = new ArrayDeque<>();
     private int lastCode = FAR_FROM_THE_CODES_OF_AN_ACTIVITY;
@@ -45,22 +52,55 @@ final class ActivityRequests {
         }
     }
 
-    void startForResult(Intent intent, Consumer<Intent> onResult,
-            Class<? extends LateResult> late, String argument) {
-        lateTakers.put(lastCode + 1, new String[] {late.getName(), argument});
-        startForResult(intent, onResult);
+    void startForResult(Intent intent, KeptAsk ask, String note,
+            Class<? extends LateResult> late, BiConsumer<Intent, String> onResult) {
+        if (ask != null) {
+            if (ask.isAgain && goesOnFromLastProcess(ask.name, onResult)) {
+                return;
+            }
+            lateAnswers.remove(ask.name);
+        }
+        String name = ask == null ? null : ask.name;
+        String taker = late == null ? null : late.getName();
+        kept.put(lastCode + 1, new String[] {name, note, taker});
+        startForResult(intent, result -> onResult.accept(result, note));
+    }
+
+    private boolean goesOnFromLastProcess(String name, BiConsumer<Intent, String> onResult) {
+        LateAnswer late = lateAnswers.remove(name);
+        if (late != null) {
+            onResult.accept(late.result, late.note);
+            return true;
+        }
+        for (int at = 0; at < kept.size(); at++) {
+            String[] asked = kept.valueAt(at);
+            if (name.equals(asked[NAME])) {
+                results.put(kept.keyAt(at), result -> onResult.accept(result, asked[NOTE]));
+                return true;
+            }
+        }
+        return false;
     }
 
     void finish(int code, int result, Intent data) {
         Consumer<Intent> onResult = results.get(code);
-        String[] taker = lateTakers.get(code);
+        String[] asked = kept.get(code);
         results.remove(code);
-        lateTakers.remove(code);
+        kept.remove(code);
         Intent answer = result == Activity.RESULT_OK ? data : null;
         if (onResult != null) {
             onResult.accept(answer);
-        } else if (taker != null) {
-            giveLate(taker[0], taker[1], answer);
+        } else if (asked != null) {
+            takeLate(asked, answer);
+        }
+    }
+
+    private void takeLate(String[] asked, Intent answer) {
+        if (asked[NAME] != null) {
+            lateAnswers.put(asked[NAME], new LateAnswer(answer, asked[NOTE]));
+        }
+        if (asked[TAKER] != null) {
+            giveLate(asked[TAKER], asked[NOTE], answer);
         }
     }
 
@@ -75,21 +115,31 @@ final class ActivityRequests {
 
     void save(Bundle state) {
         Bundle named = new Bundle();
-        for (int at = 0; at < lateTakers.size(); at++) {
-            named.putStringArray(String.valueOf(lateTakers.keyAt(at)), lateTakers.valueAt(at));
+        for (int at = 0; at < kept.size(); at++) {
+            named.putStringArray(String.valueOf(kept.keyAt(at)), kept.valueAt(at));
         }
-        state.putBundle(TAKERS, named);
+        state.putBundle(KEPT, named);
         state.putInt(LAST_CODE, lastCode);
     }
 
     void restore(Bundle state) {
-        Bundle named = state.getBundle(TAKERS);
+        Bundle named = state.getBundle(KEPT);
         if (named == null) {
             return;
         }
         lastCode = state.getInt(LAST_CODE);
         for (String code : named.keySet()) {
-            lateTakers.put(Integer.parseInt(code), named.getStringArray(code));
+            kept.put(Integer.parseInt(code), named.getStringArray(code));
+        }
+    }
+
+    private static final class LateAnswer {
+        final Intent result;
+        final String note;
+
+        LateAnswer(Intent result, String note) {
+            this.result = result;
+            this.note = note;
         }
     }
 

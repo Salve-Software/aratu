@@ -142,7 +142,8 @@ impl Simulator {
             .file
             .parent()
             .context("an executable is in a directory")?;
-        let bundle = bundle::create(project, &built.file, System::Simulator, directory)?;
+        let system = (System::Simulator, "dev");
+        let bundle = bundle::create(project, &built.file, system, directory)?;
         let identifier = &project.identifiers.apple;
         status("Installing", format!("{identifier} on {}", self.name));
         run(simctl().args(["install", &self.udid]).arg(bundle))?;

@@ -6,12 +6,11 @@ use std::rc::Rc;
 use aratu_reactive::{Memo, Mistake, Signal, effect, memo, signal, untrack};
 use rustc_hash::{FxBuildHasher, FxHashSet};
 
-use crate::element::props::{Fixed, FromSignal, Reactive};
+use crate::Element;
+use crate::element::lists::virtualized;
+use crate::element::props::{Fixed, FromSignal, Prop, Reactive};
 use crate::element::source::Source;
-use crate::{Element, measured_list};
-
-// Of a row with two lines of text. The rows are measured as they come near.
-const USUAL_HEIGHT: f32 = 64.0;
+use crate::heights::Heights;
 
 /// The items of a list: a signal or a memo of a `Vec`, a closure that returns one, or one that never
 /// changes.
@@ -113,7 +112,8 @@ pub fn list_of<T: Clone + PartialEq + 'static, K: Hash, Kind>(
     if cfg!(debug_assertions) {
         tell_of_twins(items, Rc::clone(&key_at), Source::of_caller());
     }
-    let list = measured_list(move || items.with(Vec::len), USUAL_HEIGHT, row_at);
+    let count = Prop::Reactive(Box::new(move || items.with(Vec::len)));
+    let list = virtualized(count, Heights::unknown, row_at);
     list.with_rows("keys", |rows| {
         rows.keys = Some(key_at);
         rows.keep_items = true;

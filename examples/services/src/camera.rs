@@ -1,25 +1,28 @@
-//! Photos from the camera app, and a viewfinder inside the app.
+//! Photos from the camera app, and a viewfinder inside the app, which reads codes.
 
 use std::path::PathBuf;
 
 use aratu::camera::{Camera, Facing, open_camera, permission, request_permission};
 use aratu::components::{ButtonKind, button, list_row, page};
 use aratu::{
-    Element, Fit, Rgba, Signal, Stack, column, image, row, show, signal, spawn, system_bars,
+    Element, Fit, Rgba, Signal, Stack, column, image, resumable, row, show, signal, spawn,
+    system_bars,
 };
 
+use crate::codes::KINDS;
 use crate::permission::permission_row;
 use crate::{Message, Screen, section};
 
 pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element {
     let photo: Signal<Option<PathBuf>> = signal(None);
-    let take = list_row("Take a photo").chevron().on_tap(move || {
-        spawn(async move {
-            if let Some(taken) = open_camera().await {
-                photo.set(Some(taken));
-            }
-        });
+    let take = resumable("photo", move || async move {
+        if let Some(taken) = open_camera().await {
+            photo.set(Some(taken));
+        }
     });
+    let take = list_row("Take a photo")
+        .chevron()
+        .on_tap(move || take.start());
     let open = list_row("Open the viewfinder").chevron().on_tap(move || {
         spawn(async move {
             if request_permission().await.is_granted() {
@@ -36,7 +39,8 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
             let picture = image(source)
                 .size(160.0, 160.0)
                 .fit(Fit::Cover)
-                .radius(12.0);
+                .radius(12.0)
+                .accessibility_label("The photo that you took");
             column().padding(16.0).child(picture)
         },
     );
@@ -48,6 +52,7 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
 
 pub(crate) fn viewfinder(message: Message) -> Element {
     let camera = Camera::new(Facing::Back);
+    camera.on_code(KINDS, move |code| message.set(Some(code.text)));
     let is_taking = signal(false);
     let taken: Signal<Option<PathBuf>> = signal(None);
     let take = move || {

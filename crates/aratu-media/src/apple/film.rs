@@ -2,6 +2,7 @@
 
 use std::ffi::c_void;
 
+use aratu_system::text_of_framework;
 use aratu_ui::{NativeView, on_cleanup};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, NSObject};
@@ -9,7 +10,6 @@ use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, extern_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::NSString;
 
-use super::framework::text;
 use super::observer::{IS_READY_FOR_DISPLAY, Observer};
 
 #[cfg(target_os = "ios")]
@@ -52,7 +52,7 @@ pub(super) fn view_of(player: Retained<AnyObject>, observer: Retained<Observer>)
         let key = NSString::from_str(IS_READY_FOR_DISPLAY);
         // SAFETY: the layer has these properties, and keeps its observer until the cleanup.
         unsafe {
-            let _: () = msg_send![&*layer, setVideoGravity: text(c"AVLayerVideoGravityResize")];
+            let _: () = msg_send![&*layer, setVideoGravity: text_of_framework(c"AVLayerVideoGravityResize")];
             let _: () = msg_send![&*layer, setPlayer: &*player];
             let _: () = msg_send![
                 &*layer,

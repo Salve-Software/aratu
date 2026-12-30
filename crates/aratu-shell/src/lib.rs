@@ -212,8 +212,8 @@ impl Config {
 /// Whether the app is active, visible without the focus, or hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppState {
-    #[default]
     Active,
+    #[default]
     Inactive,
     Hidden,
 }
@@ -291,6 +291,7 @@ pub struct Access {
     pub state: AccessState,
     pub actions: Vec<String>,
     pub index: Option<u32>,
+    pub column: Option<u32>,
 }
 
 /// The state of an accessibility element.
@@ -311,7 +312,7 @@ pub struct AccessField {
 }
 
 /// The scroll position and range of an accessibility element, in points. One that is mirrored begins at
-/// the right.
+/// the right. A list has `rows` and a grid `columns`, which the `index` and `column` of an element are of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessScroll {
     pub horizontal: bool,
@@ -320,6 +321,7 @@ pub struct AccessScroll {
     pub extent: f64,
     pub can_be_pulled: bool,
     pub rows: Option<u32>,
+    pub columns: u32,
 }
 
 impl AccessScroll {
@@ -712,13 +714,24 @@ pub fn share_image(image: aratu_scene::Image) -> aratu_scene::Image {
     image
 }
 
-/// Makes an image of premultiplied RGBA rows, where `share_image` would put it.
+/// Makes an image of premultiplied RGBA rows where `share_image` would put it, if there is such a
+/// place here.
 pub fn share_pixels(width: u32, height: u32, pixels: &[u8]) -> Option<aratu_scene::Image> {
     #[cfg(target_vendor = "apple")]
-    if let Some(image) = aratu_metal::share_pixels(width, height, pixels) {
-        return Some(image);
+    return aratu_metal::share_pixels(width, height, pixels);
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = (width, height, pixels);
+        None
     }
-    aratu_scene::Image::new(width, height, pixels)
+}
+
+/// Returns whether the system draws the shapes of layers now, for which the app then paints no picture.
+pub fn draws_shapes() -> bool {
+    #[cfg(target_vendor = "apple")]
+    return aratu_metal::draws_shapes();
+    #[cfg(not(target_vendor = "apple"))]
+    false
 }
 
 /// Returns the function that sends HTTP requests on this platform.

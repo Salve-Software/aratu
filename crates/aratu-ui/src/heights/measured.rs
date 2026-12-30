@@ -2,9 +2,13 @@ mod deltas;
 
 use deltas::Deltas;
 
-#[derive(Debug, PartialEq)]
+// Of a row with two lines of text.
+const USUAL_HEIGHT: f32 = 64.0;
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MeasuredHeights {
     estimate: f64,
+    is_guess: bool,
     deltas: Deltas,
 }
 
@@ -12,6 +16,7 @@ impl MeasuredHeights {
     pub(crate) fn new(count: usize, estimate: f32) -> Self {
         Self {
             estimate: f64::from(estimate),
+            is_guess: false,
             deltas: Deltas::new(count),
         }
     }
@@ -27,6 +32,7 @@ impl MeasuredHeights {
     pub(crate) fn remapped(&self, count: usize, kept: &[(usize, usize)]) -> Self {
         let mut carried = Self {
             estimate: self.estimate,
+            is_guess: self.is_guess,
             deltas: Deltas::new(count),
         };
         let (Some(first), Some(last)) = (kept.first(), kept.last()) else {
@@ -44,6 +50,24 @@ impl MeasuredHeights {
             }
         });
         carried
+    }
+
+    pub(crate) fn unknown(count: usize) -> Self {
+        Self {
+            is_guess: true,
+            ..Self::new(count, USUAL_HEIGHT)
+        }
+    }
+
+    // Returns whether it is another guess. What the app said stays.
+    pub(crate) fn guess(&mut self, height: f32) -> bool {
+        let height = f64::from(height.max(1.0));
+        let is_better = self.is_guess && self.estimate != height;
+        if is_better {
+            self.estimate = height;
+            self.deltas.clear();
+        }
+        is_better
     }
 
     pub(crate) fn clear(&mut self) {

@@ -1,6 +1,6 @@
 [package]
 name = "services"
-description = "What an app asks of the system: notifications, the camera, sound, sharing and the disk."
+description = "What an app asks of the system: notifications, the camera, codes, sound, a voice, sharing and the disk."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,10 +28,13 @@ aratu = { workspace = true, features = [
     "auth",
     "biometrics",
     "camera",
+    "codes",
     "components",
     "location",
     "media",
+    "microphone",
     "notifications",
+    "pdf",
     "system",
     "transfers",
 ] }

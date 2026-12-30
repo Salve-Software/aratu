@@ -4,7 +4,7 @@ import android.graphics.Rect;
 
 /** An accessibility element, unpacked from what native code sends. */
 final class AccessItem {
-    static final int NUMBERS = 14;
+    static final int NUMBERS = 16;
     static final int TEXTS = 4;
     static final int NONE = -1;
 
@@ -40,7 +40,9 @@ final class AccessItem {
     final int selectionAnchor;
     final int selectionCursor;
     final int rowCount;
+    final int columnCount;
     final int rowIndex;
+    final int columnIndex;
     final String label;
     final String value;
     final String roleName;
@@ -59,7 +61,9 @@ final class AccessItem {
         selectionAnchor = numbers[at + 10];
         selectionCursor = numbers[at + 11];
         rowCount = numbers[at + 12];
-        rowIndex = numbers[at + 13];
+        columnCount = numbers[at + 13];
+        rowIndex = numbers[at + 14];
+        columnIndex = numbers[at + 15];
         label = truncate(texts[index * TEXTS]);
         value = truncate(texts[index * TEXTS + 1]);
         String names = texts[index * TEXTS + 2];

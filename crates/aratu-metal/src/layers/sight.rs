@@ -32,7 +32,8 @@ pub(super) fn widened(rect: Rect, [aside, up]: [f32; 2]) -> Rect {
 }
 
 pub(super) fn holds(outer: Rect, inner: Rect) -> bool {
-    outer.union(inner) == outer
+    let is_after = outer.x <= inner.x && outer.y <= inner.y;
+    is_after && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 }
 
 pub(super) fn is_transparent(layer: &Layer, now: Instant) -> bool {
@@ -94,7 +95,9 @@ pub(super) fn content_of(layer: &Layer) -> Rect {
     let all = boxes.chain(others.map(|rect| (*rect, 0.0)));
     let filled = all.filter(|(rect, _)| !is_empty(*rect));
     let areas = filled.map(|(rect, margin)| widened(rect, [margin; 2]));
-    areas.reduce(Rect::union).unwrap_or_default()
+    let room = layer.shapes().map(|shapes| shapes.room);
+    let room = room.map(|[width, height]| Rect::new(0.0, 0.0, width, height));
+    areas.chain(room).reduce(Rect::union).unwrap_or_default()
 }
 
 pub(super) fn is_content_in(content: Rect, layer: &Layer, area: Rect) -> bool {

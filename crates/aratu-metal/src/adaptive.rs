@@ -14,6 +14,7 @@ use crate::layers::LayerTree;
 use crate::layers::need::NodeNeed;
 use crate::native_views::SceneView;
 use crate::quads::Pipelines;
+use crate::shapes;
 use crate::surface::SurfaceBackend;
 
 // Above this many nodes, creating and keeping layers costs more than drawing.
@@ -283,11 +284,17 @@ impl WindowRenderer for AdaptiveBackend {
             .layers()
             .iter()
             .any(|layer| layer.native_view().is_some());
-        let wanted = if has_native_views {
+        let mut wanted = if has_native_views {
             self.policy.require_layers(nodes)
         } else {
             self.policy.choose(nodes, changes, isolated)
         };
+        shapes::ARE_DRAWN.set(wanted == Mode::Layers);
+        let has_shapes = || scene.layers().iter().any(|layer| layer.shapes().is_some());
+        if wanted == Mode::Surface && has_shapes() {
+            self.policy.switch_failed(Mode::Layers);
+            wanted = Mode::Layers;
+        }
         if self.surface.is_none() && self.warmup.is_none() && self.policy.expects_surface() {
             self.warmup = warm_up();
             self.idle_frames = 0;

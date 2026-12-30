@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -26,6 +26,9 @@ and the corners of the theme. The control has no size of its own (`intrinsicCont
 so a button of the theme that is not seen lies under it and gives it room. UIKit takes a look only for a new
 control, so another theme makes another one. Everywhere else, and in `Headless`, it is a drawn button that reads
 the clipboard as it is tapped.
+
+`icon_only` is for a place beside a field, since version 1.1: the icon of the system in a circle, and elsewhere a
+`round_button` with `icons::PASTE`. A screen reader says "Paste".
 
 **What the system wants to see is given to it.** It judges a tap by what is drawn: how much of the control is
 covered, how clear it is, whether its words can be read on what is behind them. The names for that are in the
@@ -52,6 +55,10 @@ things of UIKit would show in some frames, both found on iOS 27.0 by where each 
   counts from the moment that a field with it has the focus, and one that is to go does not count and is not seen.
 - As a keyboard with a bar has left, the guide ends as high as the bar, and then as low as the safe area without a
   word. The button came to rest 10 points too high. By the same rule it does not count there.
+
+**A finger beside the button goes through the bar, since version 1.1.** iOS 26 made it clear but for the button, so
+what is under it is seen. A finger there got to the bar, and nothing happened. Before iOS 26 the bar is not clear,
+and keeps such a finger.
 
 An iPad has a return key beside the digits, and Android has one in all of its keyboards: there is no bar.
 

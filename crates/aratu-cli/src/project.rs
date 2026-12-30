@@ -17,6 +17,7 @@ use crate::languages::{Languages, Said};
 use crate::launch::{self, Launch};
 use crate::output::warn;
 use crate::web_links::{self, WebLink};
+use crate::widgets::{self, Widget};
 use crate::{Platform, background_audio, push, refresh, rough_location};
 
 const FRAMEWORK: &str = "aratu";
@@ -38,6 +39,7 @@ struct Settings {
     opens: BTreeSet<String>,
     background_audio: bool,
     location: LocationAccuracy,
+    widgets: Vec<widgets::Settings>,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -199,6 +201,7 @@ pub(crate) struct Project {
     pub(crate) web_links: BTreeSet<WebLink>,
     pub(crate) sites_with_passwords: BTreeSet<String>,
     pub(crate) opens: BTreeSet<String>,
+    pub(crate) widgets: Vec<Widget>,
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
@@ -245,6 +248,7 @@ impl Project {
             web_links,
             sites_with_passwords: web_links::sites_of_passwords(settings.passwords.clone())?,
             opens: BTreeSet::new(),
+            widgets: Vec::new(),
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
@@ -275,6 +279,8 @@ impl Project {
         }
         push::allow(&mut project);
         refresh::allow(&mut project);
+        let (languages, used) = (&mut project.languages, &project.dependencies);
+        project.widgets = widgets::of(settings.widgets, languages, |name| used.contains(name))?;
         project.languages.add_all(&mut project.ios_info)?;
         project.launch = Launch::new(settings.launch, directory_of(app), &project.dependencies);
         Ok(project)
@@ -571,6 +577,7 @@ pub(crate) mod tests {
             web_links: BTreeSet::new(),
             sites_with_passwords: BTreeSet::new(),
             opens: BTreeSet::new(),
+            widgets: Vec::new(),
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),

@@ -82,6 +82,17 @@ pub trait IntoProp<T, Kind>: Sized {
 #[doc(hidden)]
 pub struct PropBox<T>(pub(crate) Prop<T>);
 
+impl<T> PropBox<T> {
+    /// Returns the value if it stays the same, and otherwise what reads it.
+    #[doc(hidden)]
+    pub fn split(self) -> Result<T, Box<dyn Fn() -> T>> {
+        match self.0 {
+            Prop::Fixed(value) => Ok(value),
+            Prop::Reactive(read) => Err(read),
+        }
+    }
+}
+
 impl<T> IntoProp<T, Fixed> for T {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Fixed(self))

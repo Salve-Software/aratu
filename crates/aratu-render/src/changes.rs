@@ -281,14 +281,16 @@ impl ChangeTracker {
         }
         let mut waiting = changes.images.iter_mut();
         if let Some((_, waiting)) = waiting.find(|(waiting, _)| *waiting == slot) {
-            *waiting = image.clone();
+            *waiting = image.for_renderer();
             return;
         }
         let first = changes.texels.len();
         let Some(rows) = image.rows(region) else {
-            changes.images.push((slot, image.clone()));
+            changes.images.push((slot, image.for_renderer()));
             return;
         };
+        let count = region.width as usize * region.height as usize;
+        changes.texels.reserve(4 * count);
         for row in rows {
             changes.texels.extend_from_slice(row);
         }
@@ -318,7 +320,7 @@ impl ChangeTracker {
         if self.images[at].is_none() {
             self.images[at] = Some(generation);
             stats.add(image.byte_len() as u64);
-            changes.images.push((slot, image.clone()));
+            changes.images.push((slot, image.for_renderer()));
         }
     }
 

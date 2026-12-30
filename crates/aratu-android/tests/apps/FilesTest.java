@@ -7,7 +7,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
 /** Keeps a file of the `services` example in the screen that the system has for it, and picks it there. */
 public final class FilesTest extends ServicesTest {
     private static final String SAVE = "android:id/button1";
-    private static final long LEAVING_MILLIS = 1_500;
 
     @Override
     protected void runTests() {
@@ -22,10 +21,7 @@ public final class FilesTest extends ServicesTest {
 
         String late = "Late " + name;
         openToKeep(late);
-        String process = shell("pidof " + app);
-        SystemClock.sleep(LEAVING_MILLIS);
-        shell("am kill " + app);
-        check("the system ends the process meanwhile", shell("pidof " + app).isEmpty());
+        String process = endProcess();
         save();
         reveal("Pick files");
         check("it opens in another process", !shell("pidof " + app).equals(process));
@@ -33,10 +29,27 @@ public final class FilesTest extends ServicesTest {
         check("and the file is whole", true);
 
         open("Pick files");
-        waitFor("the files again", () -> overTheApp(node -> textOf(node).equals(name)));
+        waitFor("the files once more", () -> fileNamed(late));
+        endProcess();
+        choose(fileNamed(late));
+        waitFor("the app in another process", () -> findText(late + " of 21 bytes"));
+        check("what was picked meanwhile is there", true);
+
+        open("Pick files");
+        waitFor("the files again", () -> fileNamed(name));
         press(KeyEvent.KEYCODE_BACK);
         waitFor("the app", this::rowToPick);
         check("who picks nothing is back in the app", true);
+
+        open("Look at a letter");
+        openWith("A letter opener");
+        waitFor("the letter", () -> overTheApp(
+                node -> textOf(node).equals("Dear Ana, the boat is ready.")));
+        check("another app reads a letter that it is shown", true);
+    }
+
+    private AccessibilityNodeInfo fileNamed(String name) {
+        return overTheApp(node -> textOf(node).equals(name));
     }
 
     private AccessibilityNodeInfo rowToPick() {
@@ -59,16 +72,7 @@ public final class FilesTest extends ServicesTest {
 
     private void pick(String name) {
         open("Pick files");
-        choose(waitFor("the file", () -> overTheApp(node -> textOf(node).equals(name))));
+        choose(waitFor("the file", () -> fileNamed(name)));
         waitFor("what the app got", () -> findText(name + " of 21 bytes"));
-    }
-
-    // The row around the name takes the click.
-    private void choose(AccessibilityNodeInfo name) {
-        AccessibilityNodeInfo row = name;
-        while (row != null && !row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            row = row.getParent();
-        }
-        check("a row takes the click", row != null);
     }
 }

@@ -74,6 +74,48 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
+screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
+
+```rust
+let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+    jobs.update(|jobs| {
+        let job = jobs[from.list].remove(from.index);
+        jobs[to.list].insert(to.index, job);
+    });
+});
+list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
+```
+
+An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
+holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
+
+A grid is a list with `columns`, or with `columns_at_least(110.0)` for as many as fit, more on a tablet. All that
+a list does is for it too: only the cells near sight are built, they go to their new places as others come, and
+they are put in order when it is `reorderable`. A line is as tall as the tallest cell in it, and a photo is a
+square by `aspect_ratio(1.0)`:
+
+```rust
+list_of(photos, |photo| photo.id, photo_cell).columns_at_least(110.0).gap(3.0)
+```
+
+People by letter, messages by day and photos by month are one list, in which the headers are entries like the
+others. `headers` tells which ones they are. `sticky_headers` keeps the last one at the top, and in a grid each has
+a line for itself. `aratu docs album` has photos by month:
+
+```rust
+let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry::Month(_)));
+list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
+```
+
+A shelf of cards goes across and stops at each of them. They are narrower than the screen, so the next one shows,
+and a fast finger goes past some. `paged` stops at the size of the scroll itself, as for photos over the whole screen:
+
+```rust
+let shelf = horizontal_scroll().snap_every(CARD + GAP).gap(GAP);
+shelf.content_insets(Insets::horizontal(16.0)).children(cards)
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -100,13 +142,17 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
-signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
-caret behind its digit: `aratu docs phone_number`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
+A `masked_field(phone, "(##) ####-####|(##) #####-####")` is for what is written with signs that nobody
+types, as a phone number, a card or a plate. In its mask `#` is a digit, `A` a letter and `*` either. A `|`
+leads on to a longer mask, as from the number of a house to that of a mobile phone. The signal has what was
+typed alone, "11987654321", and `masked(&phone, mask)` shows it in the same way elsewhere.
 
 ## values
 
@@ -151,6 +197,25 @@ again. What a tap or another handler spawns goes on to its end, also when its sc
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
+
+A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
+still: the moment to count a visit, or to load what the next screen shows.
+
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 
 ## languages
 
@@ -271,7 +336,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
@@ -457,7 +522,25 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
+
+All that opens another app is best asked for in a `resumable`, as Android may end this one meanwhile:
+`aratu docs async`.
+
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+```rust
+let begins = Moment::at(Date::today().add_days(1), nine);
+let visit = Appointment::new("Visit to Dana", begins, begins + Duration::from_hours(1));
+let is_kept = visit.place("Pier 3").notes("Bring the charts").add().await;
+```
+
+opens the calendar of the phone, where the user may change it before they keep it, and `Appointment::on_days` is for
+all of a day or of several. Android does not tell whether they kept it. In a test `pick_contacts_with` chooses, and
+`appointments()` has what was kept.
 
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
@@ -471,7 +554,8 @@ and not for a button, as the system shows its dialog a few times a year and noth
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
 `load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
-app for iPhones: `aratu docs sdks`.
+app for iPhones, once the app is at rest. `load_framework_now` does not wait, for what the user just asked
+for: `aratu docs sdks`.
 
 ## transfers
 
@@ -574,10 +658,93 @@ and `app.relaunch(run)` opens the app after it.
 
 A list that is pulled to load it again is another thing: `aratu docs refreshable`.
 
+## widgets
+
+What the app shows on the home screen of a phone, also while it is closed. A widget is a function, as a component
+is, and a table in `Cargo.toml`, which the phone reads before anything runs:
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "tide"
+title = "Next tide"
+about = "When it comes, and how high"
+sizes = ["small", "medium"]
+```
+
+```rust
+aratu::main!(run);
+aratu::widgets!(look, tide);
+
+fn tide(place: &mut Place) -> Element {
+    let next: Tide = get("tide").unwrap_or_default();
+    place.changes_at(next.time);
+    place.opens("boats://tides");
+    let buoy = link("boats://buoys/7", caption(next.buoy));
+    column().padding(16.0).gap(4.0).child(heading(next.height)).child(buoy)
+}
+```
+
+`look` returns the `Config` that `run` uses too, for the colors, the font and the languages. An app with a theme of
+its own calls `set_theme` in it.
+
+Nothing of the app is there, as a widget is drawn apart from it, on an iPhone even by another program. It has what
+the app gave by `put("tide", &tide)`, which has the phone draw it again: `effect(move || put("tide", &tide.get()))`
+in the app, and in `on_refresh` while nobody sees that. `T` is anything that `serde` writes.
+
+It is a picture. Nothing in it moves, and a tap opens the app, whose `on_link` gets the link of the part that was
+tapped, or that of `opens`. Android has links of parts since version 12. An image from the net is waited for, five
+seconds at most, so one in a file is better.
+
+An iPhone has the three sizes of `place.size()`. A user of Android pulls a widget to any size, which is told as the
+nearest of them, and `place.room()` has its points. The first of `sizes` is the one that it is put there with.
+
+`changes_at` has it drawn again for a moment, as for when the next tide comes. `Moment::now()` and `local_time()` are
+at that moment then, also where an iPhone draws it hours before. No widget is drawn each minute: a phone does that a
+few dozen times in a day.
+
+`shown(look, tide, Size::Medium).read()` tells in a test what it says, with what the app of the test gave it, and its
+`save_picture("tide.png")` what it looks like.
+
+For iPhones, the tool makes the extension that has the widgets, and an App Group with the name `group.` and the
+identifier of the app, where both find what was given. Before it goes to a phone, the site for developers of Apple
+wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
+`aratu docs sdks`. A widget in Swift is told there too.
+
 ## camera
 
-`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+`open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
+a `resumable`: `aratu docs async`. `Camera` is a live one in a screen of yours, and needs `request_permission` first.
+With the feature `codes` it reads QR codes and bar codes, by `on_code`. A test has no camera: it takes photos by
+`take_photos_with`, and holds a code before it by `show_code`.
+
+## codes
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
 
 ## location
 
@@ -644,6 +811,32 @@ what it shows to a screen reader. In a test `app.find("Steps")` has that as its 
 goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
 as a gauge, is drawn on a `canvas`.
 
+## lottie
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space
+that it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
+plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
+less motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect,
+is printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie`
+file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+
 ## writing
 
 `rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or
@@ -688,10 +881,58 @@ loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `p
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
 
+## microphone
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
+## pdf
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
+
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
-`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`. The user may take a while there, and
+Android may end the app: sign in with a `resumable`, of `async`, with the secret of the request in a `step`.
 
 ## biometrics
 

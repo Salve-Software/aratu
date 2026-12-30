@@ -8,11 +8,12 @@ use objc2_quartz_core::CALayer;
 use super::holder::{Along, PlaceChange, stretch_along};
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes};
-use super::sight::{Screen, holds};
+use super::sight::{EVERYWHERE, Screen, holds};
 use crate::boxes::{self, ColorCache, Paints};
 use crate::pages::{NewText, Pages};
 use crate::rounding;
 use crate::runs::Runs;
+use crate::shapes::Shapes;
 
 // In screens on each side of what is in sight: made at once, made in the frames that follow, and
 // let go beyond it.
@@ -47,6 +48,8 @@ impl Resources<'_> {
 pub(super) struct LayerNodes {
     quads: Nodes<QuadStyle>,
     pictures: Nodes<ImageStyle>,
+    hides_pictures: bool,
+    shapes: Shapes,
     pub(super) runs: Runs,
     is_ahead_of: Option<Rect>,
     is_stretching: bool,
@@ -58,6 +61,8 @@ impl LayerNodes {
         Self {
             quads: Nodes::made_in_sight(container, 0.0),
             pictures: Nodes::new(container, PICTURES),
+            hides_pictures: false,
+            shapes: Shapes::default(),
             runs: Runs::new(container, TEXT),
             is_ahead_of: None,
             is_stretching: false,
@@ -84,6 +89,20 @@ impl LayerNodes {
     #[cfg(test)]
     pub(super) fn box_at(&self, slot: usize) -> Option<&Node<QuadStyle>> {
         self.quads.get(slot)
+    }
+
+    // Where nothing is to be made, which is everywhere if there is nothing more.
+    pub(super) fn made_part(&self) -> Option<Rect> {
+        if !self.quads.has_all_made() {
+            return self.is_ahead_of.and(self.quads.made_around);
+        }
+        let is_loose = self.quads.is_loose();
+        is_loose.then_some(EVERYWHERE).or(self.is_ahead_of)
+    }
+
+    #[cfg(test)]
+    pub(super) fn picture_at(&self, slot: usize) -> Option<&Node<ImageStyle>> {
+        self.pictures.get(slot)
     }
 
     #[cfg(test)]
@@ -124,6 +143,7 @@ impl LayerNodes {
         }
         self.make_what_is_near(layer, resources, stats);
         self.quads.attach_new();
+        self.show_pictures_or_shapes();
     }
 
     fn sync_quads(
@@ -178,6 +198,9 @@ impl LayerNodes {
         groups_left: &mut usize,
         stats: &mut SyncStats,
     ) -> bool {
+        if self.quads.len() == 0 {
+            return true;
+        }
         let screen = &resources.screen;
         let Some(sight) = screen.part_of(layer, 0.0) else {
             return true;
@@ -241,6 +264,29 @@ impl LayerNodes {
         layer.pictures.flush_styles(|first, styles| {
             pictures.set_styles(first, styles, stretch, (images, surfaces, *scale), stats);
         });
+    }
+
+    pub(super) fn follow_shapes(
+        &mut self,
+        layer: &Layer,
+        has_changed: bool,
+        resources: &mut Resources<'_>,
+    ) {
+        if has_changed || self.shapes.are_shown() && layer.shapes().is_none() {
+            let place = (&*self.pictures.container, PICTURES);
+            (self.shapes).follow(layer, place, resources.colors, resources.scale);
+            self.show_pictures_or_shapes();
+        }
+    }
+
+    fn show_pictures_or_shapes(&mut self) {
+        let has_shapes = self.shapes.are_shown();
+        if has_shapes || self.hides_pictures {
+            let opacity = if has_shapes { 0.0 } else { 1.0 };
+            let pictures = self.pictures.iter();
+            pictures.for_each(|(_, picture)| picture.layer.setOpacity(opacity));
+            self.hides_pictures = has_shapes;
+        }
     }
 
     pub(super) fn show_runs(

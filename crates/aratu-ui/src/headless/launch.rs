@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn an_app_hears_that_it_is_closed() {
+    fn an_app_hears_that_it_is_opened_and_closed() {
         let life = signal(Vec::new());
         let run = move || {
             run(Config::default(), move || {
@@ -395,9 +395,11 @@ mod tests {
         app.relaunch(run);
         drop(app);
         let expected = [
+            AppState::Inactive,
             AppState::Active,
             AppState::Inactive,
             AppState::Hidden,
+            AppState::Inactive,
             AppState::Active,
         ];
         assert_eq!(life.get_untracked(), expected);

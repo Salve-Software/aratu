@@ -16,9 +16,31 @@
         <package android:name="dev.aratu.form" />
         <package android:name="dev.aratu.services" />
         <package android:name="dev.aratu.push" />
+        <package android:name="dev.aratu.samples" />
+        <package android:name="dev.aratu.shopping" />
         <package android:name="dev.aratu.hosted" />
     </queries>
     <application android:label="Aratu tests">
+        <activity
+            android:name=".CalendarScreen"
+            android:exported="true"
+            android:label="A calendar">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".LetterScreen"
+            android:exported="true"
+            android:label="A letter opener">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".PasswordKeeper"
             android:exported="true"
@@ -98,6 +120,9 @@
         android:name=".LinksTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".MeanwhileTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".DeviceTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
@@ -113,6 +138,30 @@
         android:name=".PlaceTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".LottieTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".BoardTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".AlbumTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".MediaTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".MicrophoneTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PdfTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".CodesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PeopleTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".WidgetTest"
         android:targetPackage="dev.aratu.tests" />
 </manifest>

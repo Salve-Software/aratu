@@ -1,4 +1,4 @@
-# SDKs, widgets and extensions on iOS
+# SDKs and extensions on iOS
 
 An app of Aratu has no project of Xcode. What others made for iPhones, and what only Swift can be, is
 named in its `Cargo.toml`. `aratu run` and `aratu build` put it in the app and sign it, in the order
@@ -7,7 +7,7 @@ that the system asks for. Those for Android are another topic, `aratu docs sdks-
 ```toml
 [package.metadata.aratu.ios]
 frameworks = ["vendor/OneSignal", "vendor/Intercom.xcframework", "vendor/Firebase", "ios/Boats"]
-extensions = ["ios/PushService", "ios/BoatWidget"]
+extensions = ["ios/PushService"]
 files = ["vendor/GoogleService-Info.plist"]
 entitlements = "ios/App.entitlements"
 ```
@@ -45,10 +45,43 @@ spawn(async {
 });
 ```
 
-Wherever it is called, it begins after the first screen is there, on another thread. The name is that
-of the framework that the app calls, and those that it needs come with it. Until then its classes do
-not exist: what is meant for it, such as who signed in, has to wait. In a test and on Android it is an
-error, and the app goes on without it.
+Wherever it is called, it begins on another thread once the app has been open for two seconds and
+stands still, so no screen waits for it. The name is that of the framework that the app calls, and those
+that it needs come with it. Until then its classes do not exist: `class!` ends the app, and what is meant
+for the SDK, such as who signed in, has to wait. In a test and on Android it is an error, and the app goes
+on without it.
+
+### What the user asks for before that
+
+A tap on "Chat" cannot wait until the app is at rest. `load_framework_now` loads at once:
+
+```rust
+use aratu::system::{load_framework, load_framework_now};
+
+spawn(async {
+    if load_framework("ChatKit").await.is_ok() {
+        chat::set_up();
+    }
+});
+
+let is_opening = signal(false);
+button("Chat with us").busy(is_opening).on_tap(move || {
+    spawn(async move {
+        is_opening.set(true);
+        if load_framework_now("ChatKit").await.is_ok() {
+            chat::open();
+        }
+        is_opening.set(false);
+    })
+})
+```
+
+Who waits for the same framework with `load_framework` has it then too, and goes on first: `set_up` runs
+before `open`. If it is there already, `load_framework_now` ends at once. Other frameworks still wait for
+the app to be at rest.
+
+An SDK can take a second to load, which is what `busy` is for. In the first two seconds after the app was
+opened the screen may stand still meanwhile: what iOS itself does then waits for the library too.
 
 Most SDKs can be called from Objective-C, and so from Rust, with the crates `objc2` and
 `objc2-foundation` under `[target.'cfg(target_os = "ios")'.dependencies]`:
@@ -85,7 +118,10 @@ import WidgetKit
 
 After `load_framework("Boats").await`, `msg_send![class!(Boats), refresh]` calls it.
 
-## 3. A widget, and other extensions
+## 3. Extensions
+
+A widget of the home screen needs no Swift: `aratu docs widgets`. One that SwiftUI itself draws, and what else
+runs beside an app, is an extension.
 
 An entry of `extensions` is a folder with `.swift` or `.m` files and an `Info.plist`, as a target of
 Xcode has them. Catalogs, pictures and sounds in it go along. The `Info.plist` only has to say of what
@@ -94,7 +130,8 @@ kind it is:
 ```xml
 <plist version="1.0"><dict>
     <key>NSExtension</key><dict>
-        <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>
+        <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).PushService</string>
     </dict>
 </dict></plist>
 ```

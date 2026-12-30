@@ -37,15 +37,20 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-push`          | notifications that a server sends                             | notifications, refresh, ui, metal, android |
 | `aratu-refresh`       | what an app does while nobody sees it                         | ui, metal, android   |
+| `aratu-widgets`       | what an app shows on the home screen of a phone               | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |
-| `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
+| `aratu-camera`        | the live camera as an element, and photos                     | ui, codes, android   |
+| `aratu-codes`         | QR codes and bar codes: how they are drawn, and read          | ui                   |
 | `aratu-geo`           | a place on the earth, how far it is, a box around several     | nothing              |
 | `aratu-location`      | where the phone is, once or as it moves                       | geo, ui, system, android |
 | `aratu-maps`          | a map of tiles, its camera, pins, clusters, lines and areas   | geo, ui, system      |
 | `aratu-charts`        | charts of lines, areas, bars and parts, and who reads them    | ui, components       |
+| `aratu-lottie`        | Lottie files, taken apart into what moves and what changes    | ui, vector           |
 | `aratu-writing`       | texts with styles, as Markdown and HTML, and their field      | ui, components, text |
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
+| `aratu-microphone`    | records what the user says into a file                        | ui, system, android  |
+| `aratu-pdf`           | PDF documents: the pages, which the system draws, and a view of them | ui, system, android |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
 | `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |
 | `aratu-dylib`         | the framework as one library, for apps that reload            | aratu                |
@@ -69,6 +74,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
   brings a dependency, a permission or a change to the manifest
 - What the system tells an app, from any of them → `listen_outside`, `ask_outside`, `background_outside`
   or `fact`, by a name, so that a session has it (ADR-0133)
+- A framework of Apple that UIKit does not bring along → `load_system_framework` where it is first needed, and
+  no `#[link]`: an app would open later for it, whether it uses it or not (ADR-0146)
 - An example → `examples/<name>/`: `run` in `lib.rs` takes the arguments, `main.rs` calls it
 - A measurement → `docs/benchmarks/`
 

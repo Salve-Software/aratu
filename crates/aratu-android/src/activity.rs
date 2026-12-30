@@ -233,6 +233,21 @@ pub fn callback<'local>(
     consumer(env, Box::new(f))
 }
 
+/// Returns a `KeptAsk` with this name, for an activity whose answer the next process may ask for. It is null
+/// without a name. Only for the main thread.
+pub fn kept_ask<'local>(
+    env: &mut Env<'local>,
+    ask: Option<(&str, bool)>,
+) -> jni::errors::Result<JObject<'local>> {
+    let Some((name, is_again)) = ask else {
+        return Ok(JObject::null());
+    };
+    let name = env.new_string(name)?;
+    let arguments = [JValue::Object(&name), JValue::Bool(is_again)];
+    let class = env.find_class(jni_str!("dev/aratu/KeptAsk"))?;
+    env.new_object(class, jni_sig!("(Ljava/lang/String;Z)V"), &arguments)
+}
+
 fn consumer<'local>(env: &mut Env<'local>, f: Task) -> jni::errors::Result<JObject<'local>> {
     let class = env.find_class(jni_str!("dev/aratu/NativeCallback"))?;
     let app = Inbox::of_this_thread_or_in_front().map(|inbox| inbox.number);

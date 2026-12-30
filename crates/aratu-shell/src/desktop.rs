@@ -38,7 +38,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         session: Session::new(config, app, waker),
         gfx: None,
         started: false,
-        focused: true,
+        focused: false,
         occluded: false,
         cursor: (0.0, 0.0),
         modifiers: Modifiers::default(),
@@ -310,10 +310,12 @@ impl<A: App> ApplicationHandler<WakeEvent> for Runner<A> {
         let Some(gfx) = &self.gfx else { return };
         if !self.started {
             self.started = true;
+            self.focused = gfx.window.has_focus();
             let view = gfx.view(self.session.config());
             self.session.start(view);
         }
         gfx.window.request_redraw();
+        self.update_app_state();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {

@@ -1,6 +1,6 @@
 //! What iOS and macOS have in common.
 
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
@@ -13,12 +13,14 @@ use objc2_foundation::{
     NSSearchPathForDirectoriesInDomains, NSString, NSURL, NSURLIsExcludedFromBackupKey,
 };
 
+const ANY_LIBRARY: *mut c_void = std::ptr::without_provenance_mut(-2_isize as usize);
 const RTLD_LAZY: c_int = 1;
 #[cfg(target_os = "ios")]
 const RTLD_NOW: c_int = 2;
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     #[cfg(target_os = "ios")]
     fn dlerror() -> *const c_char;
 }
@@ -32,6 +34,18 @@ pub fn load_system_framework(name: &str) {
         // SAFETY: the path is a C string, and the framework of the system stays loaded.
         unsafe { dlopen(path.as_ptr(), RTLD_LAZY) };
     }
+}
+
+/// Returns a constant of a framework that was loaded, by its name. All that are asked for are older than the oldest
+/// system that is supported.
+#[doc(hidden)]
+pub fn text_of_framework(name: &CStr) -> &'static NSString {
+    // SAFETY: each name is that of a constant, which is a pointer to a text that is never freed.
+    let text = unsafe {
+        let place = dlsym(ANY_LIBRARY, name.as_ptr()).cast::<*const NSString>();
+        place.as_ref().and_then(|text| text.as_ref())
+    };
+    text.unwrap_or_else(|| panic!("{name:?} is in no framework"))
 }
 
 #[cfg(target_os = "ios")]

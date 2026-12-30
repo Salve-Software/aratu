@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -37,6 +38,7 @@ import java.util.function.Consumer;
 final class CameraSession {
     private static final String TAG = "Aratu";
     private static final int LONGEST_PREVIEW_SIDE = 1920;
+    private static final int LONGEST_FRAME_SIDE = 1440;
     private static final int[] DEGREES = {0, 90, 180, 270};
     private static final Handler HANDLER = createHandler();
 
@@ -48,9 +50,12 @@ final class CameraSession {
     private final int sensorDegrees;
     private final boolean hasFlash;
     private final ImageReader photos;
+    private final Size frameSize;
     private CameraDevice device;
     private CameraCaptureSession capture;
     private Surface preview;
+    private CodeFrames frames;
+    private long watch;
     private boolean isTorchOn;
     private boolean isWanted;
     private Consumer<String> onTaken;
@@ -69,6 +74,8 @@ final class CameraSession {
         Size photo = largest(sizes.getOutputSizes(ImageFormat.JPEG), Integer.MAX_VALUE, null);
         previewSize = largest(sizes.getOutputSizes(SurfaceHolder.class), LONGEST_PREVIEW_SIDE,
                 photo);
+        frameSize = largest(sizes.getOutputSizes(ImageFormat.YUV_420_888), LONGEST_FRAME_SIDE,
+                previewSize);
         photos = ImageReader.newInstance(photo.getWidth(), photo.getHeight(), ImageFormat.JPEG, 2);
         photos.setOnImageAvailableListener(this::savePhoto, HANDLER);
     }
@@ -153,6 +160,26 @@ final class CameraSession {
             }
             device = null;
             capture = null;
+            closeFrames();
+        });
+    }
+
+    private void closeFrames() {
+        if (frames != null) {
+            frames.close();
+        }
+        frames = null;
+    }
+
+    void setWatch(long number) {
+        HANDLER.post(() -> {
+            if (number == watch) {
+                return;
+            }
+            watch = number;
+            if (device != null) {
+                startCapture();
+            }
         });
     }
 
@@ -204,9 +231,30 @@ final class CameraSession {
         }
         try {
             CaptureRequest.Builder request = request(CameraDevice.TEMPLATE_PREVIEW, preview);
+            if (frames != null) {
+                request.addTarget(frames.surface());
+            }
             capture.setRepeatingRequest(request.build(), null, HANDLER);
         } catch (CameraAccessException | IllegalStateException error) {
             Log.w(TAG, "cannot start the preview", error);
+        }
+    }
+
+    private void startCapture() {
+        List<OutputConfiguration> outputs = new ArrayList<>();
+        outputs.add(new OutputConfiguration(preview));
+        outputs.add(new OutputConfiguration(photos.getSurface()));
+        closeFrames();
+        if (watch != 0) {
+            frames = new CodeFrames(frameSize, watch, HANDLER);
+            outputs.add(new OutputConfiguration(frames.surface()));
+        }
+        try {
+            device.createCaptureSession(new SessionConfiguration(
+                    SessionConfiguration.SESSION_REGULAR, outputs, HANDLER::post,
+                    new CaptureListener()));
+        } catch (CameraAccessException | IllegalArgumentException error) {
+            Log.w(TAG, "cannot use the camera", error);
         }
     }
 
@@ -246,15 +294,7 @@ final class CameraSession {
                 return;
             }
             device = opened;
-            List<OutputConfiguration> outputs = List.of(new OutputConfiguration(preview),
-                    new OutputConfiguration(photos.getSurface()));
-            try {
-                device.createCaptureSession(new SessionConfiguration(
-                        SessionConfiguration.SESSION_REGULAR, outputs, HANDLER::post,
-                        new CaptureListener()));
-            } catch (CameraAccessException | IllegalArgumentException error) {
-                Log.w(TAG, "cannot use the camera", error);
-            }
+            startCapture();
         }
 
         @Override

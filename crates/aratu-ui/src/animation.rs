@@ -106,7 +106,7 @@ impl Trajectory {
 
 const WAKE_SLACK: Duration = Duration::from_millis(250);
 // A track that is a piece of an animation is replaced this long before it ends, so that it never stops.
-const PIECE_MARGIN: Duration = Duration::from_millis(200);
+pub(crate) const PIECE_MARGIN: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy)]
 struct BakedSpan {
@@ -402,6 +402,7 @@ pub(crate) fn has_baked() -> bool {
 pub(crate) fn trajectories() -> Vec<(Signal<f32>, Trajectory, f64)> {
     RUNNING.with_borrow(|running| {
         let moving = running.iter().filter(|animation| animation.needs_frames());
+        let moving = moving.filter(|animation| animation.signal.is_alive());
         moving
             .map(|animation| (animation.signal, animation.course, animation.elapsed))
             .collect()
@@ -466,14 +467,17 @@ pub(crate) fn update_baked(now: Instant) {
 
 pub(crate) fn next_wake() -> Option<Instant> {
     RUNNING.with_borrow(|running| {
-        let ends = running
-            .iter()
-            .filter_map(|animation| Some((animation.wake_at()?, animation.when_over.is_some())));
+        let ends = running.iter().filter_map(|animation| {
+            let end = animation.wake_at()?;
+            let goes_on = animation.baked.is_some_and(|baked| baked.goes_on);
+            let is_awaited = animation.when_over.is_some();
+            let soon = goes_on.then_some(end);
+            Some((end, soon.or(is_awaited.then(|| end + WAKE_SLACK))))
+        });
         let (mut last, mut awaited) = (None, None);
-        for (end, is_awaited) in ends {
+        for (end, soon) in ends {
             last = last.max(Some(end));
-            if is_awaited {
-                let soon = end + WAKE_SLACK;
+            if let Some(soon) = soon {
                 awaited = Some(awaited.map_or(soon, |before: Instant| before.min(soon)));
             }
         }

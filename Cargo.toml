@@ -18,6 +18,7 @@ aratu-auth = { path = "crates/aratu-auth" }
 aratu-biometrics = { path = "crates/aratu-biometrics" }
 aratu-camera = { path = "crates/aratu-camera" }
 aratu-charts = { path = "crates/aratu-charts" }
+aratu-codes = { path = "crates/aratu-codes" }
 aratu-components = { path = "crates/aratu-components" }
 aratu-damage = { path = "crates/aratu-damage" }
 aratu-database = { path = "crates/aratu-database" }
@@ -30,10 +31,13 @@ aratu-geo = { path = "crates/aratu-geo" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-location = { path = "crates/aratu-location" }
+aratu-lottie = { path = "crates/aratu-lottie" }
 aratu-macros = { path = "crates/aratu-macros" }
 aratu-maps = { path = "crates/aratu-maps" }
 aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
+aratu-microphone = { path = "crates/aratu-microphone" }
+aratu-pdf = { path = "crates/aratu-pdf" }
 aratu-net = { path = "crates/aratu-net" }
 aratu-notifications = { path = "crates/aratu-notifications" }
 aratu-push = { path = "crates/aratu-push" }
@@ -51,6 +55,7 @@ aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-web = { path = "crates/aratu-web" }
+aratu-widgets = { path = "crates/aratu-widgets" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 aratu-writing = { path = "crates/aratu-writing" }
 
@@ -198,7 +203,13 @@ opt-level = "s"
 [profile.ship.package.aratu-media]
 opt-level = "s"
 
+[profile.ship.package.aratu-microphone]
+opt-level = "s"
+
 [profile.ship.package.aratu-notifications]
+opt-level = "s"
+
+[profile.ship.package.aratu-pdf]
 opt-level = "s"
 
 [profile.ship.package.aratu-push]
@@ -220,6 +231,9 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.ship.package.aratu-web]
+opt-level = "s"
+
+[profile.ship.package.aratu-widgets]
 opt-level = "s"
 
 [profile.ship.package.harfrust]

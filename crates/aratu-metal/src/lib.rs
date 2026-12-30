@@ -30,6 +30,7 @@ pub mod pasteboard;
 mod quads;
 mod rounding;
 mod runs;
+mod shapes;
 mod shared_image;
 mod slide;
 #[cfg(stills)]
@@ -51,6 +52,7 @@ pub use layers::{LayerBackend, LayerTree};
 pub use native_views::{MountedView, NativeView, SceneView};
 pub use offscreen::Offscreen;
 pub use quads::QuadRenderer;
+pub use shapes::draws_shapes;
 pub use shared_image::{share_image, share_pixels};
 pub use surface::{SurfaceBackend, SurfaceTarget};
 pub use window::WindowBackend;

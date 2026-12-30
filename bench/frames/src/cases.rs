@@ -1,14 +1,15 @@
 //! The screens that are counted, each at a small size and at one ten times larger.
 
 use aratu_ui::{
-    Element, Headless, Rgba, Signal, Spring, column, list, measured_list, row, scroll, show,
-    signal, spring, text, text_area, text_input,
+    Align, Board, Element, Headless, Insets, Rgba, Signal, Slot, Spring, column, list, list_of,
+    measured_list, row, scroll, show, signal, spring, text, text_area, text_input,
 };
 
 use crate::counter::Count;
 use crate::system::{Display, SCALE, SIZE, System};
 
 const FRAME: f64 = 1.0 / 120.0;
+const HOLD: f64 = 0.6;
 const INK: Rgba = Rgba::hex(0x0f_17_2a);
 const PALE: Rgba = Rgba::hex(0xe2_e8_f0);
 const NOTES: [&str; 4] = [
@@ -47,6 +48,19 @@ pub(crate) const CASES: &[Case] = &[
             scroll().fill().child(paragraph)
         })
     }),
+    case("a bar over a short chat", [1, 10], |on, count, name| {
+        let bottom = signal(80.0);
+        let mut screen = Screen::open(on, move || {
+            let message = |at| text(format!("Message {at}")).font_size(16.0).color(INK);
+            let bar = move || Insets::bottom(bottom.get());
+            let rows = scroll().fill().children((0..count).map(message));
+            rows.content_insets(bar).stick_to_end()
+        });
+        screen.each(name, [4, 40], |screen, step| {
+            bottom.set(80.0 + step as f32);
+            screen.go_on();
+        })
+    }),
     case("a list scrolls", [1_000, 10_000], |on, count, name| {
         scrolled(on, name, 12.0, move || list(count, 64.0, live_row))
     }),
@@ -55,6 +69,52 @@ pub(crate) const CASES: &[Case] = &[
         [1_000, 10_000],
         |on, count, name| scrolled(on, name, 12.0, move || measured_list(count, 64.0, live_row)),
     ),
+    case("first frame, a grid", [1_000, 10_000], |on, count, name| {
+        first_frame(on, name, move || column().fill().child(grid(count)))
+    }),
+    case("a grid scrolls", [1_000, 10_000], |on, count, name| {
+        scrolled(on, name, 12.0, move || grid(count))
+    }),
+    case(
+        "a photo comes to an album",
+        [1_000, 10_000],
+        |on, count, name| {
+            let photos = signal((0..count).collect::<Vec<usize>>());
+            let mut screen = Screen::open(on, move || column().fill().child(album(photos)));
+            screen.each(name, [4, 20], |screen, step| {
+                photos.update(|photos| photos.insert(1, count + step));
+                screen.go_on();
+            })
+        },
+    ),
+    case(
+        "first frame, rows to drag",
+        [1_000, 10_000],
+        |on, count, name| first_frame(on, name, move || column().fill().child(to_drag(count))),
+    ),
+    case("rows to drag scroll", [1_000, 10_000], |on, count, name| {
+        scrolled(on, name, 12.0, move || to_drag(count))
+    }),
+    case("a row is dragged", [100, 1_000], |on, count, name| {
+        let rows = move || column().fill().child(to_drag(count));
+        let mut screen = Screen::open(on, rows);
+        screen.press([200.0, 160.0]);
+        screen.app.advance(HOLD);
+        screen.each(name, [20, 120], |screen, step| {
+            let way = (step * 4 % 800) as f32;
+            screen.move_finger([200.0, 160.0 + way.min(800.0 - way)]);
+        })
+    }),
+    case("a card crosses a board", [100, 1_000], |on, count, name| {
+        let mut screen = Screen::open(on, move || board(count));
+        screen.press([60.0, 160.0]);
+        screen.app.advance(HOLD);
+        screen.each(name, [20, 120], |screen, step| {
+            let way = (step * 4 % 480) as f32;
+            let aside = way.min(480.0 - way);
+            screen.move_finger([60.0 + aside, 160.0 + aside / 2.0]);
+        })
+    }),
     case("a page of cards scrolls", [20, 200], |on, count, name| {
         scrolled(on, name, 2.0, move || page(count))
     }),
@@ -336,6 +396,51 @@ fn scrolled(
         position.set(step as f64 * points_a_frame);
         screen.go_on();
     })
+}
+
+fn grid(count: usize) -> Element {
+    list(count, 120.0, |index| tile(move || index.get()))
+        .columns(3)
+        .gap(4.0)
+}
+
+fn album(photos: Signal<Vec<usize>>) -> Element {
+    let is_header = move |at: usize| photos.with(|photos| photos[at].is_multiple_of(40));
+    let photo = |photo: Signal<usize>| tile(move || photo.get()).height(120.0);
+    list_of(photos, |photo| *photo, photo)
+        .columns(3)
+        .gap(4.0)
+        .headers(is_header)
+}
+
+fn tile(index: impl Fn() -> usize + Copy + 'static) -> Element {
+    let name = text(move || index().to_string()).font_size(11.0);
+    let color = move || Rgba::rgb((index() % 200) as u8, 90, 200);
+    row().center().radius(4.0).background(color).child(name)
+}
+
+fn to_drag(count: usize) -> Element {
+    let boats = signal((0..count).collect::<Vec<usize>>());
+    let row = |boat: Signal<usize>| live_row(boat);
+    list_of(boats, |boat| *boat, row).reorderable(move |from, to| boats.move_item(from, to))
+}
+
+fn board(count: usize) -> Element {
+    let cards = [0, 1, 2].map(|list| {
+        let first = list * count;
+        signal((first..first + count).collect::<Vec<usize>>())
+    });
+    let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+        let mut moved = 0;
+        cards[from.list].update(|cards| moved = cards.remove(from.index));
+        cards[to.list].update(|cards| cards.insert(to.index, moved));
+    });
+    let lists = [0, 1, 2].map(|list| {
+        let row = |card: Signal<usize>| live_row(card);
+        let rows = list_of(cards[list], |card| *card, row);
+        rows.reorderable_on(board, list).flex(1.0)
+    });
+    row().fill().align(Align::Stretch).children(lists)
 }
 
 fn boxes(count: usize) -> Element {

@@ -57,6 +57,9 @@ impl Code<'_> {
             swift.args(["-parse-as-library", "-O", "-wmo", "-c"]);
             swift.args(["-module-name", &module_of(self.name)]);
             swift.args(is_extension.then_some("-application-extension"));
+            for header in of_kind("h").filter(|header| is_bridge(header)) {
+                swift.arg("-import-objc-header").arg(header);
+            }
             swift.args(search_paths).args(sources);
             run(swift.arg("-o").arg(&object))?;
             objects.push(object);
@@ -116,6 +119,18 @@ impl Code<'_> {
         }
         catalog::compile(&catalogs, self.system, self.oldest, &[], work, made)
     }
+}
+
+pub(super) fn split_names(binary: &Path, names: &Path) -> Result<()> {
+    let mut split = Command::new("xcrun");
+    run(split.arg("dsymutil").arg(binary).arg("-o").arg(names))?;
+    run(Command::new("xcrun").arg("strip").arg(binary)).map(drop)
+}
+
+// By the name that Xcode gives to the one whose functions Swift may call.
+fn is_bridge(header: &Path) -> bool {
+    let name = header.file_stem().unwrap_or_default().to_string_lossy();
+    name.ends_with("-Bridging-Header")
 }
 
 pub(super) fn module_of(name: &str) -> String {

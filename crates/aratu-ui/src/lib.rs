@@ -15,7 +15,6 @@ mod date;
 mod editing;
 mod element;
 mod element_ref;
-mod first_frame;
 mod headless;
 mod heights;
 mod held;
@@ -37,6 +36,7 @@ mod paste;
 mod phrases;
 mod place;
 mod reorder;
+mod resumable;
 mod resume;
 mod rich;
 mod root;
@@ -44,6 +44,7 @@ mod saved;
 mod screen;
 mod sections;
 mod selection;
+mod settled;
 mod spring;
 mod stack;
 mod start;
@@ -72,7 +73,7 @@ use crate::screen::ScreenApp;
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 #[doc(hidden)]
-pub use aratu_macros::{read_languages, write_words};
+pub use aratu_macros::{check_widgets, read_languages, write_words};
 pub use aratu_reactive::{
     Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
     on_cleanup, provide, scope, signal, unowned, untrack,
@@ -101,6 +102,8 @@ pub use back::{go_back, has_way_back, on_back};
 pub use background::background_outside;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use bars::hide_system_bars;
+#[doc(hidden)]
+pub use canvas::Sketch;
 pub use canvas::canvas;
 pub use clock::now;
 pub use curve::Curve;
@@ -112,7 +115,11 @@ pub use element::lists::{
     Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, one_of, overlay, scroll, show,
     variable_list,
 };
+#[doc(hidden)]
+pub use element::media::made_image;
 pub use element::media::{ImageSource, ImageState, image};
+#[doc(hidden)]
+pub use element::props::PropBox;
 pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, Reactive};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
@@ -121,8 +128,6 @@ pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
-#[doc(hidden)]
-pub use first_frame::first_frame;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
@@ -130,7 +135,7 @@ pub use headless::device::{
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]
-pub use headless::live::{Lived, tape_live};
+pub use headless::live::{Lived, tape_live, tape_live_until};
 pub use headless::replay::{Difference, Replay};
 pub use headless::story::SessionEvent;
 #[doc(hidden)]
@@ -194,6 +199,12 @@ pub use paste::{PasteLook, copied_text, paste_control};
 pub use phrases::Phrase;
 #[doc(hidden)]
 pub use phrases::words_of_user;
+pub use reorder::{Board, Slot};
+#[doc(hidden)]
+pub use resumable::KeptAsk;
+pub use resumable::{Resumable, resumable, step};
+#[doc(hidden)]
+pub use resume::on_active_again;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
@@ -201,6 +212,7 @@ pub use root::{code_version, is_opening, reload};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use selection::Selection;
+pub use settled::settled;
 pub use spring::Spring;
 pub use stack::back_look::{BackGesture, BackLook, ScreenLook};
 pub use stack::transition::StackTransition;

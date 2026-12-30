@@ -27,6 +27,7 @@ use super::way::Way;
 use super::{Host, compact, culling};
 use crate::Insets;
 use crate::element::lists::{KeyboardDismiss, ReadInsets};
+use crate::element::motion::are_any_mapped;
 use crate::element::props::Prop;
 use crate::transition::Presence;
 use marks::PaneMarks;
@@ -64,6 +65,7 @@ pub(super) struct Pane {
     pub(super) mask: Option<usize>,
     pub(super) shape: Option<usize>,
     pub(super) transform_values: Option<BoxTransform>,
+    pub(super) map: Option<Box<[f32; 6]>>,
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
     pub(super) clip_radius: f32,
@@ -165,6 +167,10 @@ impl Pane {
         })
     }
 
+    pub(super) fn own_map(&self) -> Option<&[f32; 6]> {
+        self.map.as_deref().filter(|_| are_any_mapped())
+    }
+
     pub(super) fn shown_opacity(&self) -> f32 {
         if self.is_replaced { 0.0 } else { self.opacity }
     }
@@ -211,6 +217,7 @@ impl Pane {
             mask: None,
             shape: None,
             transform_values: None,
+            map: None,
             stretch: None,
             closed: 0.0,
             clip_radius: 0.0,
@@ -631,6 +638,18 @@ impl Host {
             turn.slide = by;
             self.place_again(pane);
         }
+    }
+
+    pub(super) fn set_map(&mut self, pane: usize, map: [f32; 6]) {
+        if !are_any_mapped() {
+            return;
+        }
+        match &mut self.panes[pane].map {
+            Some(own) if **own == map => return,
+            Some(own) => **own = map,
+            none => *none = Some(Box::new(map)),
+        }
+        self.place_again(pane);
     }
 
     pub(super) fn set_clip_radius(&mut self, pane: usize, radius: f32) {

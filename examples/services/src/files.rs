@@ -1,27 +1,27 @@
-//! Files that the user picks for the app, and one of the app that they keep.
+//! Files that the user picks for the app, one of the app that they keep, and a letter and a bill to read.
 
 use std::fs;
 use std::path::PathBuf;
 
 use aratu::components::list_row;
-use aratu::system::{cache_directory, pick_files, save_file};
-use aratu::{Element, spawn};
+use aratu::system::{cache_directory, open_file, pick_files, save_file};
+use aratu::{Element, Stack, resumable, spawn};
 
-use crate::{Message, section};
+use crate::bill::row_of_bill;
+use crate::{Message, Screen, section};
 
-pub(crate) fn files(message: Message) -> Element {
-    let pick = list_row("Pick files").subtitle("PDF, texts and pictures");
-    let pick = pick.chevron().on_tap(move || {
-        spawn(async move {
-            let files = pick_files(&["pdf", "text/*", "image/*"]).await;
-            if !files.is_empty() {
-                message.set(Some(files.iter().map(told).collect::<Vec<_>>().join(", ")));
-            }
-            for file in files {
-                let _ = fs::remove_file(file);
-            }
-        });
+pub(crate) fn files(message: Message, screens: Stack<Screen>) -> Element {
+    let pick = resumable("files", move || async move {
+        let files = pick_files(&["pdf", "text/*", "image/*"]).await;
+        if !files.is_empty() {
+            message.set(Some(files.iter().map(told).collect::<Vec<_>>().join(", ")));
+        }
+        for file in files {
+            let _ = fs::remove_file(file);
+        }
     });
+    let row = list_row("Pick files").subtitle("PDF, texts and pictures");
+    let pick = row.chevron().on_tap(move || pick.start());
     let keep = list_row("Keep a shopping list").on_tap(move || {
         let list = cache_directory().join("Shopping list.txt");
         if fs::write(&list, "Coffee\nBread\nMangoes\n").is_ok() {
@@ -31,7 +31,19 @@ pub(crate) fn files(message: Message) -> Element {
             });
         }
     });
-    section("Files", [pick.into(), keep.into()])
+    let look = list_row("Look at a letter").subtitle("As the phone shows it");
+    let look = look.chevron().on_tap(move || {
+        let letter = cache_directory().join("Letter.txt");
+        if fs::write(&letter, "Dear Ana,\nthe boat is ready.\n").is_ok() {
+            spawn(async move {
+                if !open_file(&letter).await {
+                    message.set(Some("No app shows a letter".into()));
+                }
+            });
+        }
+    });
+    let bill = row_of_bill(message, screens);
+    section("Files", [pick.into(), keep.into(), look.into(), bill])
 }
 
 fn told(file: &PathBuf) -> String {

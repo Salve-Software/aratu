@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use aratu_image::Fit;
@@ -175,7 +176,8 @@ pub(crate) struct ImageSpec {
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) state: Option<Signal<ImageState>>,
     pub(crate) is_kept_loaded: bool,
-    pub(crate) reader: ImageReader,
+    pub(crate) reader: Option<ImageReader>,
+    pub(crate) is_alike: Option<Rc<dyn Fn() -> bool>>,
 }
 
 impl Media {
@@ -192,6 +194,7 @@ impl Media {
             Self::Image(picture) => Ok(Self::Image(ImageSpec {
                 source: picture.source.copied()?,
                 tint: copied(picture.tint.as_ref())?,
+                is_alike: picture.is_alike.clone(),
                 ..*picture
             })),
             Self::NativeView(_) => Err("a view of the system"),
@@ -207,6 +210,19 @@ impl Media {
 /// a WebP or a PNG with several frames moves while it is in sight.
 #[track_caller]
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
+    picture(source, Some(ImageReader::NEW))
+}
+
+/// An image that is made already, by a drawing or as pixels to show as they are. It brings nothing that
+/// reads files.
+#[doc(hidden)]
+#[track_caller]
+pub fn made_image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
+    picture(source, None)
+}
+
+#[track_caller]
+fn picture<Kind>(source: impl IntoProp<ImageSource, Kind>, reader: Option<ImageReader>) -> Element {
     let mut element = flex(Axis::Horizontal);
     element.may_raise_children = true;
     element.media = Some(Box::new(Media::Image(ImageSpec {
@@ -216,7 +232,8 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
         tint: None,
         state: None,
         is_kept_loaded: false,
-        reader: ImageReader::NEW,
+        reader,
+        is_alike: None,
     })));
     element
 }

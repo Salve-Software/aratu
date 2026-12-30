@@ -12,6 +12,8 @@ pub use aratu_biometrics as biometrics;
 pub use aratu_camera as camera;
 #[cfg(feature = "charts")]
 pub use aratu_charts as charts;
+#[cfg(feature = "codes")]
+pub use aratu_codes as codes;
 #[cfg(feature = "components")]
 pub use aratu_components as components;
 #[cfg(feature = "database")]
@@ -20,12 +22,18 @@ pub use aratu_database as database;
 pub use aratu_explorer as explorer;
 #[cfg(feature = "location")]
 pub use aratu_location as location;
+#[cfg(feature = "lottie")]
+pub use aratu_lottie as lottie;
 #[cfg(feature = "maps")]
 pub use aratu_maps as maps;
 #[cfg(feature = "media")]
 pub use aratu_media as media;
+#[cfg(feature = "microphone")]
+pub use aratu_microphone as microphone;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
+#[cfg(feature = "pdf")]
+pub use aratu_pdf as pdf;
 #[cfg(feature = "push")]
 pub use aratu_push as push;
 #[cfg(feature = "refresh")]
@@ -37,6 +45,8 @@ pub use aratu_transfers as transfers;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
+#[cfg(feature = "widgets")]
+pub use aratu_widgets as widgets;
 #[cfg(feature = "writing")]
 pub use aratu_writing as writing;
 
@@ -123,6 +133,51 @@ macro_rules! words {
 macro_rules! languages {
     () => {
         $crate::read_languages!()
+    };
+}
+
+/// Tells the phones which functions describe the widgets of the app, each under its own name in `Cargo.toml`. The first
+/// one here returns the `Config` that `run` gives to `aratu::run`, for their colors, their font and their languages.
+///
+/// ```ignore
+/// aratu::main!(run);
+/// aratu::widgets!(look, next_tide);
+/// ```
+#[cfg(feature = "widgets")]
+#[macro_export]
+macro_rules! widgets {
+    ($look:expr, $($widget:ident),+ $(,)?) => {
+        $crate::check_widgets!($($widget)+);
+        const _: () = {
+            static WIDGETS: $crate::widgets::Widgets = $crate::widgets::Widgets {
+                look: $look,
+                all: &[$((stringify!($widget), $widget)),+],
+            };
+
+            #[cfg(target_os = "ios")]
+            #[allow(unsafe_code, reason = "the extension finds the function by its name")]
+            #[unsafe(no_mangle)]
+            unsafe extern "C" fn aratu_draw_widget(
+                request: *const $crate::widgets::Request,
+                context: *mut ::core::ffi::c_void,
+                taken: $crate::widgets::Taken,
+            ) {
+                // SAFETY: the extension gives a request that it keeps until this returns.
+                unsafe { $crate::widgets::draw_for_swift(&WIDGETS, request, context, taken) }
+            }
+
+            #[cfg(target_os = "android")]
+            #[allow(unsafe_code, reason = "Java finds the function by its exported name")]
+            #[unsafe(no_mangle)]
+            extern "system" fn Java_dev_aratu_widgets_WidgetProvider_register(
+                _: *mut ::core::ffi::c_void,
+                _: *mut ::core::ffi::c_void,
+            ) {
+                $crate::widgets::register(&WIDGETS);
+            }
+
+            let _ = &WIDGETS;
+        };
     };
 }
 

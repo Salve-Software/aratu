@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
 use super::sdks::{Sdks, copy};
-use super::{OLDEST_IOS, System, assets, extension, languages, privacy, signing};
+use super::{OLDEST_IOS, System, assets, extension, languages, privacy, signing, widgets};
 use crate::cache::files_in;
 use crate::project::{Orientation, Project};
 use crate::push;
@@ -19,7 +19,7 @@ const MACOS_INFO: &[u8] = include_bytes!("../../templates/Info-macOS.plist");
 pub(crate) fn create(
     project: &Project,
     executable: &Path,
-    system: System,
+    (system, profile): (System, &str),
     directory: &Path,
 ) -> Result<PathBuf> {
     let bundle = directory.join(format!("{}.app", project.package));
@@ -50,7 +50,7 @@ pub(crate) fn create(
     if system.is_ios() {
         let sdks = Sdks::prepare(project, system)?;
         sdks.add_to(&bundle)?;
-        extension::add_all(project, system, &sdks, &bundle)?;
+        extension::add_all(project, (system, profile), &sdks, &bundle)?;
         add_files(&project.embedded.files, &bundle)?;
     }
     if system == System::Simulator {
@@ -104,6 +104,9 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
         if !project.opens.is_empty() {
             let schemes = strings(&project.opens);
             info.insert("LSApplicationQueriesSchemes".into(), schemes);
+        }
+        if let Some(group) = widgets::group(project) {
+            info.insert(widgets::GROUP.into(), group.into());
         }
         let mut own = project.ios_info.clone();
         if system == System::Simulator {

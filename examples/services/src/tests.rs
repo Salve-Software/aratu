@@ -4,20 +4,25 @@ use std::time::Duration;
 
 use aratu::auth::sign_in_with;
 use aratu::biometrics::{Method, authenticate_with, set_method};
-use aratu::camera::take_photos_with;
-use aratu::images::{Format, Size, blank, decode, encode};
+use aratu::camera::{show_code, take_photos_with};
+use aratu::canvas::Path as Shape;
+use aratu::codes::{Code, CodeKind, QrGrid};
+use aratu::images::{Format, Size, blank, decode, draw, encode};
 use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
+use aratu::microphone::speak;
 use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
-    Permission, Shared, answer_requests_with, copied, copied_image, is_kept_awake, open_urls_with,
-    opened, pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
+    Contact, Permission, Shared, answer_requests_with, appointments, copied, copied_image,
+    is_kept_awake, keep_appointments, open_urls_with, opened, opened_files, pick_contacts_with,
+    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
     saved_photos, shared,
 };
-use aratu::{AppState, Date, Error, Headless, Rgba, Time};
+use aratu::{AppState, Date, Error, Headless, Rect, Rgba, Time};
 use support::Arguments;
 
+use super::people::visit_of_tomorrow;
 use super::run;
 
 fn start() -> Result<(), Error> {
@@ -26,7 +31,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 3000.0);
+    app.set_size(390.0, 4120.0);
     app
 }
 
@@ -103,9 +108,11 @@ fn photo_of_test() -> PathBuf {
     photo
 }
 
-fn pictures(app: &Headless) -> usize {
+const CODES_SHOWN: usize = 2;
+
+fn photos_shown(app: &Headless) -> usize {
     let layers = app.scene().layers().iter();
-    layers.map(|layer| layer.pictures.len()).sum()
+    layers.map(|layer| layer.pictures.len()).sum::<usize>() - CODES_SHOWN
 }
 
 #[test]
@@ -116,7 +123,7 @@ fn the_photos_that_are_chosen_are_shown() {
     app.tap("Choose up to 6 photos");
     app.settle();
     assert!(app.find("3 chosen").is_some());
-    assert_eq!(pictures(&app), 3);
+    assert_eq!(photos_shown(&app), 3);
 }
 
 #[test]
@@ -142,6 +149,64 @@ fn a_list_is_kept_if_the_user_wants_it() {
     app.tap("Keep a shopping list");
     app.settle();
     assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn a_letter_is_shown_by_the_phone() {
+    let mut app = open();
+    app.tap("Look at a letter");
+    app.settle();
+    let letter = opened_files().pop().expect("a letter");
+    assert!(fs::read_to_string(letter).is_ok_and(|text| text.starts_with("Dear Ana,")));
+}
+
+#[test]
+fn the_bill_is_read_page_by_page() {
+    let mut app = open();
+    app.tap("Read the bill");
+    app.settle();
+    app.tap("1 of 3");
+    app.settle();
+    assert!(app.find("2 of 3").is_some());
+    app.scroll_to("Page 3 of 3");
+    app.settle();
+    assert!(app.find("3 of 3").is_some());
+}
+
+#[test]
+fn who_is_chosen_is_told_with_what_reaches_them() {
+    pick_contacts_with(|| {
+        let person = |name: &str, phones: &[&str]| Contact {
+            name: name.into(),
+            phones: phones.iter().map(ToString::to_string).collect(),
+            emails: vec!["dana@example.com".into()],
+        };
+        vec![person("Dana", &["+55 48 99999-0001"]), person("Leo", &[])]
+    });
+    let mut app = open();
+    app.tap("Choose a contact");
+    app.settle();
+    assert!(
+        app.find("Dana, +55 48 99999-0001, dana@example.com")
+            .is_some()
+    );
+    app.tap("Choose the crew");
+    app.settle();
+    assert!(app.find("Dana, Leo").is_some());
+}
+
+#[test]
+fn a_visit_is_in_the_calendar_if_the_user_keeps_it() {
+    let mut app = open();
+    app.tap("Plan a visit");
+    app.settle();
+    assert!(app.find("In your calendar").is_some());
+    assert_eq!(appointments(), [visit_of_tomorrow()]);
+    keep_appointments(false);
+    app.tap("Plan a visit");
+    app.settle();
+    assert!(app.find("Not in your calendar").is_some());
+    assert_eq!(appointments().len(), 1);
 }
 
 #[test]
@@ -180,7 +245,7 @@ fn the_photo_that_is_taken_is_shown() {
     answer_requests_with(Permission::Granted);
     app.tap("Take a photo");
     app.settle();
-    assert_eq!(pictures(&app), 1);
+    assert_eq!(photos_shown(&app), 1);
 }
 
 #[test]
@@ -283,7 +348,53 @@ fn the_viewfinder_shows_the_last_photo_that_it_took() {
     take_photos_with(move || Some(photo.clone()));
     app.tap("Take a photo");
     app.settle();
-    assert_eq!(pictures(&app), 1);
+    assert_eq!(photos_shown(&app), 1);
+}
+
+#[test]
+fn the_viewfinder_tells_a_code_that_comes_into_view() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Open the viewfinder");
+    app.settle();
+    show_code(Code::new(CodeKind::Itf, "14012345678905"));
+    app.settle();
+    assert!(app.find("14012345678905").is_some());
+}
+
+fn photo_of_a_code(text: &str) -> PathBuf {
+    let grid = QrGrid::new(text).expect("a code");
+    let side = (grid.size() + 8) as f32;
+    let photo = draw([side; 2], 5.0, |canvas| {
+        canvas.fill(&Shape::rect(Rect::new(0.0, 0.0, side, side)), Rgba::WHITE);
+        for at in 0..grid.size().pow(2) {
+            let [x, y] = [at % grid.size(), at / grid.size()];
+            if grid.is_dark([x, y]) {
+                let [left, top] = [x, y].map(|place| place as f32 + 4.0);
+                canvas.fill(&Shape::rect(Rect::new(left, top, 1.0, 1.0)), Rgba::BLACK);
+            }
+        }
+    });
+    let file = Headless::directory().join("code.png");
+    fs::create_dir_all(Headless::directory()).expect("the disk of the phone");
+    fs::write(&file, encode(&photo, Format::Png).expect("a PNG")).expect("a file");
+    file
+}
+
+#[test]
+fn a_photo_is_searched_for_codes() {
+    let mut app = open();
+    let photo = photo_of_a_code("https://tide.example/7");
+    pick_photos_with(move |_| vec![photo.clone()]);
+    app.tap("Read the codes in a photo");
+    app.settle();
+    assert!(app.find("https://tide.example/7").is_some());
+
+    let without = photo_of_test();
+    pick_photos_with(move |_| vec![without.clone()]);
+    app.tap("Read the codes in a photo");
+    app.settle();
+    assert!(app.find("No code is in it").is_some());
 }
 
 #[test]
@@ -412,6 +523,30 @@ fn a_bell_rings_at_each_tap() {
     app.tap("Ring a bell");
     app.tap("Ring a bell");
     assert_eq!(played().len(), before + 2);
+}
+
+#[test]
+fn a_note_is_spoken_and_heard_while_the_sea_stands_still() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Play the sea");
+    app.settle();
+    speak(0.5);
+    app.tap("Record a note");
+    app.advance(3.0);
+    assert_eq!(count_heard(), 0, "nobody wants the sea in a note");
+    app.tap("Pause the note");
+    app.advance(2.0);
+    assert_eq!(count_heard(), 1);
+    assert!(app.find("Go on with the note").is_some() && app.find("0:03").is_some());
+    app.tap("Go on with the note");
+    app.advance(4.0);
+    app.tap("Keep the note");
+    app.settle();
+    assert!(app.find("Keep the note").is_none());
+    app.tap("Hear the note");
+    app.advance(1.0);
+    assert_eq!(count_heard(), 2);
 }
 
 #[test]

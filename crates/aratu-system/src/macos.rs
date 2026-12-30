@@ -12,8 +12,9 @@ use objc2::{class, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSBundle, NSSearchPathDirectory, NSString, NSURL};
 
+use crate::appointments::Appointment;
 use crate::directories::created;
-use crate::{apple, files, photos};
+use crate::{Contact, apple, calendar_file, files, photos};
 
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
@@ -28,6 +29,13 @@ pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
         // SAFETY: `openURL:` takes a URL and returns whether it was opened.
         unsafe { msg_send![&*workspace(), openURL: &*url] }
     });
+    sender.send(is_open);
+}
+
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: `openURL:` takes a URL and returns whether it was opened.
+    let is_open = has_app(&url) && unsafe { msg_send![&*workspace(), openURL: &*url] };
     sender.send(is_open);
 }
 
@@ -150,6 +158,19 @@ fn pick(kinds: &[&str], are_several: bool) -> Vec<PathBuf> {
         }
     };
     urls.map(|urls| apple::paths_of(&urls)).unwrap_or_default()
+}
+
+pub(crate) fn pick_contacts(_are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    sender.send(Vec::new());
+}
+
+pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<bool>) {
+    let is_open = calendar_file::write(appointment).map(|file| {
+        let file = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        // SAFETY: `openURL:` takes a URL and returns whether it was opened.
+        unsafe { msg_send![&*workspace(), openURL: &*file] }
+    });
+    sender.send(is_open.unwrap_or(false));
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {

@@ -1,7 +1,8 @@
 use std::time::Instant;
 
 use crate::{
-    Clip, GlyphStyle, ImageStyle, LazyStore, Placement, QuadId, QuadStyle, Rect, Track, Transform,
+    Clip, GlyphStyle, ImageStyle, LazyStore, Placement, QuadId, QuadStyle, Rect, ShapeTracks,
+    Track, Transform, shapes,
 };
 
 /// A native view shown inside a layer, on top of the layer's own content.
@@ -21,12 +22,20 @@ pub struct Layer {
     pub glyphs: LazyStore<GlyphStyle>,
     placement: Placement,
     track: Option<Box<Track>>,
-    native_view: Option<Box<(u32, QuadId)>>,
+    rare: Option<Box<Rare>>,
     dirty_offset: bool,
     dirty_clip: bool,
     dirty_track: bool,
     dirty_native_view: bool,
+    dirty_shapes: bool,
     hit_testable: bool,
+}
+
+// What few layers have.
+#[derive(Default)]
+struct Rare {
+    native_view: Option<(u32, QuadId)>,
+    shapes: Option<ShapeTracks>,
 }
 
 const _: () = assert!(size_of::<Layer>() <= 128, "a line of the cache");
@@ -39,11 +48,12 @@ impl Default for Layer {
             glyphs: LazyStore::default(),
             placement: Placement::default(),
             track: None,
-            native_view: None,
+            rare: None,
             dirty_offset: false,
             dirty_clip: false,
             dirty_track: false,
             dirty_native_view: false,
+            dirty_shapes: false,
             hit_testable: true,
         }
     }
@@ -66,7 +76,7 @@ impl Layer {
 
     /// Returns the native view in the layer, if any.
     pub fn native_view(&self) -> Option<NativeViewFrame> {
-        let (number, place) = **self.native_view.as_ref()?;
+        let (number, place) = self.rare.as_ref()?.native_view?;
         let slot = self.quads.slot(place)?;
         Some(NativeViewFrame {
             number,
@@ -78,9 +88,30 @@ impl Layer {
 
     /// Shows a native view, by number, in the place of a quad.
     pub fn set_native_view(&mut self, view: Option<(u32, QuadId)>) {
-        if self.native_view.as_deref() != view.as_ref() {
-            self.native_view = view.map(Box::new);
+        let before = self.rare.as_ref().and_then(|rare| rare.native_view);
+        if before != view {
+            self.rare.get_or_insert_default().native_view = view;
             self.dirty_native_view = true;
+        }
+    }
+
+    /// Returns the shapes in the place of its pictures: those of its track, if that has some.
+    pub fn shapes(&self) -> Option<&ShapeTracks> {
+        if !shapes::are_any() {
+            return None;
+        }
+        let along = self.track().and_then(Track::shapes);
+        along.or_else(|| self.rare.as_ref()?.shapes.as_ref())
+    }
+
+    /// Sets shapes in the place of its pictures, each with one step. Only for a backend that draws them, as
+    /// `aratu_shell::draws_shapes` says.
+    pub fn set_shapes(&mut self, shapes: Option<ShapeTracks>) {
+        let had_shapes = self.rare.as_ref().is_some_and(|rare| rare.shapes.is_some());
+        if had_shapes || shapes.is_some() {
+            shapes::note_some();
+            self.rare.get_or_insert_default().shapes = shapes;
+            self.dirty_shapes = true;
         }
     }
 
@@ -190,13 +221,19 @@ impl Layer {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty_offset
-            || self.dirty_clip
+        self.dirty_offset || !self.has_at_most_moved()
+    }
+
+    /// Returns whether nothing but its placement may have changed since a backend last took the changes.
+    pub fn has_at_most_moved(&self) -> bool {
+        let has_changed = self.dirty_clip
             || self.dirty_track
             || self.dirty_native_view
+            || self.dirty_shapes
             || self.quads.is_dirty()
             || self.pictures.is_dirty()
-            || self.glyphs.is_dirty()
+            || self.glyphs.is_dirty();
+        !has_changed
     }
 
     pub fn invalidate(&mut self) {
@@ -207,6 +244,7 @@ impl Layer {
         self.dirty_clip = true;
         self.dirty_track = true;
         self.dirty_native_view = true;
+        self.dirty_shapes = true;
     }
 
     /// Marks everything clean, for a backend that shows nothing of the layer for now.
@@ -218,6 +256,7 @@ impl Layer {
         self.dirty_clip = false;
         self.dirty_track = false;
         self.dirty_native_view = false;
+        self.dirty_shapes = false;
     }
 
     /// Returns whether the placement changed since a backend last took the change.
@@ -243,9 +282,14 @@ impl Layer {
         std::mem::take(&mut self.dirty_track)
     }
 
+    /// Returns whether the shapes that it has without a track changed since the last call.
+    pub fn take_shapes_change(&mut self) -> bool {
+        std::mem::take(&mut self.dirty_shapes)
+    }
+
     /// Advances a layer on a track to `now`; a layer whose track ended stays at its end.
     pub fn advance(&mut self, now: Instant) -> Option<Placement> {
-        self.dirty_track = false;
+        (self.dirty_track, self.dirty_shapes) = (false, false);
         let track = self.track.as_ref()?;
         if !track.is_over(now) {
             return Some(track.at(now));
@@ -320,6 +364,30 @@ mod tests {
 
         layer.quads.remove(place);
         assert_eq!(layer.native_view(), None);
+    }
+
+    #[test]
+    fn the_shapes_of_a_track_are_in_the_place_of_its_own() {
+        let shapes = |side: f32| ShapeTracks {
+            room: [side, side],
+            shapes: Vec::new(),
+        };
+        let room = |layer: &Layer| layer.shapes().map(|shapes| shapes.room);
+        let mut layer = Layer::default();
+        layer.set_shapes(None);
+        assert!(!layer.is_dirty(), "it has none already");
+        layer.set_shapes(Some(shapes(5.0)));
+        assert!(layer.take_shapes_change() && !layer.take_shapes_change());
+        let (now, step) = (Instant::now(), std::time::Duration::from_secs(1));
+        let track = Track::new(now, step, [Placement::default(); 2]);
+        layer.set_track(track.clone());
+        assert_eq!(room(&layer), Some([5.0; 2]));
+        layer.set_track(track.with_shapes(shapes(7.0)));
+        assert_eq!(room(&layer), Some([7.0; 2]));
+        layer.place(Placement::default());
+        assert_eq!(room(&layer), Some([5.0; 2]));
+        layer.set_shapes(None);
+        assert!(room(&layer).is_none() && layer.is_dirty());
     }
 
     #[test]

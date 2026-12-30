@@ -2,6 +2,7 @@ use aratu_scene::{Rgba, Scene};
 
 use super::{STYLE, inks_at};
 use crate::{Align, Ink, Paragraph, PixelArea, TextStyle, TextSystem};
+use aratu_vector::{Affine, PathCommand, Rasterizer};
 
 const SCALE: f32 = 2.0;
 const EVERYWHERE: PixelArea = [[-10_000; 2], [10_000; 2]];
@@ -116,4 +117,31 @@ fn letters_in_color_are_pictures_beside_the_others() {
     assert!(low[0] >= drawn.area[1][0], "after the letters");
     assert!((high[0] - low[0]).abs_diff(image.width() as i32) <= 1);
     assert!(drawn.is_whole);
+}
+
+#[test]
+fn outlines_are_where_the_letters_are_drawn() {
+    let mut system = TextSystem::new();
+    let paragraph = system.paragraph("Low\ntide", STYLE);
+    let baseline = paragraph.baseline() * SCALE;
+    let steps = system.outline(&paragraph);
+    let mut rasterizer = Rasterizer::default();
+    let down = Affine::translate([0.0, baseline.round()]);
+    rasterizer.begin(down.after(&Affine::scale(SCALE)));
+    for step in &steps {
+        rasterizer.push(*step);
+    }
+    let mask = rasterizer.mask(1_000).expect("letters");
+    let drawn = draw(&mut system, &paragraph, EVERYWHERE);
+    let [low, high] = drawn.area;
+    assert!((mask.left - low[0]).abs() <= 1 && (mask.top - low[1]).abs() <= 1);
+    let end = [mask.left + mask.width as i32, mask.top + mask.height as i32];
+    assert!((end[0] - high[0]).abs() <= 1 && (end[1] - high[1]).abs() <= 1);
+    let sum = |levels: &[u8]| levels.iter().map(|level| u64::from(*level)).sum::<u64>();
+    let (outlined, drawn) = (sum(mask.texels), sum(&drawn.levels));
+    assert!(outlined.abs_diff(drawn) * 50 < drawn, "{outlined}, {drawn}");
+    let starts = steps
+        .iter()
+        .filter(|step| matches!(step, PathCommand::Move(_)));
+    assert_eq!(starts.count(), 10, "one for each contour, and the dot");
 }

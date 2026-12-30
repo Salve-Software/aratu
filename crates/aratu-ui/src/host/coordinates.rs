@@ -17,16 +17,21 @@ thread_local! {
     pub(super) static PLACED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+fn map_about([left, top]: [f32; 2], [a, b, c, d, x, y]: [f32; 6]) -> Transform {
+    Transform {
+        matrix: [a, b, c, d],
+        translate: [left + x - a * left - c * top, top + y - b * left - d * top],
+    }
+}
+
 impl Pane {
     fn seen_from_inside(&self) -> (Placement, [bool; 2]) {
         (self.place, self.scrolls())
     }
 
     fn may_move_only_what_is_inside(&self) -> bool {
-        let has_sticky_rows = self
-            .rows
-            .as_ref()
-            .is_some_and(|rows| rows.headers.is_some());
+        let rows = self.rows.as_ref();
+        let has_sticky_rows = rows.is_some_and(|rows| rows.sticky.is_some());
         has_sticky_rows || self.mask.is_some() || self.stretch.is_some()
     }
 }
@@ -150,9 +155,9 @@ impl Host {
         let is_mirrored = self.is_pane_mirrored(index);
         let pane = &self.panes[index];
         let frame = pane.carried.map(|node| self.nodes.frames[node]);
-        let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
         let outer = self.panes[pane.parent].place;
         let opacity = self.opacity_around(index);
+        let corner = pane.own_map().map(|_| self.panes.corner(index));
 
         let pane = &mut self.panes[index];
         pane.place.opacity = opacity * pane.shown_opacity();
@@ -162,18 +167,13 @@ impl Host {
             by[0] = -by[0];
             turned = turned.map(|(turn, frame)| (turn.mirrored(), frame));
         }
-        let stray = [by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)];
-        let goes_farther = match turned {
-            Some((turn, frame)) => pane.follow_turn(turn, frame, stray),
-            None => pane.widen_stride(stray),
+        let [across, down] = by.map(|by| to_edge(f64::from(by), scale, at_rest));
+        let mut goes_farther = match turned {
+            Some((turn, frame)) => pane.follow_turn(turn, frame, by),
+            None => pane.widen_stride(by),
         };
-        let edge = |value: f64| to_edge(value, scale, at_rest);
-        let [across, down] = by.map(|by| edge(f64::from(by)));
         let [left, top] = outer.offset;
-        pane.place.offset = match stuck {
-            Some((_, from, away)) => [left + across, from + edge(f64::from(by[1]) + away)],
-            None => [left + across, top + down],
-        };
+        pane.place.offset = [left + across, top + down];
         pane.place.transform = match turned {
             Some((turn, frame)) => {
                 let [x, y] = pane.place.offset;
@@ -182,14 +182,24 @@ impl Host {
             }
             None => outer.transform,
         };
+        if let Some((map, (corner, frame))) = pane.own_map().zip(corner.zip(frame)) {
+            let ([x, y], map) = (pane.place.offset, *map);
+            let there = map_about([corner[0] + x, corner[1] + y], map);
+            pane.place.transform = there.then(&pane.place.transform);
+            goes_farther |= pane.follow_map(map_about(corner, map), frame);
+        }
         if let Some(frame) = frame.filter(|_| pane.clip_radius > 0.0) {
             pane.clip_to(frame, pane.clip_radius);
         }
         if let Some(frame) = frame.filter(|_| pane.mask.is_some()) {
             pane.cut_along(frame);
         }
+        let is_held = pane.stick.is_some();
         if goes_farther {
             self.forget_spreads_around(index);
+        }
+        if is_held {
+            self.hold_back(index, scale, at_rest);
         }
     }
 

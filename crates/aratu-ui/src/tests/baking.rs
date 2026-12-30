@@ -311,6 +311,27 @@ fn a_mover_that_left_is_not_moved_again() {
 }
 
 #[test]
+fn what_leaves_with_its_animation_lets_the_others_be_played() {
+    let (is_there, away) = (signal(true), signal(0.0_f32));
+    let card = || row().size(100.0, 40.0).background(RED);
+    let leaving = move || {
+        let turn = signal(0.0_f32);
+        repeat(turn, TAU, 1.0);
+        card().rotation(turn)
+    };
+    let stays = card().offset(move || [away.get(), 0.0]);
+    let page = column().fill().child(show(is_there, leaving)).child(stays);
+    let mut scene = Scene::new();
+    mount(&mut scene, page, 400.0, 800.0, 1.0);
+    animate(away, 200.0, 0.2);
+
+    is_there.set(false);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    assert_eq!(tracks(&scene).len(), 1);
+}
+
+#[test]
 fn a_screen_that_slid_away_by_itself_is_unmounted_at_the_end() {
     let nav = Stack::new(Rgba::WHITE);
     let mut scene = Scene::new();
@@ -539,6 +560,30 @@ fn loops_are_worked_out_for_the_turn_that_they_have_in_common() {
             );
         }
     }
+}
+
+#[test]
+fn a_long_loop_alone_is_sent_once_with_steps_of_twice_the_length() {
+    let turn = signal(0.0);
+    let mut scene = Scene::new();
+    let boat = row().size(20.0, 20.0).background(RED);
+    let root = column().child(boat.offset(move || [turn.get(), 0.0]));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    let start = Instant::now();
+    clock::set_override(Some(start));
+    repeat(turn, 100.0, 8.0);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let (layer, track) = tracks(&scene).remove(0);
+    assert!(track.repeats());
+    assert_eq!(track.places().len(), 8 * 60 + 1);
+    for seconds in [0.1, 3.3, 7.9, 9.0, 601.5] {
+        let now = start + Duration::from_secs_f64(seconds);
+        let there = scene.layers()[layer].placement_at(now).offset[0];
+        let expected = (seconds / 8.0).fract() as f32 * 100.0;
+        assert!((there - expected).abs() < 0.05, "{there} and {expected}");
+    }
+    clock::set_override(None);
 }
 
 #[test]

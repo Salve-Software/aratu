@@ -9,19 +9,28 @@ final class Links {
     private boolean isFirstTaken;
     private String interceptedPrefix;
     private Consumer<String> interceptor;
+    private String awaitedPrefix;
+    private String late;
 
     Links(Native app) {
         this.app = app;
     }
 
-    void intercept(String scheme, Consumer<String> onLink) {
+    void intercept(String scheme, KeptAsk ask, Consumer<String> onLink) {
         interceptedPrefix = scheme + ":";
         interceptor = onLink;
+        String link = ask != null && ask.isAgain ? late : null;
+        late = null;
+        awaitedPrefix = ask == null ? null : interceptedPrefix;
+        if (link != null) {
+            onLink.accept(link);
+        }
     }
 
     void stopIntercepting(Consumer<String> onLink) {
         if (interceptor == onLink) {
             interceptor = null;
+            awaitedPrefix = null;
         }
     }
 
@@ -31,9 +40,19 @@ final class Links {
         }
         if (interceptor != null && link.startsWith(interceptedPrefix)) {
             interceptor.accept(link);
+        } else if (awaitedPrefix != null && link.startsWith(awaitedPrefix)) {
+            late = link;
         } else {
             deliver(link);
         }
+    }
+
+    String awaited() {
+        return awaitedPrefix;
+    }
+
+    void await(String prefix) {
+        awaitedPrefix = prefix;
     }
 
     private synchronized void deliver(String link) {

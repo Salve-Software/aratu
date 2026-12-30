@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -16,7 +16,7 @@ What a user had written was lost each time.
 
 ## Decision
 
-**Where the app stands is a signal.** `life()` reads it, as `safe_area()` reads the insets:
+**Where the app stands is a signal.** `app_state()` reads it, as `safe_area()` reads the insets:
 `Active`, in front and taking input; `Inactive`, in sight and not taking it; `Hidden`, out of sight.
 The shells tell it from what each system says:
 
@@ -26,9 +26,17 @@ The shells tell it from what each system says:
 | Android, the activity | resume | start, pause | stop |
 | Desktop, the window | focused | not focused | occluded |
 
+**An app opens as `Inactive`, since version 1.4,** until its system tells that it is active. Before, it was
+`Active` from its first line on. iOS shows some of its dialogs to an active app alone, as the one that asks
+to track, and does nothing for an app that asks a moment too early. A test has the same order: the screen is
+described first, and then the app is active. What is read again when the user comes back from the settings,
+as a permission, is not read twice as the app opens.
+
 Android stops an activity after its window is gone, so the shell tells the app with the last view it
-had. **Out of sight, or short of memory** (iOS's memory warning, Android's `onLowMemory`), the app
-lets go of the images no element shows.
+had. An activity may also be active before it has a window, and the app is told as it starts.
+
+**Out of sight, or short of memory** (iOS's memory warning, Android's `onLowMemory`), the app lets go of
+the images no element shows.
 
 **Out of sight the GPU lets go too, since version 1.2.** The backends drop what they hold for the
 scene: the layers' instances, the images' textures and the glyph atlas, and the blocks of memory
@@ -85,6 +93,8 @@ and not tried by hand.
 
 - [Save UI state in Compose](https://developer.android.com/develop/ui/compose/state-saving):
   `rememberSaveable`, a state like any other that is there again after the system ended the process.
+- Apple, [`requestTrackingAuthorization`](https://developer.apple.com/documentation/apptrackingtransparency/attrackingmanager/requesttrackingauthorization(completionhandler:)):
+  the system asks nobody if "the app's state is a value other than" active.
 
 ## References
 

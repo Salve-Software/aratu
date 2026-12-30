@@ -686,8 +686,8 @@ impl Delegate {
             options: opening,
             window: RefCell::default(),
             is_visible: Cell::new(true),
-            is_key: Cell::new(true),
-            state: Cell::new(AppState::Active),
+            is_key: Cell::new(false),
+            state: Cell::new(AppState::Inactive),
         });
         // SAFETY: `init` is the designated initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }

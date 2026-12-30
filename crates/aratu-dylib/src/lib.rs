@@ -17,18 +17,26 @@ use aratu_biometrics as _;
 use aratu_camera as _;
 #[cfg(feature = "charts")]
 use aratu_charts as _;
+#[cfg(feature = "codes")]
+use aratu_codes as _;
 #[cfg(feature = "components")]
 use aratu_components as _;
 #[cfg(feature = "database")]
 use aratu_database as _;
 #[cfg(feature = "location")]
 use aratu_location as _;
+#[cfg(feature = "lottie")]
+use aratu_lottie as _;
 #[cfg(feature = "maps")]
 use aratu_maps as _;
 #[cfg(feature = "media")]
 use aratu_media as _;
+#[cfg(feature = "microphone")]
+use aratu_microphone as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
+#[cfg(feature = "pdf")]
+use aratu_pdf as _;
 #[cfg(feature = "push")]
 use aratu_push as _;
 #[cfg(feature = "refresh")]
@@ -40,6 +48,8 @@ use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
 #[cfg(feature = "web")]
 use aratu_web as _;
+#[cfg(feature = "widgets")]
+use aratu_widgets as _;
 #[cfg(feature = "writing")]
 use aratu_writing as _;
 

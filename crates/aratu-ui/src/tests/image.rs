@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use aratu_image::encode_png;
+use aratu_render::{ChangeTracker, SceneChanges, Viewport};
 use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
@@ -550,6 +551,14 @@ fn pixels_go_with_their_element_once_the_app_has_them_no_more() {
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
     settle(&mut scene, 200.0, 100.0, 1.0);
     assert_eq!(scene.images.len(), 2);
+    let view = Viewport {
+        width: 200,
+        height: 100,
+        scale: 1.0,
+    };
+    let mut of_a_renderer = SceneChanges::default();
+    ChangeTracker::default().collect(&mut scene, view, Instant::now(), &mut of_a_renderer);
+    assert_eq!(of_a_renderer.images().len(), 2);
     is_there.set(false);
     flush::flush(&mut scene, 200.0, 100.0, 1.0);
     assert_eq!(

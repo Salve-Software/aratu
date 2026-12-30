@@ -284,6 +284,48 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
+screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
+
+```rust
+let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+    jobs.update(|jobs| {
+        let job = jobs[from.list].remove(from.index);
+        jobs[to.list].insert(to.index, job);
+    });
+});
+list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
+```
+
+An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
+holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
+
+A grid is a list with `columns`, or with `columns_at_least(110.0)` for as many as fit, more on a tablet. All that
+a list does is for it too: only the cells near sight are built, they go to their new places as others come, and
+they are put in order when it is `reorderable`. A line is as tall as the tallest cell in it, and a photo is a
+square by `aspect_ratio(1.0)`:
+
+```rust
+list_of(photos, |photo| photo.id, photo_cell).columns_at_least(110.0).gap(3.0)
+```
+
+People by letter, messages by day and photos by month are one list, in which the headers are entries like the
+others. `headers` tells which ones they are. `sticky_headers` keeps the last one at the top, and in a grid each has
+a line for itself. `aratu docs album` has photos by month:
+
+```rust
+let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry::Month(_)));
+list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
+```
+
+A shelf of cards goes across and stops at each of them. They are narrower than the screen, so the next one shows,
+and a fast finger goes past some. `paged` stops at the size of the scroll itself, as for photos over the whole screen:
+
+```rust
+let shelf = horizontal_scroll().snap_every(CARD + GAP).gap(GAP);
+shelf.content_insets(Insets::horizontal(16.0)).children(cards)
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -300,14 +342,18 @@ one on a tab do so by themselves.
 - `one_of<T: Clone + PartialEq>(state: ~T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
 - `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
-- `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.
+- `.headers(is_header: impl Fn(usize) -> bool)`: Tells which rows are headers, for `sticky_headers`. Each takes a whole line of a list that has `columns`. All rows are asked for whenever the list changes.
+- `.sticky_headers()`: Keeps the last of the `headers` that went by at the top of the list, until the next one comes.
 - `.anchored(anchor: ~Option<Anchor>)`: Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
 - `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes. The row of an item that went reads nothing more, so that `items[index.get()]` needs no check.
 - `.kinds<K: Hash>(kind: impl Fn(usize) -> K)`: Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is used again for others of its kind only, so that what is in it does not have to be built again.
 - `.scroll_indicator(color: Rgba)`: Shows a scroll indicator while the content scrolls.
 - `.scroll_indicator_across(color: Rgba)`: Shows one for the other way of a `both_ways`, while its content goes that way.
+- `.columns(columns: ~usize)`: Shows the rows of a list side by side, this many in a line, as the cells of a grid. A `gap` is on all sides of them, and a line is as tall as the tallest cell in it.
+- `.columns_at_least(points: f32)`: Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet and on a phone that is turned.
 - `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
+- `.snap_every(step: ~f32)`: Makes the scroll stop at multiples of `step`, for a shelf of cards that are narrower than it: the width of a card and the gap after it. A fast finger goes past more than one.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
 - `.content_insets(insets: ~Insets)`: Has the content rest this far inside of the edges that it scrolls to, and go on under what covers them, as a header or a tab bar. At its start the position is under zero by the first.
 - `.content_insets_within(insets: ~Insets)`: Gives `content_insets` to what scrolls down in the element, however deep, if it has none of its own, as to a list that is there only at times. The element clips what is in it.
@@ -322,7 +368,13 @@ one on a tab do so by themselves.
 - `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, in their order. The key is what an item has for itself, such as its `id`. The child gets a signal of its item, and stays as long as the key does.
 - `.each_value<T: Hash>(values: impl Fn() -> Vec<T>, child: impl Fn(T) -> Element)`: Adds one child for each value, in their order. A value is its own key, as a name or an `id` is: another value is another child.
 - `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
+- `.reorderable_on<L: Clone + PartialEq>(board: Board<L>, list: L)`: Lets the rows of a list be held and put in another place of it, or into another list of the board. `list` is what the board calls this one: a number, a case of an enum or an id.
+- `.drop_zone<L: Clone + PartialEq>(board: Board<L>, zone: L)`: Takes the rows that are let go over the element, as a list of the board with none of its own: a trash can, or a list that is closed. `on_move` hears of it only then, with an index of 0.
 - `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
+- `struct Board`: Lists whose rows are held and dragged from one to another, as the cards of a kanban. Each is made `reorderable_on` the board, and they can be anywhere on the screen.
+- `Board::new(on_move: impl Fn(Slot<L>, Slot<L>))`: `on_move` takes an item out of one place and puts it into the other, while the finger still has it. It is called for each row that is passed, in a list and from one to another.
+- `.held_over() -> Option<L>`: Returns the list or the zone that a row is held over, as to light it up, or `None` while no finger has one. Reactive.
+- `struct Slot { list: L, index: usize }`: A place on a `Board`: one of its lists, and an index in that.
 - `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
 - `enum KeyboardDismiss { Never, OnDrag, Interactive }`: What dragging the content of a scroll element does to the soft keyboard.
 - `scroll_to(position: Signal<f64>, to: f64)`: Scrolls the element bound to `position` to an offset, fast at first and slower as it gets there, where `position.set` is there at once. Past the end is the end: `scroll_to(position, f64::MAX)`.
@@ -351,13 +403,17 @@ phone offers, and `app.offered_password()` has what it would save. `aratu docs s
 
 `paste_button(move |text| code.set(text))` pastes what was copied. An iPhone draws that button itself, in
 the colors of the theme, as it asks its user each time that an app pastes by any other one. In a test
-`system::copy("314159")` comes first, and then a tap on "Paste".
+`system::copy("314159")` comes first, and then a tap on "Paste". Beside a field it may be an icon, with
+`.icon_only()`.
 
 A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
 may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
-is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`. What is written with
-signs, as a phone number or that of a card, is put in groups by an `effect` as it is typed, which keeps the
-caret behind its digit: `aratu docs phone_number`.
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
+A `masked_field(phone, "(##) ####-####|(##) #####-####")` is for what is written with signs that nobody
+types, as a phone number, a card or a plate. In its mask `#` is a digit, `A` a letter and `*` either. A `|`
+leads on to a longer mask, as from the number of a house to that of a mobile phone. The signal has what was
+typed alone, "11987654321", and `masked(&phone, mask)` shows it in the same way elsewhere.
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -544,11 +600,36 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
+still: the moment to count a visit, or to load what the next screen shows.
+
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
+
 - `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. One that is spawned while an element is described, or in an `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 - `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
 - `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
+- `resumable<F: Future<Output = ()>>(name: &str, task: impl Fn() -> F) -> Resumable`: Describes a task that outlives the process of the app: Android may end it while the user takes a photo for it. The task begins again as it is described, and has what the user chose. `name` is its own.
+- `struct Resumable`: A task that `start` begins, and that begins again if the system ended the app before it was done.
+- `.start()`: Begins the task, unless it runs. It ends with the element that it was described in.
+- `.is_running() -> bool`: Returns whether the task runs. Reactive.
+- `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
+- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
 - `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
@@ -774,7 +855,7 @@ one that is shipped still does on the phone itself and in the home, as `http://p
 - `async .line() -> Result<Option<String>>`: Returns the next line of the body without its line break, or `None` at the end.
 - `accept_sockets_with(accept: impl Fn(&Request, WebSocket) -> Result<()>)`: Gives the server's end of every WebSocket of this thread to `accept`, for tests. What it spawns outlives the element that connects. Without it, every server is unreachable for a headless app.
 - `struct WebSocket`: An open WebSocket. Its clones are the same socket, which closes when the last one is dropped.
-- `WebSocket::async connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
+- `async WebSocket::connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
 - `.send(message: impl Into<Message>)`: Sends a message, after the ones before it. One sent after the end is lost.
 - `async .receive() -> Result<Option<Message>>`: Returns the next message, waiting for it, or `None` once either side closed the socket.
 - `.close()`: Closes the socket. What was already received can still be read.
@@ -785,7 +866,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
@@ -794,7 +875,7 @@ with them, so what is laid out by it does not jump.
 The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
 or a header with a color goes up to the edge, as in `aratu docs header`.
 
-- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
+- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. It opens as inactive, until the system makes it active. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
 - `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
@@ -973,9 +1054,9 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
 - `enum BarIcons { AsTheSystem, Light, Dark }`: The icons that a phone draws over an app: the clock and the signs at the top, and the buttons at the bottom.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32>, column: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
-- `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right.
+- `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32>, columns: u32 }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right. A list has `rows` and a grid `columns`, which the `index` and `column` of an element are of.
 - `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
@@ -1082,6 +1163,7 @@ of the app unless it is told others. The function runs on another thread, so it 
 
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
+- `.for_renderer()`: Returns a copy for a renderer, which `is_held_elsewhere` does not count.
 - `.width() -> u32`
 - `.height() -> u32`
 - `.pixels() -> Cow<'_, [u8]>`: Returns the pixels, copied if they are shared with the system.
@@ -1325,6 +1407,7 @@ or a `button`, has its padding.
 - `struct PasteButton`
 - `.kind(kind: ButtonKind)`: Sets its colors. It is `Secondary` if not set, and one that has nothing behind its words gets that.
 - `.small()`
+- `.icon_only()`: Shows an icon in a circle in place of the word, as beside a field. A screen reader says the word.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
@@ -1415,6 +1498,8 @@ or a `button`, has its padding.
 - `.error(error: ~text)`: Shows what is wrong with the number, while there is such a text. That it is none, or not in the range, the field tells by itself.
 - `.required(form: Form)`: Has `form.check()` find the field wrong while it has no number in the range, also if it is empty.
 - `.check(form: Form, problem_in: impl Fn(V) -> Option<text>)`: Shows what `problem_in` returns for the number, once the user left the field or `form.check()` was called, which also finds wrong what is not in the range.
+- `masked_field(value: Signal<String>, mask: &str) -> TextField`: A field that puts signs between what is typed, as `(##) #####-####`: `#` is a digit, `A` a letter, which becomes a capital, `*` one of both, and `|` leads on to a longer mask. Its signal has only what was typed.
+- `masked(text: &str, mask: &str) -> String`: Puts the signs of a mask between the letters of a text, as `masked_field` shows them: `masked("01310100", "#####-###")` is "01310-100".
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
@@ -1508,7 +1593,7 @@ or a `button`, has its padding.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
-- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
+- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NEXT, NOTE, PASTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, PREVIOUS, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, SOUND, SOUND_OFF, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24. Those that follow a
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. For a user who asked for more contrast, texts have at least 7:1 on the colors they are on, and borders 3:1, as WCAG has it. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`
@@ -1530,7 +1615,25 @@ nothing is shared or copied, and there are no photos to pick.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
-to another app. None of them needs a permission.
+to another app, and `open_file(path).await` shows it as the phone does: a table, a letter, a film. It is
+`false` if nothing on the phone can. None of them needs a permission.
+
+All that opens another app is best asked for in a `resumable`, as Android may end this one meanwhile:
+`aratu docs async`.
+
+`pick_contact().await` is somebody whom the user chooses among their contacts, with their name, phone numbers and
+addresses, and `pick_contacts` several. The app gets those alone, so nobody is asked for a permission. Android before
+version 17 has one at a time, with the number that is tapped and no addresses.
+
+```rust
+let begins = Moment::at(Date::today().add_days(1), nine);
+let visit = Appointment::new("Visit to Dana", begins, begins + Duration::from_hours(1));
+let is_kept = visit.place("Pier 3").notes("Bring the charts").add().await;
+```
+
+opens the calendar of the phone, where the user may change it before they keep it, and `Appointment::on_days` is for
+all of a day or of several. Android does not tell whether they kept it. In a test `pick_contacts_with` chooses, and
+`appointments()` has what was kept.
 
 `save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
 one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
@@ -1544,11 +1647,13 @@ and not for a button, as the system shows its dialog a few times a year and noth
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
 `load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
-app for iPhones: `aratu docs sdks`.
+app for iPhones, once the app is at rest. `load_framework_now` does not wait, for what the user just asked
+for: `aratu docs sdks`.
 
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
+- `async open_file(path: impl AsRef<Path>) -> bool`: Shows a file of the app as the phone does, such as a letter, a table or a film: in Quick Look on an iPhone, and in another app on Android and on a computer. Returns whether something shows it. A PDF can be in the app, by `pdf`.
 - `share(text: &str)`: Lets the user send a text or a link to another app.
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
 - `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
@@ -1557,20 +1662,35 @@ app for iPhones: `aratu docs sdks`.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
 - `async save_to_photos(path: impl AsRef<Path>) -> bool`: Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone asks the user before the first one.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
+- `appointments() -> Vec<Appointment>`: Returns the appointments that the user of a headless app kept, in order, for tests.
+- `keep_appointments(are_kept: bool)`: Sets whether the user of a headless app keeps an appointment, for tests. At first they do.
+- `struct Appointment`: An appointment for the calendar of the user. Nothing happens until `add`.
+- `Appointment::new(title: impl Into<String>, begins: Moment, ends: Moment)`
+- `Appointment::on_days(title: impl Into<String>, first: Date, last: Date)`: For all of a day, or of the days until the last one.
+- `.place(place: impl Into<String>)`
+- `.notes(notes: impl Into<String>)`
+- `async .add() -> bool`: Shows it in the calendar of the user, who may change it before they keep it. Returns `false` if they did not, which Android does not tell, or if nothing could show it, as on an iPhone before iOS 17.
 - `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
+- `async pick_contact() -> Option<Contact>`: Lets the user choose one of their contacts, as `pick_contacts` does.
+- `async pick_contacts() -> Vec<Contact>`: Lets the user choose contacts, which are all that the app gets of them, and asks for no permission. Android before version 17 gives one, with the phone number that is tapped.
+- `pick_contacts_with(pick: impl Fn() -> Vec<Contact>)`: Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.
+- `struct Contact { name: String, phones: Vec<String>, emails: Vec<String> }`: Somebody that the user chose, as their contacts have them.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
 - `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
-- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once its first screen is there, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework_now(name: &str) -> Result<()>`: Loads a framework at once, for what the user asks for before the app is at rest, such as a chat. Who waits for it with `load_framework` has it too, and goes on first. It may take a second: show that it is coming.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
-- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
+- `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
 - `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
 - `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.
@@ -1584,6 +1704,10 @@ app for iPhones: `aratu docs sdks`.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
+- `sound_session::set_played(is_played: bool) -> bool`: Lets the app be heard in place of other apps, or gives that back. Returns whether it is heard.
+- `sound_session::is_played() -> bool`
+- `sound_session::be_heard_beside_others()`: Lets short sounds be heard with the music of other apps, if nothing else was chosen yet.
+- `sound_session::forget()`: Begins anew after the system's server of sound did, which has forgotten all.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 
@@ -1713,10 +1837,76 @@ A list that is pulled to load it again is another thing: `aratu docs refreshable
 - `refreshes_every() -> Option<Duration>`: Returns how often a headless app asked to be woken, for tests.
 - `wake<const N: usize>(app: &mut Headless, run: impl FnOnce() -> Result<(), Error>, data: [(&str, &str); N])`: Closes a headless app and wakes it by its `run`, for tests: `wake(&mut app, run, [("chat", "7")])`, or with `[]` as its time had come. It returns when the work is done, and `app.relaunch(run)` opens the app again.
 
+## widgets: What the app shows on the home screen of a phone, in `aratu::widgets`, with the feature `widgets`
+
+What the app shows on the home screen of a phone, also while it is closed. A widget is a function, as a component
+is, and a table in `Cargo.toml`, which the phone reads before anything runs:
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "tide"
+title = "Next tide"
+about = "When it comes, and how high"
+sizes = ["small", "medium"]
+```
+
+```rust
+aratu::main!(run);
+aratu::widgets!(look, tide);
+
+fn tide(place: &mut Place) -> Element {
+    let next: Tide = get("tide").unwrap_or_default();
+    place.changes_at(next.time);
+    place.opens("boats://tides");
+    let buoy = link("boats://buoys/7", caption(next.buoy));
+    column().padding(16.0).gap(4.0).child(heading(next.height)).child(buoy)
+}
+```
+
+`look` returns the `Config` that `run` uses too, for the colors, the font and the languages. An app with a theme of
+its own calls `set_theme` in it.
+
+Nothing of the app is there, as a widget is drawn apart from it, on an iPhone even by another program. It has what
+the app gave by `put("tide", &tide)`, which has the phone draw it again: `effect(move || put("tide", &tide.get()))`
+in the app, and in `on_refresh` while nobody sees that. `T` is anything that `serde` writes.
+
+It is a picture. Nothing in it moves, and a tap opens the app, whose `on_link` gets the link of the part that was
+tapped, or that of `opens`. Android has links of parts since version 12. An image from the net is waited for, five
+seconds at most, so one in a file is better.
+
+An iPhone has the three sizes of `place.size()`. A user of Android pulls a widget to any size, which is told as the
+nearest of them, and `place.room()` has its points. The first of `sizes` is the one that it is put there with.
+
+`changes_at` has it drawn again for a moment, as for when the next tide comes. `Moment::now()` and `local_time()` are
+at that moment then, also where an iPhone draws it hours before. No widget is drawn each minute: a phone does that a
+few dozen times in a day.
+
+`shown(look, tide, Size::Medium).read()` tells in a test what it says, with what the app of the test gave it, and its
+`save_picture("tide.png")` what it looks like.
+
+For iPhones, the tool makes the extension that has the widgets, and an App Group with the name `group.` and the
+identifier of the app, where both find what was given. Before it goes to a phone, the site for developers of Apple
+wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
+`aratu docs sdks`. A widget in Swift is told there too.
+
+- `get<T: DeserializeOwned>(name: &str) -> Option<T>`: Returns what the app gave last under this name, or `None` before that. A field that is new in `T` needs `#[serde(default)]`.
+- `put<T: Serialize + ?Sized>(name: &str, value: &T)`: Gives the widgets something to show, under a name that `get` finds it by, and has the phone draw them again if it is another one than before. A push message or a `refresh` can do that while the app is closed.
+- `shown(look: fn() -> Config, widget: Describe, size: Size) -> Headless`: Shows a widget in a test in place of the app, as large as on an iPhone 16 and with what the app gave it: `shown(look, tide, Size::Medium).read()`.
+- `link(link: impl Into<String>, element: impl Into<Element>) -> Element`: Opens the app by one of its links when this part of a widget is tapped. Android has that since version 12, and opens the link of the whole widget before.
+- `struct Place`: The place of a widget on the home screen. The clocks of the app, as `local_time` and `Moment::now`, stand at the time at which the widget is seen, which may be later.
+- `.size() -> Size`
+- `.room() -> [f32; 2]`: Returns the width and the height, in points, which are others on each phone.
+- `.background(color: Rgba)`: Sets the color behind all of it, which is that of the window of the app without this. An iPhone leaves it out where its user has the home screen tinted or clear.
+- `.opens(link: impl Into<String>)`: Opens the app by one of its links when the widget is tapped, as `my-app://tides/today`. `link` is for a part.
+- `.changes_at(moment: Moment)`: Has it described again for this moment, as for when the next tide comes. The phone may be some minutes late.
+- `enum Size { Small, Medium, Large }`: How large a widget is, by the choice of its user: a square, one twice as wide, or a square of four.
+
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
-`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+`open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
+a `resumable`: `aratu docs async`. `Camera` is a live one in a screen of yours, and needs `request_permission` first.
+With the feature `codes` it reads QR codes and bar codes, by `on_code`. A test has no camera: it takes photos by
+`take_photos_with`, and holds a code before it by `show_code`.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -1724,6 +1914,7 @@ of yours, and needs `request_permission` first. A test has neither.
 - `async request_permission() -> Permission`: Asks the user to allow the camera, if that is undecided.
 - `async open_camera() -> Option<PathBuf>`: Opens the camera of the system, and returns the photo that the user takes, in the cache directory. Desktops have none.
 - `struct Camera`: A camera with a live preview, which is open while its element is on the screen. It needs the permission, and lives as long as the scope that created it.
+- `.on_code(kinds: impl IntoIterator<Item = CodeKind>, heard: impl FnMut(Code))`: Calls `heard` with each code of these kinds that comes into view, and once more only after it was gone for a while. For a screen that scans, ask for the kinds that it takes and no others.
 - `Camera::new(facing: Facing)`
 - `.element() -> Element`: Returns the element with the preview, which covers it. Mount only one at a time.
 - `async .take_photo() -> Result<PathBuf, Error>`: Takes a photo of what the preview shows, and writes it in the cache directory.
@@ -1733,7 +1924,49 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.set_torch(is_on: bool)`: Lights the flash all the time, on cameras that have one.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `show_code(code: Code)`: Holds a code before the camera that is on the screen of a headless app, for tests. One that does not look for its kind says nothing.
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
+
+## codes: QR codes and bar codes, shown and read, in `aratu::codes`, with the feature `codes`
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
+
+- `enum CodeKind { Qr, Ean13, Ean8, Code128, Itf }`
+- `struct Code { kind: CodeKind, text: String }`
+- `Code::new(kind: CodeKind, text: impl Into<String>)`
+- `read_codes(image: &Image, kinds: &[CodeKind]) -> Vec<Code>`: Returns the codes of these kinds in an image, each once. They may be turned, seen from the side and in a shadow. A photo takes a while to decode, so do both in `background`.
+- `bars(kind: CodeKind, text: &str) -> Option<Vec<bool>>`: Returns the bars of a text from left to right: `true` for each module that is dark. A margin of ten modules belongs on both sides. `None` for what the kind cannot say, and for a wrong check digit.
+- `bar_code(kind: CodeKind, text: ~text) -> Element`: A text as bars, black on white also in the dark. They fill the height that they are given. It is white if the text is none that its kind can say, as an `Ean13` with a wrong last digit.
+- `qr_code(text: ~text) -> Element`: A square with the QR code of a text or an address, black on white also in the dark, as it has to be read. It has the width that it is given, with the margin that belongs around it, and is white if the text is too long for a code.
+- `struct QrGrid`: A QR code as its modules, for what draws one by itself. An app shows it with `qr_code`.
+- `QrGrid::new(text: &str) -> Option<Self>`: Returns the code of a text or an address. It is read with 15% of it covered, and with up to 30% where that takes no larger code. `None` for more than 2,331 bytes.
+- `.size() -> usize`: Returns how many modules are across and down, without the margin of four that belongs around them.
+- `.is_dark([x, y]: [usize; 2]) -> bool`: Returns whether a module is dark, counted from the left and from the top.
 
 ## location: Where the phone is, and how far one place is from another, in `aratu::location`, with the feature `location`
 
@@ -1882,6 +2115,57 @@ as a gauge, is drawn on a `canvas`.
 - `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
 - `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
 
+## lottie: Animations of Lottie files, in `aratu::lottie`, with the feature `lottie`
+
+`lottie(file)` plays an animation that a designer made in After Effects or another tool and exported as the JSON of
+Lottie. It plays once, when it comes into view. It has the size that the file says, but is never wider than the space
+that it is given:
+
+```rust
+lottie(include_bytes!("saved.json")).width(96.0).label("Saved").on_end(move || screens.pop())
+lottie(LottieSource::url(address)).looping().playing(is_sending)
+lottie(BOAT).progress(pulled).color("Sail", theme::accent)
+```
+
+`.playing(signal)` pauses it while that is `false`. One that has ended starts again when it is `true` again. `.progress`
+follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0)` plays it backwards, and
+`.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
+fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
+
+The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
+plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
+frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
+less motion, it shows its last frame, or one still picture if it is `looping`, and `on_end` is called at once.
+
+Screen readers skip it without a `.label`. What a file contains that is not drawn, such as an expression or an effect,
+is printed in development. A test asks for it: `assert!(LottieFile::read(BOAT)?.not_drawn().is_empty())`. A `.lottie`
+file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole screen.
+
+- `lottie(source: ~LottieSource) -> Lottie`: Plays a Lottie file once, when it comes into view. It has the size that the file says, but is never wider than the space that it is given.
+- `struct Lottie`: An animation of a Lottie file. It becomes an element when it is added to a parent.
+- `.looping()`: Plays it in a loop.
+- `.speed(times: f32)`: Sets the speed: 2.0 is twice as fast, and -1.0 plays it backwards.
+- `.between(from: impl Into<String>, to: impl Into<String>)`: Plays only from the start of one marker of the file to the end of another, by their names. Both may be the same marker.
+- `.playing(playing: ~bool)`: Pauses it while this is `false`. Then it goes on, or starts again if it had ended.
+- `.progress(part: ~f32)`: Follows a value instead of the time: 0.0 is the start and 1.0 the end, as for a scroll or a drag.
+- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent` makes it follow the theme.
+- `.fit(fit: Fit)`: Sets how it fills a box with another aspect ratio. By default all of it is visible.
+- `.size(width: f32, height: f32)`
+- `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
+- `.height(points: f32)`: Sets the height in points. Without a `width`, the aspect ratio of the file sets that.
+- `.label(label: ~text)`: Describes it for screen readers, which skip it without a label.
+- `.on_end(over: impl FnMut())`: Calls `over` whenever it has played to its end. With `looping` or `progress` that never happens.
+- `enum Error { NoJson, Archive, Missing(&'static str), TooLarge, Unreachable(String) }`: Why a file cannot be shown.
+- `struct LottieFile`: A Lottie file that has been read, to look into it before it is shown, or in a test.
+- `LottieFile::read(file: impl AsRef<[u8]>) -> Result<Self, Error>`: Reads a file, which is JSON. A large one takes a millisecond or more, so read it in `background`.
+- `.size() -> [f32; 2]`: Its width and height, in points.
+- `.seconds() -> f32`: How long it plays at normal speed.
+- `.markers() -> Vec<&str>`: The names of its markers, for `between`.
+- `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
+- `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
+- `struct LottieSource`: Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a server.
+- `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server, downloaded over HTTP and kept in the cache of the system.
+
 ## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
 
 `rich_area` is a field for a note, a mail or a comment, in which words are bold and lines are headings, lists or
@@ -1975,6 +2259,8 @@ loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `p
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
 
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
 - `enum MediaButton { Play, Pause, Toggle, Next, Previous, Forward, Back, SeekTo(Duration) }`: A button outside of the app, on the lock screen, on headphones or in a car.
 - `struct NowPlaying`: What the lock screen, headphones and a car show of what plays.
 - `NowPlaying::new(title: impl Into<String>)`
@@ -2013,8 +2299,6 @@ app. Linux and Windows play nothing yet.
 - `.volume(volume: f32)`: Returns the sound as loud as this beside what else is heard, from 0 to 1.
 - `.play()`: Plays it, also while it is still heard from the last time.
 - `enum MediaSource { Url(Arc<str>), File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: What a player or a sound plays: an address, a file, or bytes that are in the app. A text with `://` in it is an address, and another one the path of a file.
-- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
-- `end_call()`: Ends the call of a headless app, for tests: what stopped for it goes on.
 - `load_with(answer: impl Fn(&MediaSource) -> Result<Duration, Error>)`: Answers for what the players of a headless app load, for tests: returns how long it is, or why it does not play. Without it everything is a minute long.
 - `now_playing() -> Option<NowPlaying>`: Returns what the lock screen shows of a headless app, for tests.
 - `played() -> Vec<MediaSource>`: Returns what a headless app has played so far, in the order in which each began, for tests.
@@ -2033,6 +2317,89 @@ app. Linux and Windows play nothing yet.
 - `.flex(share: ~f32)`: Takes a share of the room that is left, as `flex` does of any element.
 - `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
 - `.radius(radius: f32)`
+
+## microphone: What the user says, recorded into a file, in `aratu::microphone`, with the feature `microphone`
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
+- `enum Error { NotAllowed, Unavailable }`: Why nothing is recorded.
+- `permission() -> Permission`: Returns whether the user lets the app use the microphone. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to allow the microphone, if that is undecided. `Recorder::start` does so by itself.
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `struct Recorder`: Records what is said near the phone into a file, for as long as the app is in sight. It ends with the screen that made it, and what was not kept by `stop` is deleted then. What it returns is reactive.
+- `Recorder::new()`: Creates one while a screen is described. The microphone opens with `start`.
+- `async .start() -> Result<(), Error>`: Begins to record, or goes on after a pause. It asks for the permission if that is undecided. The music of other apps stands still for as long.
+- `.pause()`: Stands still until `start`.
+- `async .stop() -> Option<PathBuf>`: Ends the recording and returns its file, which is in the cache directory: AAC in an `m4a`, which both systems and browsers play. `None` if nothing was recorded.
+- `.discard()`: Ends the recording and deletes it.
+- `.state() -> RecorderState`
+- `.is_recording() -> bool`
+- `.time() -> Duration`: Returns how long the recording is, without its pauses.
+- `.level() -> f32`: Returns how loud it is now, from 0 to 1, twenty times in a second: for bars that move with a voice.
+- `enum RecorderState { Idle, Recording, Paused }`
+- `record_with(speak: impl Fn() -> Option<PathBuf>)`: Records for a headless app, for tests: returns a file with sound, of which the app gets a copy, or `None` for a phone that heard nothing. Without it each recording is an empty file.
+- `speak(level: f32)`: Speaks into the microphone of a headless app from now on, for tests, as loud as `level` says, from 0 to 1.
+
+## pdf: PDF documents, shown and read, in `aratu::pdf`, with the feature `pdf`
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
+
+- `enum Error { NotFound, Damaged, Locked, Unsupported }`: Why a document does not open.
+- `struct Document`: A PDF that is open. Copies of it are the same document, which is closed with the last of them.
+- `async Document::open(source: impl Into<PdfSource>) -> Result<Self, Error>`: Opens the document in a file, or in the bytes that a server sent.
+- `async Document::unlock(source: impl Into<PdfSource>, password: &str) -> Result<Self, Error>`: Opens a document with the password that the user gave, after `open` said `Error::Locked`.
+- `Document::blank(sizes: impl IntoIterator<Item = [f32; 2]>)`: Makes a document of white pages with these sizes, for tests.
+- `.pages() -> usize`
+- `.size_of(page: usize) -> [f32; 2]`: Returns the width and the height of a page as it is seen, in points of 1/72 inch, or of the last one if there are fewer. The first is number 0.
+- `async .picture(page: usize, width: u32) -> Option<Image>`: Draws a page as an image, so many pixels wide, as to share it or to keep a small one for a list.
+- `async .text_of(page: usize) -> String`: Returns the words on a page, as for a search. A page that was scanned has none, and Android tells them since version 15.
+- `enum PdfSource { File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: Where a PDF is: the path of a file, or bytes that are in the app, as those that a server sent.
+- `open_documents_with(open: impl Fn(&PdfSource, Option<&str>) -> Result<Document, Error>)`: Opens the documents of a headless app, for tests: gets where one is and the password, and returns it or why it does not open. Without it each has three white pages, unless its file is not there.
+- `pdf(document: &Document) -> PdfView`: Shows the pages of a document one under the other. It fills the element that it is in. A finger scrolls them, two zoom, and so do two quick taps. What is near is drawn again, so it is sharp.
+- `struct PdfView`
+- `.page(page: Signal<usize>)`: Tells a signal which page is in sight, from 0 on. Setting it goes to that page.
 
 ## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
 
@@ -2083,7 +2450,8 @@ In a test the server is that of `respond_with` or `respond_after`, `advance` let
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
-`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`. The user may take a while there, and
+Android may end the app: sign in with a `resumable`, of `async`, with the secret of the request in a `step`.
 
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.

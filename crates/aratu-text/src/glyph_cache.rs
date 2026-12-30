@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use aratu_scene::{
     Atlas, GlyphStyle, Image, ImageId, ImageStyle, Images, RegionMoves, Rgba, Scene,
 };
-use aratu_vector::{Affine, Mask, Rasterizer};
+use aratu_vector::{Affine, Mask, PathCommand, Rasterizer};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::fonts::{ColorFormat, FontInstance, Fonts};
@@ -67,6 +67,22 @@ impl GlyphKey {
             quarter_and_tone,
             ..self
         }
+    }
+
+    // In pixels from its place on the baseline.
+    pub(crate) fn outline(self, fonts: &Fonts) -> Vec<PathCommand> {
+        let steps = fonts.outline_with_y_up(self.font, self.glyph, self.size());
+        let map = self.upright(fonts);
+        steps.into_iter().map(|step| step.through(&map)).collect()
+    }
+
+    fn upright(self, fonts: &Fonts) -> Affine {
+        let lean = if fonts.instance(self.font).fake_italic {
+            SLANT
+        } else {
+            0.0
+        };
+        Affine([1.0, 0.0, lean, -1.0, self.subpixel(), 0.0])
     }
 
     pub(crate) fn is_blank(self) -> bool {
@@ -185,12 +201,7 @@ impl GlyphCache {
         if fonts.is_icon_font(key.font) {
             return self.icon(fonts, key, &mut scene.atlas);
         }
-        let lean = if fonts.instance(key.font).fake_italic {
-            SLANT
-        } else {
-            0.0
-        };
-        let map = Affine([1.0, 0.0, lean, -1.0, key.subpixel(), 0.0]);
+        let map = key.upright(fonts);
         fonts.draw_glyph(key.font, key.glyph, key.size(), map, &mut self.rasterizer);
         let mut mask = self.rasterizer.mask(Atlas::LARGEST);
         if let (Some(mask), Some(tones)) = (&mut mask, &mut self.tones) {

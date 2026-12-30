@@ -1,7 +1,9 @@
 //! What an app does on other threads, in a session and in a test.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::{env, fs, process};
@@ -14,7 +16,7 @@ use crate::tape::findings::Answer;
 use crate::tape::moments::Told;
 use crate::{
     Config, Headless, Locale, Moment, background, folder_of_test, from_outside, local_time, locale,
-    note_folder, spawn,
+    note_folder, settled, spawn, tape_live_until,
 };
 
 fn folder_of_user() -> PathBuf {
@@ -135,6 +137,28 @@ fn language_of_work_in_a_session_of(tag: &str) -> String {
         panic!("the work is done")
     };
     tag
+}
+
+#[test]
+fn what_waited_for_the_app_to_stand_still_comes_at_the_same_time_again() {
+    let is_told = Rc::new(Cell::new(false));
+    let tells = Rc::clone(&is_told);
+    let app = move || {
+        let tells = Rc::clone(&tells);
+        run(Config::default(), || {
+            let told = signal("Tide");
+            spawn(async move {
+                settled().await;
+                told.set("Low tide");
+                tells.set(true);
+            });
+            text(move || told.get()).height(40.0)
+        })
+    };
+    let lived = tape_live_until([300.0, 400.0], move || is_told.get(), app.clone());
+    let replay = played(&lived.tape, app);
+    assert_eq!(replay.read(), ["Low tide"]);
+    assert_eq!(replay.difference(), None);
 }
 
 #[test]

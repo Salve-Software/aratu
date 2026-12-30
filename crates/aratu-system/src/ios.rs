@@ -14,8 +14,11 @@ use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
+use crate::appointments::Appointment;
 use crate::directories::created;
-use crate::{apple, document_picker, photo_picker, photos};
+use crate::{
+    Contact, apple, contact_picker, document_picker, event_editor, photo_picker, photos, quick_look,
+};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -143,6 +146,10 @@ fn top_controller() -> Option<Retained<AnyObject>> {
     }
 }
 
+pub(crate) fn open_file(path: &Path, sender: ReplySender<bool>) {
+    sender.send(quick_look::show(path));
+}
+
 pub(crate) fn share_text(text: &str) {
     share(&apple::text_items(text));
 }
@@ -229,6 +236,14 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
 
 pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
     document_picker::pick(kinds, are_several, sender);
+}
+
+pub(crate) fn pick_contacts(are_several: bool, sender: ReplySender<Vec<Contact>>) {
+    contact_picker::show(are_several, sender);
+}
+
+pub(crate) fn add_to_calendar(appointment: &Appointment, sender: ReplySender<bool>) {
+    event_editor::show(appointment, sender);
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {

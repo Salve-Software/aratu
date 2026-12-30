@@ -16,6 +16,7 @@ mod icon;
 mod icon_button;
 mod list_row;
 mod looks;
+mod masked_field;
 mod menu;
 mod nav_bar;
 mod number_field;
@@ -200,6 +201,12 @@ const WORDS: &[Sample] = &[
         "A number in a range. It tells what is wrong with it, and has the comma of its user.",
         include_str!("samples/number_field.rs"),
         number_field::sample,
+    ),
+    sample(
+        "Masked field",
+        "The signs of a phone number, a card or a plate come between what is typed.",
+        include_str!("samples/masked_field.rs"),
+        masked_field::sample,
     ),
     sample(
         "Search field",

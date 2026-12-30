@@ -78,7 +78,11 @@ impl<'a> SvgReader<'a> {
             _ => None,
         };
         let Some(area) = area else {
-            group.stencils.push(Stencil { items, kind });
+            group.stencils.push(Stencil {
+                items,
+                kind,
+                is_inverted: false,
+            });
             return;
         };
         let [width, height] = self.view_size();

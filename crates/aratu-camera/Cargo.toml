@@ -38,7 +38,12 @@ vi = "Để chụp ảnh"
 zh = "用于拍摄照片"
 zh-Hant = "用於拍攝照片"
 
+[features]
+# What the camera sees is searched for QR codes and bar codes.
+codes = ["dep:aratu-codes", "dep:dispatch2"]
+
 [dependencies]
+aratu-codes = { workspace = true, optional = true }
 aratu-system.workspace = true
 aratu-ui.workspace = true
 thiserror.workspace = true
@@ -49,6 +54,7 @@ jni.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 block2 = "0.6"
+dispatch2 = { version = "0.3", optional = true }
 objc2.workspace = true
 objc2-core-foundation.workspace = true
 objc2-foundation.workspace = true

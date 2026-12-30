@@ -1,0 +1,32 @@
+[package]
+name = "aratu-widgets"
+description = "What an app shows on the home screen of a phone, described in Rust as the app is."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+resources = "resources"
+
+[package.metadata.aratu.ios]
+frameworks = ["ios/AratuWidgets"]
+
+[dependencies]
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSFileManager"] }
+
+[lints]
+workspace = true

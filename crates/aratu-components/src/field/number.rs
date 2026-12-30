@@ -1,7 +1,7 @@
 //! A field for a number, which its signal has as soon as what is typed is one.
 
 pub(crate) mod range;
-mod reading;
+pub(crate) mod reading;
 mod writing;
 
 use std::rc::Rc;

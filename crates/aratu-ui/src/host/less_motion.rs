@@ -34,6 +34,7 @@ impl Shown {
             Part::Offset
             | Part::Scale
             | Part::Slide
+            | Part::Map
             | Part::Layout
             | Part::Closed
             | Part::Lag

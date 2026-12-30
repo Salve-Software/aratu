@@ -6,6 +6,7 @@ use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use aratu_system::text_of_framework;
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
@@ -13,7 +14,7 @@ use objc2::{class, msg_send, sel};
 use objc2_core_foundation::CGSize;
 use objc2_foundation::{NSArray, NSData, NSMutableDictionary, NSNumber, NSString};
 
-use super::framework::{load_controls, text};
+use super::framework::load_controls;
 use crate::controls::{Doing, MediaButton, Shown, TellPress};
 
 const IS_DONE: isize = 0;
@@ -106,7 +107,7 @@ pub(crate) fn hide() {
 pub fn information_on(shown: &Shown) -> Retained<NSMutableDictionary<NSString, AnyObject>> {
     load_controls();
     let information = NSMutableDictionary::new();
-    let set = |key: &CStr, value: &AnyObject| information.insert(text(key), value);
+    let set = |key: &CStr, value: &AnyObject| information.insert(text_of_framework(key), value);
     let what = &shown.what;
     let words = [
         (c"MPMediaItemPropertyTitle", &what.title),

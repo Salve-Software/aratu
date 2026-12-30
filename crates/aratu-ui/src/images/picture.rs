@@ -1,5 +1,6 @@
 //! A picture of an element that is not on the screen, made by an app of its own on another thread.
 
+pub(crate) mod apart;
 mod sheet;
 mod studio;
 

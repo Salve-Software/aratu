@@ -49,6 +49,9 @@ impl Host {
     fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
         self.free_abandoned();
         self.panes.drop_closed();
+        if self.has_shapes_to_take_back() {
+            self.ask_for_pictures_of_shapes();
+        }
         if self.panes.all.is_empty() {
             self.pending.layout = false;
             return 0;
@@ -181,6 +184,7 @@ impl Host {
             || self.pending.lifted
             || self.pending.scroll
             || self.pending.regions
+            || self.has_shapes_to_take_back()
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {

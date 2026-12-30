@@ -150,20 +150,25 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dylib",
  "aratu-explorer",
  "aratu-location",
+ "aratu-lottie",
  "aratu-maps",
  "aratu-media",
+ "aratu-microphone",
  "aratu-notifications",
+ "aratu-pdf",
  "aratu-push",
  "aratu-refresh",
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
  "aratu-web",
+ "aratu-widgets",
  "aratu-writing",
 ]
 
@@ -217,9 +222,11 @@ name = "aratu-camera"
 version = "0.0.0-dev"
 dependencies = [
  "aratu-android",
+ "aratu-codes",
  "aratu-system",
  "aratu-ui",
  "block2 0.6.2",
+ "dispatch2",
  "jni",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -256,6 +263,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "zip",
+]
+
+[[package]]
+name = "aratu-codes"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-ui",
 ]
 
 [[package]]
@@ -296,19 +310,24 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dev",
  "aratu-location",
+ "aratu-lottie",
  "aratu-maps",
  "aratu-media",
+ "aratu-microphone",
  "aratu-notifications",
+ "aratu-pdf",
  "aratu-push",
  "aratu-refresh",
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
  "aratu-web",
+ "aratu-widgets",
  "aratu-writing",
  "libloading",
 ]
@@ -377,6 +396,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-lottie"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-damage",
+ "aratu-ui",
+ "aratu-vector",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aratu-macros"
 version = "0.0.0-dev"
 dependencies = [
@@ -440,6 +469,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-microphone"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-android",
+ "aratu-system",
+ "aratu-ui",
+ "block2 0.6.2",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aratu-net"
 version = "0.0.0-dev"
 dependencies = [
@@ -461,6 +505,22 @@ dependencies = [
  "jni",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "aratu-pdf"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-android",
+ "aratu-system",
+ "aratu-ui",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -693,6 +753,19 @@ dependencies = [
  "pollster",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "aratu-widgets"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-android",
+ "aratu-ui",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

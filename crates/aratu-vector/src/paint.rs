@@ -42,7 +42,7 @@ impl Drawing {
         let map = fit_transform(self.origin, self.size, room);
         let mut canvas = Canvas::new([[0.0; 2], room]);
         self.paint_view(&map, &mut canvas, &mut Rasterizer::default());
-        canvas.into_bytes()
+        canvas.bytes
     }
 
     /// Rasterizes the drawing in a single color, as large as it fits in a box.
@@ -122,7 +122,7 @@ impl Drawing {
             gradients: &self.gradients,
             map: *map,
             rasterizer,
-            texels_left: (canvas.texels.len() * LAYERS).max(LEAST_TEXELS_OF_LAYERS),
+            texels_left: (canvas.texels().len() * LAYERS).max(LEAST_TEXELS_OF_LAYERS),
         };
         let areas = parts_within(self.view(map), areas_apart);
         painter.paint(&self.items, &areas, canvas);
@@ -188,7 +188,9 @@ impl<'a> Painter<'a> {
         }
         for stencil in &group.stencils {
             match self.cover(stencil, whole_pixels(area)) {
+                Some(mask) if stencil.is_inverted => layer.cut_out(&mask),
                 Some(mask) => layer.keep(&mask),
+                None if stencil.is_inverted => {}
                 None => layer.clear(),
             }
         }
@@ -226,7 +228,7 @@ impl<'a> Painter<'a> {
         let shown = Canvas::size(area);
         let (corner, from) = (canvas.corner, picture.corner);
         let [left, top] = [0, 1].map(|side| (corner[side] - from[side]) as usize);
-        match &*filter.run(&self.map, picture.texels, width) {
+        match &*filter.run(&self.map, picture.bytes, width) {
             Pixels::Nothing => {}
             Pixels::Shade(color, covers) => {
                 let rows = covers.chunks_exact(width).skip(top).take(shown[1]);

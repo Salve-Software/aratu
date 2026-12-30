@@ -155,6 +155,9 @@ The goals beyond the phases:
 - [x] Actions beside a row that is swiped, also by name for screen readers, and rows that close as
   they leave (ADR-0027, ADR-0042)
 - [x] Rows put in order by holding and dragging them, or by a handle (ADR-0086)
+- [x] Rows that go from one list to another, as the cards of a board do, and zones that take them (ADR-0162)
+- [x] Grids, of which only the cells near sight are there, and cells put in order by hand (ADR-0163)
+- [x] Headers of any list, that stay at the top while the list changes and its rows are measured (ADR-0164)
 - [x] Drags that a list shares with what is around it, as a sheet that rests at several heights
   (ADR-0087)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
@@ -254,6 +257,7 @@ The goals beyond the phases:
   (ADR-0147); not tried with the account of a site yet
 - [x] A return key over the keyboards of an iPhone that have none (ADR-0149)
 - [x] A button that pastes, of which an iPhone does not ask its user (ADR-0149); nobody has tapped it
+- [x] A field with the signs of a mask, as for a phone number, a card or a plate (ADR-0156)
   yet
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
@@ -372,6 +376,18 @@ The goals beyond the phases:
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
   (ADR-0129)
+- [x] Tasks that begin again if Android ends the app while the user takes a photo, picks a file or signs in, with what
+  they chose (`resumable`, ADR-0165)
+- [x] PDF documents in the app: pages that a finger scrolls and zooms, pictures of them and their words
+  (`aratu-pdf`), and other files in the viewer of the phone (`open_file`, ADR-0161); not tried on a phone yet
+- [ ] Text in a PDF that is selected and searched, its links, and forms that are filled in
+- [x] Somebody that the user chooses among their contacts, and an appointment for their calendar, both without a
+  permission (ADR-0158); not tried on a phone yet
+- [x] Codes that the camera and photos are read for: QR, and those of products, parcels and bills, and elements that
+  show them (`aratu-codes`, ADR-0159); the camera of an iPhone is not tried yet
+- [ ] Where a code is, to draw a frame around it, and other kinds: Data Matrix, PDF417, Aztec
+- [x] Sound that the user records, as a note that is spoken (`aratu-microphone`, ADR-0160); not tried on a phone yet
+- [ ] What is said while it is said, for a server that writes along, and a recording that goes on out of sight
 - [x] Whether the owner of the phone holds it: by the face, the finger or the code
   (`aratu-biometrics`, ADR-0129)
 - [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place
@@ -383,13 +399,18 @@ The goals beyond the phases:
 - [x] Charts of lines, areas, bars and parts of a whole, which a finger reads, drags and zooms
   (`aratu-charts`, ADR-0141)
 - [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
+- [x] Animations of Lottie files, in which what only moves is moved by the compositor (`aratu-lottie`, ADR-0148); not
+  tried on a phone yet
+- [ ] The effects, the expressions and the animated letters of Lottie files, and `.lottie` archives
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
   the tool (ADR-0142); not tried on a phone yet
 - [x] SDKs of others on Android: an `.aar` or a `.jar`, and what it needs from the repositories of Maven, without
   Gradle (ADR-0151)
-- [ ] A widget of the home screen that has the data of the app, on both phones
+- [x] Widgets of the home screen, described in Rust as the app is, with what it gives them (`aratu-widgets`,
+  ADR-0157); not tried on a phone yet
+- [ ] Buttons in a widget, widgets of the lock screen, and what is shown there while something goes on
 - [ ] Purchases inside the app
 - [x] Notifications that a server sends, through Apple and Firebase, also as they start the app, and a command
   that sends one without a server (`aratu-push`, ADR-0152); not tried with a server yet

@@ -2,6 +2,7 @@
 
 mod images;
 mod kept;
+mod outlined;
 mod path;
 mod text_style;
 mod texts;
@@ -19,11 +20,13 @@ use aratu_vector::{
 
 use crate::display_scale;
 use crate::element::Element;
-use crate::element::media::{ImageSource, image};
+use crate::element::media::{ImageSource, made_image};
 use crate::element::words::Words;
 use kept::{Density, Kept, Target};
 
 pub use aratu_vector::{Cap, Join, Stroke};
+#[doc(hidden)]
+pub use outlined::OutlinedTexts;
 pub use path::Path;
 pub use text_style::TextStyle;
 
@@ -123,6 +126,7 @@ impl Canvas {
                 stencils: vec![Stencil {
                     items: vec![Item::Shape(inside)],
                     kind: StencilKind::Alpha,
+                    is_inverted: false,
                 }],
                 ..group
             },
@@ -254,6 +258,7 @@ pub struct Sketch {
     pub(crate) id: u64,
     pub(crate) drawing: Arc<Drawing>,
     pub(crate) density: Option<Density>,
+    pub(crate) reach: Option<[f32; 2]>,
     pub(crate) painter: Painter,
 }
 
@@ -263,6 +268,11 @@ pub(crate) struct Painter {
     pub(crate) paint: fn(&Drawing, f32, &mut Rasterizer) -> Option<Painted>,
     pub(crate) repaint: fn(Painted, &Drawing, &Drawing, &mut Rasterizer) -> Option<Painted>,
 }
+
+const PAINTER: Painter = Painter {
+    paint: Painted::new,
+    repaint: Painted::update,
+};
 
 impl PartialEq for Sketch {
     fn eq(&self, other: &Self) -> bool {
@@ -283,9 +293,6 @@ impl Sketch {
         kept: &Cell<Option<Box<Kept>>>,
         draw: impl FnOnce(&mut Canvas),
     ) -> Self {
-        thread_local! {
-            static LAST: Cell<u64> = const { Cell::new(0) };
-        }
         let mut canvas = Canvas {
             size,
             items: Vec::new(),
@@ -301,10 +308,8 @@ impl Sketch {
         }
         let density = canvas.kept.as_mut().and_then(|kept| kept.end());
         kept.set(canvas.kept);
-        let id = LAST.get() + 1;
-        LAST.set(id);
         Self {
-            id,
+            id: next_id(),
             drawing: Arc::new(Drawing {
                 origin: [0.0; 2],
                 size,
@@ -312,12 +317,31 @@ impl Sketch {
                 gradients: canvas.gradients,
             }),
             density,
-            painter: Painter {
-                paint: Painted::new,
-                repaint: Painted::update,
-            },
+            reach: None,
+            painter: PAINTER,
         }
     }
+
+    /// What a crate of the framework drew by itself, in the points of its element. `reach` is the size of
+    /// what is painted in it, which may be a small part.
+    #[doc(hidden)]
+    pub fn drawn(drawing: Drawing, reach: [f32; 2]) -> Self {
+        Self {
+            id: next_id(),
+            drawing: Arc::new(drawing),
+            density: None,
+            reach: Some(reach),
+            painter: PAINTER,
+        }
+    }
+}
+
+fn next_id() -> u64 {
+    thread_local! {
+        static LAST: Cell<u64> = const { Cell::new(0) };
+    }
+    LAST.set(LAST.get() + 1);
+    LAST.get()
 }
 
 /// Returns the width and the height that a text takes on a canvas, where it is laid out before it is drawn,
@@ -334,6 +358,6 @@ pub fn canvas(draw: impl Fn(&mut Canvas) + 'static) -> Element {
     let size = signal([0.0; 2]);
     let (target, kept) = (Target::Element { scope: owner() }, Cell::default());
     let source = move || ImageSource::Drawing(Sketch::new(size.get(), target, &kept, &draw));
-    let drawn = image(source).fit(Fit::Fill).measure(size);
+    let drawn = made_image(source).fit(Fit::Fill).measure(size);
     drawn.left_to_right()
 }

@@ -8,7 +8,7 @@ use std::thread;
 use aratu::auth::sign_in;
 use aratu::components::{caption, list_row};
 use aratu::system::secret;
-use aratu::{Element, spawn};
+use aratu::{Element, resumable};
 
 use crate::{Message, section};
 
@@ -19,19 +19,21 @@ const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-wid
 
 pub(crate) fn section_with(message: Message) -> Element {
     let user = secret("user");
+    let enter = resumable("sign in", move || async move {
+        let Ok(page) = serve_page() else {
+            return message.set(Some("The page cannot be served".into()));
+        };
+        match sign_in(&page, SCHEME).await {
+            Some(link) => user.set(link.split_once("user=").map(|(_, user)| user.into())),
+            None => message.set(Some("Not signed in".into())),
+        }
+    });
     let act = move || {
         if user.get_untracked().is_some() {
-            return user.set(None);
+            user.set(None);
+        } else {
+            enter.start();
         }
-        spawn(async move {
-            let Ok(page) = serve_page() else {
-                return message.set(Some("The page cannot be served".into()));
-            };
-            match sign_in(&page, SCHEME).await {
-                Some(link) => user.set(link.split_once("user=").map(|(_, user)| user.into())),
-                None => message.set(Some("Not signed in".into())),
-            }
-        });
     };
     let title = move || {
         let is_signed_in = user.with(Option::is_some);

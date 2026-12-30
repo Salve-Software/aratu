@@ -7,14 +7,20 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.CalendarContract;
+import android.provider.CalendarContract.Events;
 import android.util.Log;
 import android.view.WindowManager;
 
+import dev.aratu.AratuDelegate;
+import dev.aratu.KeptAsk;
+
 import java.io.File;
+import java.util.function.Consumer;
 
 /**
- * Links, sharing, the clipboard and a screen that stays on, for native code. What shows anything is
- * on the main thread.
+ * Links, sharing, the clipboard, the calendar and a screen that stays on, for native code. What shows
+ * anything is on the main thread.
  */
 final class SystemServices {
     private SystemServices() {}
@@ -22,6 +28,13 @@ final class SystemServices {
     static boolean openUrl(Activity activity, String url) {
         Uri address = Uri.parse(url).normalizeScheme();
         return start(activity, new Intent(Intent.ACTION_VIEW, address));
+    }
+
+    static boolean openFile(Activity activity, String path) {
+        File file = new File(path);
+        return file.exists() && start(activity, new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(SharedFiles.uriOf(activity, file), SharedFiles.typeOf(path))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     }
 
     // Every phone has a browser, and the system does not tell of it unless the manifest asks.
@@ -63,6 +76,21 @@ final class SystemServices {
             Log.w("Aratu", "no app for " + intent, refused);
             return false;
         }
+    }
+
+    static void addToCalendar(Activity activity, String[] texts, long[] times, boolean isAllDay,
+            KeptAsk ask, Consumer<Boolean> onDone) {
+        Intent intent = new Intent(Intent.ACTION_INSERT, Events.CONTENT_URI)
+                .putExtra(Events.TITLE, texts[0])
+                .putExtra(Events.EVENT_LOCATION, texts[1])
+                .putExtra(Events.DESCRIPTION, texts[2])
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, times[0])
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, times[1])
+                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, isAllDay);
+        boolean[] isShown = {ask != null && ask.isAgain};
+        AratuDelegate.of(activity).startForResult(intent, ask, null, null,
+                (back, note) -> onDone.accept(isShown[0]));
+        isShown[0] = true;
     }
 
     static void openStorePage(Activity activity) {

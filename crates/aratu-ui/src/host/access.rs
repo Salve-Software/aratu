@@ -23,6 +23,7 @@ use crate::clock;
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::headless::device::on_test_phone;
+use crate::heights::cells::Span;
 use crate::phrases::Phrase;
 use crate::rich::OBJECT;
 use crate::system::{System, system};
@@ -36,6 +37,7 @@ pub(super) struct AccessContext {
     transform: Transform,
     row: u64,
     index: Option<u32>,
+    column: Option<u32>,
     scroller: Option<usize>,
     is_in_control: bool,
 }
@@ -62,6 +64,7 @@ impl AccessContext {
         transform: Transform::IDENTITY,
         row: 0,
         index: None,
+        column: None,
         scroller: None,
         is_in_control: false,
     };
@@ -115,14 +118,17 @@ fn with_a_page_around(view: Rect, pane: &Pane) -> Rect {
 pub(super) fn scroll_state(pane: &Pane, way: &Way, is_mirrored: bool) -> Option<AccessScroll> {
     let is_first = way.axis == pane.way.axis;
     let can_be_pulled = is_first && pane.pull.is_some();
-    let rows = pane.rows.as_ref().filter(|_| is_first);
+    let heights = pane.rows.as_ref().filter(|_| is_first);
+    let heights = heights.map(|rows| &rows.heights);
+    let number = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
     (way.travel.is_any() || can_be_pulled).then(|| AccessScroll {
         horizontal: way.axis == Axis::Horizontal,
         is_mirrored,
         scrolled: way.travel.clamp(way.scrolled) - way.travel.least,
         extent: way.travel.length(),
         can_be_pulled,
-        rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
+        rows: heights.map(|heights| number(heights.count_lines())),
+        columns: heights.map_or(1, |heights| number(heights.columns())),
     })
 }
 
@@ -264,9 +270,14 @@ impl Host {
     ) {
         let first_row = context.row.wrapping_mul(1_000_003);
         for (index, node) in rows.in_order() {
+            let column = match rows.heights.span_of(index) {
+                Span::Column(column) => u32::try_from(column).ok(),
+                Span::WholeLine => None,
+            };
             let context = AccessContext {
                 row: first_row.wrapping_add(index as u64 + 1),
-                index: u32::try_from(index).ok(),
+                index: u32::try_from(rows.heights.line_of(index)).ok(),
+                column,
                 ..context
             };
             self.collect_access::<ANYWHERE>(node, context, elements);
@@ -295,6 +306,7 @@ impl Host {
             state: AccessState::default(),
             actions: Vec::new(),
             index: context.index,
+            column: context.column,
         }
     }
 
@@ -382,7 +394,7 @@ impl Host {
         self.scroller_of(part_from_id(largest.id).0)
     }
 
-    fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64) -> f64) {
+    fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64, f32) -> f64) {
         let (target, part) = part_from_id(id);
         let Some(index) = self.scroller_of(target) else {
             return;
@@ -391,7 +403,8 @@ impl Host {
         let way = part.map_or(Some(&pane.way), |_| pane.across.as_deref());
         let Some(way) = way else { return };
         let page = f64::from(self.open_view(index, way) * PAGE_FRACTION);
-        let (axis, place) = (way.axis, way.travel.clamp(to(way, page)));
+        let view = self.viewport_along(index, way.axis);
+        let (axis, place) = (way.axis, way.travel.clamp(to(way, page, view)));
         if let Some(way) = self.panes[index].way_along_mut(axis) {
             way.momentum.stop();
             way.scrolled = place;
@@ -640,14 +653,14 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
                 told.set(distance);
                 told.set(0.0);
             } else {
-                with(|host| host.scroll_told(id, |way, page| way.scrolled - page));
+                with(|host| host.scroll_told(id, |way, page, view| way.after(-page, view)));
             }
         }
         AccessAction::ScrollForward => {
-            with(|host| host.scroll_told(id, |way, page| way.scrolled + page));
+            with(|host| host.scroll_told(id, Way::after));
         }
         AccessAction::ScrollTo(place) => {
-            with(|host| host.scroll_told(id, |way, _| way.travel.least + place));
+            with(|host| host.scroll_told(id, |way, _, _| way.travel.least + place));
         }
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {

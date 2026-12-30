@@ -1,0 +1,15 @@
+[package]
+name = "aratu-codes"
+description = "QR codes and bar codes, shown, and read in photos and with the camera."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aratu-ui.workspace = true
+
+[lints]
+workspace = true

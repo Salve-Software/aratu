@@ -1,12 +1,16 @@
-//! What an app asks of the system: notifications, the camera, an account, who holds the phone and
-//! where it is, sound, sharing, pictures, files, transfers, vibration and the disk.
+//! What an app asks of the system: notifications, the camera, codes, an account, who holds the phone and
+//! where it is, sound, the microphone, sharing, pictures, files, contacts, the calendar, transfers, vibration and the disk.
 
 mod account;
+mod bill;
 mod camera;
+mod codes;
 mod device;
 mod files;
+mod note;
 mod notifications;
 mod owner;
+mod people;
 mod permission;
 mod pictures;
 mod place;
@@ -17,6 +21,7 @@ mod tests;
 mod transfers;
 
 use aratu::components::{Theme, card, heading, page, toast};
+use aratu::pdf::Document;
 use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
 use support::Arguments;
 
@@ -33,10 +38,11 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
 
 type Message = Signal<Option<String>>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Screen {
     Overview,
     Viewfinder,
+    Bill(Document),
 }
 
 fn app() -> Element {
@@ -46,6 +52,7 @@ fn app() -> Element {
     let screen = stack(screens, move |screen| match screen {
         Screen::Overview => overview(message, screens),
         Screen::Viewfinder => camera::viewfinder(message),
+        Screen::Bill(document) => bill::bill(&document),
     });
     column().fill().child(screen).child(toast(message))
 }
@@ -55,15 +62,18 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .gap(24.0)
         .child(notifications::section_with(message))
         .child(camera::section_with(message, screens))
+        .child(codes::codes(message))
         .child(account::section_with(message))
         .child(owner::safe(message))
         .child(place::place(message))
         .children(system::sections(message))
         .child(pictures::pictures(message))
-        .child(files::files(message))
+        .child(files::files(message, screens))
+        .child(people::people(message))
         .child(transfers::away(message))
         .child(device::device())
         .child(sound::sound())
+        .child(note::note(message))
         .child(sound::film())
         .into()
 }

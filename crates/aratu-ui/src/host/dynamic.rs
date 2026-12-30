@@ -8,7 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::another_item::coming_by_scrolling;
 use super::bindings::{Binding, bind};
-use super::pinned::pinned_copy;
+use super::pinned::Sticky;
 use super::{Host, with};
 use crate::element::Element;
 use crate::element::lists::KeyedList;
@@ -21,7 +21,7 @@ pub(super) enum DeferredWork {
         index: usize,
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
-        pinned: bool,
+        sticky: Option<&'static Sticky>,
         comes_with_the_list: bool,
     },
     Enter {
@@ -384,7 +384,7 @@ fn do_deferred(scene: &mut Scene, mut work: Vec<DeferredWork>) {
                 index,
                 build,
                 owner,
-                pinned,
+                sticky,
                 comes_with_the_list,
             } => {
                 let build_row = || {
@@ -402,14 +402,14 @@ fn do_deferred(scene: &mut Scene, mut work: Vec<DeferredWork>) {
                 } else {
                     coming_by_scrolling(build_row)
                 };
-                let row = if pinned { pinned_copy(row) } else { row };
+                let row = match sticky {
+                    Some(sticky) => (sticky.copy)(row),
+                    None => row,
+                };
                 let row = row.into_draft();
-                let bindings = with(|host| {
-                    if pinned {
-                        host.add_pinned(scene, pane, row, shown, index, scope)
-                    } else {
-                        host.add_row(scene, pane, row, shown, index, scope)
-                    }
+                let bindings = with(|host| match sticky {
+                    Some(sticky) => (sticky.add)(host, scene, pane, row, shown, index, scope),
+                    None => host.add_row(scene, pane, row, shown, index, scope),
                 });
                 scope.run(|| bind(bindings));
             }

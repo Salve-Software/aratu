@@ -104,7 +104,7 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
     private void describeScroll(AccessibilityNodeInfo node, AccessItem item) {
         node.setScrollable(true);
         if (item.rowCount != AccessItem.NONE) {
-            node.setCollectionInfo(CollectionInfo.obtain(item.rowCount, 1, false));
+            node.setCollectionInfo(CollectionInfo.obtain(item.rowCount, item.columnCount, false));
         }
         if (item.scrollOffset > 0) {
             node.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD);
@@ -123,7 +123,7 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
 
     private void describeTabBar(AccessibilityNodeInfo node, AccessItem item) {
         node.setCollectionInfo(CollectionInfo.obtain(
-                1, item.rowCount, false, CollectionInfo.SELECTION_MODE_SINGLE));
+                item.rowCount, item.columnCount, false, CollectionInfo.SELECTION_MODE_SINGLE));
         addChildren(node, view.indexOf(item));
     }
 
@@ -159,9 +159,8 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
                     AccessView.FIRST_NAMED_ACTION + index, item.actions[index]));
         }
         if (item.rowIndex != AccessItem.NONE) {
-            node.setCollectionItemInfo(item.role == AccessItem.TAB
-                    ? CollectionItemInfo.obtain(0, 1, item.rowIndex, 1, false, item.isSelected())
-                    : CollectionItemInfo.obtain(item.rowIndex, 1, 0, 1, false));
+            node.setCollectionItemInfo(CollectionItemInfo.obtain(
+                    item.rowIndex, 1, item.columnIndex, 1, false, item.isSelected()));
         }
         describeText(node, item);
     }

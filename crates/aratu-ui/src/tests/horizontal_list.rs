@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::{
     Anchor, Element, Headless, Node, Role, Section, Signal, column, element_ref, horizontal_scroll,
-    list, measured_list, row, scroll, section_list, signal, text,
+    list, list_of, measured_list, row, scroll, section_list, signal, text,
 };
 
 const WORDS: &str = "words that take one line";
@@ -126,12 +126,86 @@ fn headers_of_a_horizontal_list_are_not_sticky() {
     Headless::new(300.0, 100.0, 1.0, move || sections.horizontal());
 }
 
+fn stops(count: usize) -> (Headless, Signal<Vec<usize>>, Signal<f64>) {
+    let (stops, position) = (signal((0..count).collect::<Vec<usize>>()), signal(0.0));
+    let app = Headless::new(300.0, 100.0, 1.0, move || {
+        let stop = |stop: Signal<usize>| {
+            let name = text(move || format!("Stop {}", stop.get()));
+            column().width(60.0).child(name)
+        };
+        let rows = list_of(stops, |stop| *stop, stop).horizontal();
+        let rows = rows.reorderable(move |from, to| stops.move_item(from, to));
+        column().child(rows.position(position).height(50.0))
+    });
+    (app, stops, position)
+}
+
 #[test]
-#[should_panic(expected = "is not horizontal")]
-fn a_horizontal_list_is_not_reorderable() {
-    let rows = list(3, 20.0, |_| row()).keys(|index| index);
-    let rows = rows.reorderable(|_, _| {}).horizontal();
-    Headless::new(300.0, 100.0, 1.0, move || rows);
+fn rows_side_by_side_are_put_in_order_too() {
+    let (mut app, stops, position) = stops(12);
+    app.drag_held([90.0, 20.0], [200.0, 60.0], 0.4);
+    assert_eq!(stops.get()[..5], [0, 2, 3, 1, 4]);
+    app.settle();
+    assert_eq!(frame(&app, "Stop 1")[0], 180.0);
+
+    app.act("Stop 1", "Move left");
+    app.act("Stop 0", "Move right");
+    assert_eq!(stops.get()[..5], [2, 0, 1, 3, 4]);
+
+    app.settle();
+    app.press([30.0, 20.0]);
+    app.advance(0.6);
+    app.move_finger([290.0, 20.0], 0.3);
+    app.advance(3.0);
+    app.lift();
+    app.settle();
+    assert_eq!(position.get(), 12.0 * 60.0 - 300.0);
+    assert_eq!(stops.get().last(), Some(&2));
+}
+
+#[test]
+fn rows_from_right_to_left_are_put_in_order_too() {
+    let (mut app, stops, position) = stops(12);
+    Headless::set_right_to_left(true);
+    app.settle();
+    assert_eq!(frame(&app, "Stop 1")[0], 180.0);
+    app.drag_held([210.0, 20.0], [100.0, 20.0], 0.4);
+    assert_eq!(stops.get()[..5], [0, 2, 3, 1, 4]);
+    app.settle();
+    assert_eq!(frame(&app, "Stop 1")[0], 60.0);
+
+    app.act("Stop 1", "Move right");
+    app.act("Stop 0", "Move left");
+    assert_eq!(stops.get()[..5], [2, 0, 1, 3, 4]);
+
+    app.settle();
+    app.press([270.0, 20.0]);
+    app.advance(0.6);
+    app.move_finger([10.0, 20.0], 0.3);
+    app.advance(3.0);
+    app.lift();
+    app.settle();
+    assert_eq!(position.get(), 12.0 * 60.0 - 300.0);
+    assert_eq!(stops.get().last(), Some(&2));
+}
+
+#[test]
+fn rows_that_run_the_other_way_than_the_app_are_put_in_order_too() {
+    let stops = signal(vec![0, 1, 2, 3, 4]);
+    let mut app = Headless::new(300.0, 100.0, 1.0, move || {
+        let stop = |stop: Signal<usize>| {
+            let name = text(move || format!("Stop {}", stop.get()));
+            column().width(60.0).child(name)
+        };
+        let rows = list_of(stops, |stop| *stop, stop).horizontal();
+        let rows = rows.reorderable(move |from, to| stops.move_item(from, to));
+        column().right_to_left().child(rows.height(50.0))
+    });
+    assert_eq!(frame(&app, "Stop 1")[0], 180.0);
+    app.drag_held([210.0, 20.0], [100.0, 20.0], 0.4);
+    assert_eq!(stops.get(), [0, 2, 3, 1, 4]);
+    app.settle();
+    assert_eq!(frame(&app, "Stop 1")[0], 60.0);
 }
 
 #[test]

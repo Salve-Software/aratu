@@ -125,6 +125,7 @@ fn access(id: u64, inside: Option<usize>, scroll: Option<AccessScroll>) -> Acces
         state: AccessState::default(),
         actions: Vec::new(),
         index: None,
+        column: None,
     }
 }
 
@@ -136,6 +137,7 @@ fn scroll(horizontal: bool, scrolled: f64) -> AccessScroll {
         extent: 100.0,
         can_be_pulled: false,
         rows: None,
+        columns: 1,
     }
 }
 

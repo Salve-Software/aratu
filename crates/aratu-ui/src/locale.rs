@@ -26,6 +26,11 @@ thread_local! {
     static CLOCK_OF_TEST: Cell<Option<Reading>> = const { Cell::new(None) };
     static OFFSET_OF_TEST: Cell<i32> = const { Cell::new(0) };
     static NAME_OF_TEST: RefCell<String> = RefCell::new(ZONE_OF_TEST.into());
+    static TIME_APART: Cell<Option<i64>> = const { Cell::new(None) };
+}
+
+pub(crate) fn set_time_apart(unix_millis: Option<i64>) {
+    TIME_APART.set(unix_millis);
 }
 
 /// Returns how dates and times are written for the user, in the language of the app if it told which it
@@ -121,6 +126,9 @@ pub(crate) fn name_of_time_zone() -> String {
 }
 
 pub(crate) fn unix_millis() -> i64 {
+    if let Some(time) = TIME_APART.get() {
+        return time;
+    }
     if clock::is_of_test() {
         return millis_shown_in_test() - i64::from(OFFSET_OF_TEST.get()) * 1_000;
     }
@@ -136,9 +144,10 @@ pub(crate) fn unix_millis() -> i64 {
 /// Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at
 /// 10:00, and `Headless::set_local_time` changes that.
 pub fn local_time() -> LocalTime {
-    if clock::is_of_test() {
+    let is_apart = TIME_APART.get().is_some();
+    if clock::is_of_test() && !is_apart {
         local_time_at(millis_shown_in_test().div_euclid(1_000))
-    } else if tape::is_taped() {
+    } else if is_apart || tape::is_taped() {
         let now = unix_millis().div_euclid(1_000);
         local_time_at(now + i64::from(utc_offset_at(now)))
     } else {

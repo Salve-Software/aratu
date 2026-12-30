@@ -11,6 +11,7 @@ pub(crate) mod fields;
 pub(crate) mod handlers;
 pub(crate) mod layout;
 pub(crate) mod lists;
+pub(crate) mod live_drawing;
 pub(crate) mod media;
 pub(crate) mod motion;
 mod parts;

@@ -16,7 +16,7 @@ use crate::element::Element;
 use crate::element::handlers::Handlers;
 use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
-use crate::element::motion::MotionSpec;
+use crate::element::motion::{MotionSpec, are_any_mapped};
 use crate::element::props::Prop;
 use crate::transition::Presence;
 
@@ -249,7 +249,7 @@ impl Host {
             let new = || Box::new(Way::new(spec.axis.other()));
             let across = inside.across.get_or_insert_with(new);
             across.renew_elastic(spec.elastic);
-            across.paged = spec.paged;
+            across.stops = spec.stops.clone();
             across.position = spec.position_across;
         } else {
             inside.across = None;
@@ -258,7 +258,7 @@ impl Host {
         inside.culls &= spec.rows.is_none();
         inside.way.renew_elastic(spec.elastic);
         inside.pull = spec.pull.map(|told| Pull::new(told, inside.pull.as_ref()));
-        inside.way.paged = spec.paged;
+        inside.way.stops = std::mem::take(&mut spec.stops);
         inside.end = spec.sticks_to_end.then(Box::default);
         inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.way.position = spec.position;
@@ -299,7 +299,7 @@ impl Host {
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let is_shifted = spec.offset.is_some() || spec.layout_shift.is_some();
         let is_seen_whole = opacity.is_none() && spec.clip_radius.is_none();
-        let stays = !turned && !is_shifted && is_seen_whole;
+        let stays = !turned && !is_shifted && is_seen_whole && spec.map.is_none();
         if stays && spec.transition.is_none() {
             return pane;
         }
@@ -332,6 +332,11 @@ impl Host {
         match spec.slide {
             Some(Prop::Fixed(by)) => self.set_slide(own, by),
             Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
+            None => {}
+        }
+        match spec.map.filter(|_| are_any_mapped()) {
+            Some(Prop::Fixed(map)) => self.set_map(own, map),
+            Some(Prop::Reactive(map)) => motions.push(Motion::Map(map)),
             None => {}
         }
         motions.extend(spec.clip_radius.map(Motion::ClipRadius));
@@ -401,7 +406,7 @@ impl Host {
             Some(Prop::Reactive(read)) => bindings.push(Binding::HitTest(node, read)),
             None => {}
         }
-        if let Some(reference) = handlers.reference {
+        for reference in handlers.references {
             reference.set(self.node_ref(node));
         }
         if !handlers.measured.is_empty() {

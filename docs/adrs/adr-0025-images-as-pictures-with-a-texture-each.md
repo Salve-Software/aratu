@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -95,7 +95,8 @@ would take more. Whoever wants an address that is asked for already waits for th
 they want, and each size is decoded from that one. So an avatar in a list and in a header is one request.
 
 Pixels that the app gave leave with the last element that shows them, if the app has them no more. They were
-kept among the 16 MB, where nothing could ask for them.
+kept among the 16 MB, where nothing could ask for them. The copy of a thread that draws does not count as one
+of the app (version 1.7): on Android it kept 15 MB of the pictures of an animation that was gone.
 
 ## Alternatives Considered
 

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_vector::{Affine, Rasterizer, Stroke, TOLERANCE, stroke_path};
+use aratu_vector::{Affine, PathCommand, Rasterizer, Stroke, TOLERANCE, stroke_path};
 use harfrust::{
     Direction, Feature, FontFuncs, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
 };
@@ -222,5 +222,27 @@ impl Fonts {
             pen.begin(map.after(&Affine::scale(size)));
             outline(&cut.source, glyph, &mut |step| pen.push(step));
         }
+    }
+
+    pub(crate) fn outline_with_y_up(&self, cut: u16, glyph: u16, size: f32) -> Vec<PathCommand> {
+        let cut = self.instance(cut);
+        if let Some(outline) = cut.font.outline_glyphs().get(GlyphId::from(glyph)) {
+            let mut unused = Rasterizer::default();
+            let mut pen = OutlinePen {
+                rasterizer: &mut unused,
+                commands: Some(Vec::new()),
+            };
+            let options = DrawOptions::new().with_ppem(Some(size));
+            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut pen);
+            return drawn.ok().and(pen.commands).unwrap_or_default();
+        }
+        let mut steps = Vec::new();
+        if let Some(outline) = self.platform.outline {
+            let to_pixels = Affine::scale(size);
+            outline(&cut.source, glyph, &mut |step| {
+                steps.push(step.through(&to_pixels));
+            });
+        }
+        steps
     }
 }

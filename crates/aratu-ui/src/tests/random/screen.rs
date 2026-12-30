@@ -5,11 +5,11 @@ use std::rc::Rc;
 use super::pad::{Ink, pad};
 use crate::{
     Anchor, Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Selection,
-    Shadow, Signal, Spring, Transition, column, list, native, overlay, rich, row, scroll,
-    section_list, show, signal, span, text, text_area, variable_list,
+    Shadow, Signal, Spring, Transition, column, list, measured_list, native, overlay, rich, row,
+    scroll, section_list, show, signal, span, text, text_area, variable_list,
 };
 
-pub(super) const SCROLLERS: usize = 14;
+pub(super) const SCROLLERS: usize = 17;
 
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
@@ -44,6 +44,7 @@ pub(super) struct Page {
     pub(super) items: Vec<Item>,
     pub(super) rows: usize,
     pub(super) entries: Vec<u32>,
+    pub(super) columns: usize,
     pub(super) sections: Option<(usize, usize)>,
     pub(super) story: usize,
     pub(super) note: String,
@@ -249,6 +250,68 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     }
 }
 
+fn tiles(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let heights = move || {
+        let tall = |entry: &u32| 11.0 + (entry % 4) as f32 * 6.5;
+        page.with(|page| page.entries.iter().map(tall).collect::<Vec<_>>())
+    };
+    let tile = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        row()
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .transition(Transition::fade())
+            .child(text(shown).font_size(9.0))
+    };
+    variable_list(heights, tile)
+        .keys(entry)
+        .headers(move |index| entry(index).is_multiple_of(7))
+        .sticky_headers()
+        .columns_at_least(37.0)
+        .gap(move || page.get().gap)
+        .height(70.0)
+        .shrink(0.0)
+        .content_insets(move || page.with(Page::insets))
+        .position(position)
+}
+
+// Each row is as tall as was guessed, on all screens, or what was seen of the list before would count.
+fn people(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let person = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        row()
+            .height(16.0)
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .child(text(move || format!("one {}", shown())).font_size(9.0))
+    };
+    measured_list(move || page.with(|page| page.entries.len()), 16.0, person)
+        .keys(entry)
+        .headers(move |index| entry(index) % 5 == 2)
+        .sticky_headers()
+        .height(66.0)
+        .shrink(0.0)
+        .position(position)
+}
+
+fn cells(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let cell = |index: Signal<usize>| {
+        row()
+            .margin(1.0)
+            .background(move || COLORS[index.get() % 4])
+            .child(text(move || format!("cell {}", index.get())).font_size(9.0))
+    };
+    list(move || page.get().rows, 17.0, cell)
+        .columns(move || page.get().columns)
+        .padding(move || page.get().padding / 2.0)
+        .column_gap(3.0)
+        .height(60.0)
+        .shrink(0.0)
+        .position(position)
+}
+
 fn shelf(page: Signal<Page>, position: Signal<f64>) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let widths = move || {
@@ -399,6 +462,10 @@ fn viewer(page: Signal<Page>) -> Element {
         .bottom(4.0)
 }
 
+fn side_by_side<const N: usize>(lists: [Element; N]) -> Element {
+    row().shrink(0.0).children(lists.map(|list| list.flex(1.0)))
+}
+
 pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
     let Live {
         scrolled,
@@ -465,21 +532,24 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                 .shrink(0.0)
                 .position(scrolled[1]),
         )
-        .child(entries(page, scrolled[3]))
-        .child(talk(page, scrolled[4], [near[0], near[1]]))
+        .child(side_by_side([
+            entries(page, scrolled[3]),
+            talk(page, scrolled[4], [near[0], near[1]]),
+        ]))
         .child(shelf(page, scrolled[5]))
-        .child(
-            row()
-                .shrink(0.0)
-                .child(map(page, [scrolled[6], scrolled[7]]).flex(1.0))
-                .child(board(page, [scrolled[10], scrolled[11]]).flex(1.0)),
-        )
-        .child(
-            row()
-                .shrink(0.0)
-                .child(table(page, [scrolled[8], scrolled[9]]).flex(1.0))
-                .child(columns(page, [scrolled[12], scrolled[13]]).flex(1.0)),
-        )
+        .child(side_by_side([
+            tiles(page, scrolled[14]),
+            cells(page, scrolled[15]),
+            people(page, scrolled[16]),
+        ]))
+        .child(side_by_side([
+            map(page, [scrolled[6], scrolled[7]]),
+            board(page, [scrolled[10], scrolled[11]]),
+        ]))
+        .child(side_by_side([
+            table(page, [scrolled[8], scrolled[9]]),
+            columns(page, [scrolled[12], scrolled[13]]),
+        ]))
         .child(column().shrink(0.0).each_value(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             move |shape| sections(shape, scrolled[2]),

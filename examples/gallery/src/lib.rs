@@ -96,27 +96,18 @@ fn bar() -> Element {
 }
 
 fn grid(nav: Stack<Screen>, pictures: Vec<ImageSource>) -> Element {
-    let rows = pictures.len().div_ceil(COLUMNS);
-    let pictures = Rc::new(pictures);
     let title = text("Gallery").font_size(24.0).bold().color(TEXT_COLOR);
-    let rows = list(rows, ROW_HEIGHT, move |index| {
+    let (count, pictures) = (pictures.len(), Rc::new(pictures));
+    let pictures = list(count, ROW_HEIGHT, move |number| {
         let pictures = Rc::clone(&pictures);
-        let cells = (0..COLUMNS).map(move |column| {
-            let number = move || index.get() * COLUMNS + column;
-            let pictures = Rc::clone(&pictures);
-            let last = pictures.len() - 1;
-            image(move || pictures[number().min(last)].clone())
-                .fit(Fit::Cover)
-                .flex(1.0)
-                .radius(4.0)
-                .hidden(move || number() > last)
-                .accessibility_role(Role::Button)
-                .accessibility_label("Picture")
-                .accessibility_value(move || (number() + 1).to_string())
-                .on_tap(move || nav.push(Screen::Picture(number())))
-                .shared_element(number, picture_spring())
-        });
-        row().gap(GAP).children(cells)
+        image(move || pictures[number.get()].clone())
+            .fit(Fit::Cover)
+            .radius(4.0)
+            .accessibility_role(Role::Button)
+            .accessibility_label("Picture")
+            .accessibility_value(move || (number.get() + 1).to_string())
+            .on_tap(move || nav.push(Screen::Picture(number.get())))
+            .shared_element(move || number.get(), picture_spring())
     });
     let under_bars = || Insets {
         top: safe_area().top + BAR_HEIGHT,
@@ -134,7 +125,9 @@ fn grid(nav: Stack<Screen>, pictures: Vec<ImageSource>) -> Element {
         })
         .child(header.child(title))
         .child(
-            rows.gap(GAP)
+            pictures
+                .columns(COLUMNS)
+                .gap(GAP)
                 .padding(GAP)
                 .flex(1.0)
                 .content_insets(under_bars),

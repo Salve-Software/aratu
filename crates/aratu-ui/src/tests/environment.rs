@@ -114,20 +114,20 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
     let log = Rc::clone(&states);
     let _watch = aratu_reactive::effect(move || log.borrow_mut().push(app_state()));
     for now in [
-        AppState::Inactive,
+        AppState::Active,
+        AppState::Active,
         AppState::Inactive,
         AppState::Hidden,
-        AppState::Active,
     ] {
         environment::set_app_state(&mut scene, now);
     }
     assert_eq!(
         *states.borrow(),
         [
+            AppState::Inactive,
             AppState::Active,
             AppState::Inactive,
-            AppState::Hidden,
-            AppState::Active
+            AppState::Hidden
         ]
     );
 }

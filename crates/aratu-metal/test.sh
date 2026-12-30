@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
 # inside its process: `mail`, `notes`, `services`, `components`, `samples` and `gallery` as a screen
-# reader does, and `views`, `chat`, `samples`, `form` and `drawing` with fingers. The last one is an app
+# reader does, and `views`, `chat`, `samples`, `form`, `drawing` and `shopping` with fingers. The last one is an app
 # in Swift that shows the notes among screens of its own.
 #   sh crates/aratu-metal/test.sh
 set -eu
@@ -46,6 +46,7 @@ run_inside services "$here/tests/accessibility/during_a_call.m"
 run_inside services "$here/tests/files.m"
 run_inside services "$here/tests/links.m"
 run_inside services "$here/tests/owner.m"
+run_inside services "$here/tests/people.m"
 run_inside services "$here/tests/pictures.m" photos-add
 xcrun simctl location "$phone" start --speed=30 -- -27.5954,-48.5480 -27.6954,-48.5480
 run_inside services "$here/tests/place.m" location
@@ -74,6 +75,8 @@ run_inside samples "$here/tests/bar_icons.m"
 run_inside components "$here/tests/passwords.m"
 run_inside components "$here/tests/paste_button.m"
 run_inside gallery "$here/tests/materials.m"
+run_inside samples "$here/tests/lottie.m"
+run_inside samples "$here/tests/board.m"
 run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false
@@ -82,6 +85,7 @@ run_inside chat "$here/tests/keyboard_hidden.m"
 run_inside samples "$here/tests/over_keyboard.m"
 run_inside form "$here/tests/fields.m"
 run_inside drawing "$here/tests/pen.m"
+run_inside shopping "$here/tests/widgets.m"
 
 # An app in Swift that shows screens of Aratu among its own.
 trip="$(sh examples/notes/ios/build.sh)"

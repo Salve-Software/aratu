@@ -10,7 +10,7 @@ use aratu_shell::{Key, Modifiers};
 
 use self::pad::Painted;
 use self::screen::{Item, Live, Page, SCROLLERS, say, screen};
-use super::marks::{shown, torn_mask};
+use super::marks::{left_over, shown, torn_mask};
 use super::seeds;
 use crate::editing::Editing;
 use crate::host::fields::selection::tell_selections;
@@ -101,7 +101,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(37) {
+    match random.below(38) {
+        37 => {
+            page.columns = random.pick(&[1, 2, 3, 5]);
+            "columns"
+        }
         36 => {
             page.is_mirrored = !page.is_mirrored;
             "turned around"
@@ -381,11 +385,7 @@ fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
     if marks == marks_anew {
         return;
     }
-    let missing_in = |all: &[[i64; 11]], from: &[[i64; 11]]| {
-        let others = from.iter().filter(|mark| !all.contains(mark));
-        others.take(4).copied().collect::<Vec<_>>()
-    };
-    let (extra, missing) = (missing_in(marks_anew, marks), missing_in(marks, marks_anew));
+    let (extra, missing) = (left_over(marks, marks_anew), left_over(marks_anew, marks));
     panic!(
         "{when}: {} marks and {} anew\nonly here: {extra:?}\nonly anew: {missing:?}\n{page:#?}",
         marks.len(),
@@ -404,6 +404,7 @@ fn first_page(random: &mut Random, ids: u32, seed: u32) -> Page {
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
         entries: (1..=30).collect(),
+        columns: 3,
         sections: None,
         story: 0,
         note: String::new(),

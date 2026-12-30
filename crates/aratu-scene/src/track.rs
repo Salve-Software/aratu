@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{Clip, Rect, Transform};
+use crate::{Clip, Rect, ShapeTracks, Transform, shapes};
 
 /// Where and how a layer is drawn. The clip does not move with the offset, and `stretch` enlarges
 /// every quad and picture in the layer.
@@ -75,6 +75,8 @@ pub struct Track {
     step: Duration,
     places: Arc<[Placement]>,
     repeats: bool,
+    cuts: Option<Arc<[u32]>>,
+    shapes: Option<Arc<ShapeTracks>>,
 }
 
 impl Track {
@@ -93,7 +95,34 @@ impl Track {
             step,
             places,
             repeats: false,
+            cuts: None,
+            shapes: None,
         }
+    }
+
+    /// Has it stay at each of these placements until it is at the one after it, and not pass between the
+    /// two. They come by their places among all, in order.
+    #[must_use]
+    pub fn cut_after(mut self, places: impl Into<Arc<[u32]>>) -> Self {
+        self.cuts = Some(places.into()).filter(|cuts| !cuts.is_empty());
+        self
+    }
+
+    /// Shows shapes in the place of the pictures of the layer while it plays, each with a step for every
+    /// placement. Only for a backend that draws them, as `aratu_shell::draws_shapes` says.
+    #[must_use]
+    pub fn with_shapes(mut self, shapes: ShapeTracks) -> Self {
+        shapes::note_some();
+        self.shapes = Some(Arc::new(shapes));
+        self
+    }
+
+    pub fn shapes(&self) -> Option<&ShapeTracks> {
+        self.shapes.as_deref().filter(|_| shapes::are_any())
+    }
+
+    pub fn cuts(&self) -> &[u32] {
+        self.cuts.as_deref().unwrap_or_default()
     }
 
     /// Creates a track that never ends: whenever it is at the last of its placements, it is at the first
@@ -155,11 +184,14 @@ impl Track {
         !self.repeats && now >= self.start + self.duration()
     }
 
-    /// Returns the placement at a given time, interpolated between the two closest ones.
+    /// Returns the placement at a given time, interpolated between the two closest ones if it is not cut
+    /// there.
     pub fn at(&self, now: Instant) -> Placement {
         let steps = self.steps_until(now);
         let before = steps as usize;
+        let is_cut = || self.cuts().binary_search(&(before as u32)).is_ok();
         match (self.places.get(before), self.places.get(before + 1)) {
+            (Some(from), Some(_)) if is_cut() => *from,
             (Some(from), Some(to)) => from.lerp(to, steps.fract() as f32),
             _ => self.last(),
         }
@@ -230,6 +262,23 @@ mod tests {
             4,
             "it goes to all of them"
         );
+    }
+
+    #[test]
+    fn a_track_does_not_pass_between_two_placements_that_are_cut() {
+        let start = Instant::now();
+        let places = vec![at(0.0, 1.0), at(10.0, 1.0), at(90.0, 1.0), at(100.0, 1.0)];
+        let track = Track::new(start, STEP, places).cut_after([1]);
+        let x_at = |steps: f64| track.at(start + STEP.mul_f64(steps)).offset[0];
+        for (steps, x) in [
+            (0.5, 5.0),
+            (1.0, 10.0),
+            (1.99, 10.0),
+            (2.01, 90.1),
+            (2.5, 95.0),
+        ] {
+            assert!((x_at(steps) - x).abs() < 0.01, "{steps}: {}", x_at(steps));
+        }
     }
 
     #[test]
