@@ -275,6 +275,25 @@ fn a_screen_that_slides_away_is_drawn_once_more_at_most() {
 }
 
 #[test]
+fn a_fade_tells_only_the_steps_that_a_screen_has() {
+    let mut window = Window::new();
+    window.add_page();
+    let page = window.add_page();
+    window.frame();
+    let level = |opacity: f32| (opacity * 255.0).round();
+    let opacities = (1..=80).map(|step| 0.85_f32.powi(step)).chain([0.0]);
+    let mut before = 1.0;
+    for opacity in opacities {
+        window.scene[page].set_opacity(opacity);
+        let (_, told) = window.frame();
+        if level(opacity) == level(before) {
+            assert_eq!(told, Counts::default(), "{before} looks like {opacity}");
+        }
+        before = opacity;
+    }
+}
+
+#[test]
 fn a_small_thing_that_moves_gets_a_surface_after_two_steps() {
     let mut window = Window::new();
     window.add_page();
