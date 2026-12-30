@@ -2281,6 +2281,42 @@ the time go on, `begin_call()` is a call, and `record_with` gives the file. Linu
 - `record_with(speak: impl Fn() -> Option<PathBuf>)`: Records for a headless app, for tests: returns a file with sound, of which the app gets a copy, or `None` for a phone that heard nothing. Without it each recording is an empty file.
 - `speak(level: f32)`: Speaks into the microphone of a headless app from now on, for tests, as loud as `level` says, from 0 to 1.
 
+## pdf: PDF documents, shown and read, in `aratu::pdf`, with the feature `pdf`
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
+
+- `enum Error { NotFound, Damaged, Locked, Unsupported }`: Why a document does not open.
+- `struct Document`: A PDF that is open. Copies of it are the same document, which is closed with the last of them.
+- `async Document::open(source: impl Into<PdfSource>) -> Result<Self, Error>`: Opens the document in a file, or in the bytes that a server sent.
+- `async Document::unlock(source: impl Into<PdfSource>, password: &str) -> Result<Self, Error>`: Opens a document with the password that the user gave, after `open` said `Error::Locked`.
+- `Document::blank(sizes: impl IntoIterator<Item = [f32; 2]>)`: Makes a document of white pages with these sizes, for tests.
+- `.pages() -> usize`
+- `.size_of(page: usize) -> [f32; 2]`: Returns the width and the height of a page as it is seen, in points of 1/72 inch, or of the last one if there are fewer. The first is number 0.
+- `async .picture(page: usize, width: u32) -> Option<Image>`: Draws a page as an image, so many pixels wide, as to share it or to keep a small one for a list.
+- `async .text_of(page: usize) -> String`: Returns the words on a page, as for a search. A page that was scanned has none, and Android tells them since version 15.
+- `enum PdfSource { File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: Where a PDF is: the path of a file, or bytes that are in the app, as those that a server sent.
+- `open_documents_with(open: impl Fn(&PdfSource, Option<&str>) -> Result<Document, Error>)`: Opens the documents of a headless app, for tests: gets where one is and the password, and returns it or why it does not open. Without it each has three white pages, unless its file is not there.
+- `pdf(document: &Document) -> PdfView`: Shows the pages of a document one under the other. It fills the element that it is in. A finger scrolls them, two zoom, and so do two quick taps. What is near is drawn again, so it is sharp.
+- `struct PdfView`
+- `.page(page: Signal<usize>)`: Tells a signal which page is in sight, from 0 on. Setting it goes to that page.
+
 ## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
 
 A film to see on the way, or the photos of a day without a signal: they come and go while another app is

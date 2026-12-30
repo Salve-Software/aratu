@@ -37,6 +37,7 @@ aratu-maps = { path = "crates/aratu-maps" }
 aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-microphone = { path = "crates/aratu-microphone" }
+aratu-pdf = { path = "crates/aratu-pdf" }
 aratu-net = { path = "crates/aratu-net" }
 aratu-notifications = { path = "crates/aratu-notifications" }
 aratu-push = { path = "crates/aratu-push" }
@@ -206,6 +207,9 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.ship.package.aratu-notifications]
+opt-level = "s"
+
+[profile.ship.package.aratu-pdf]
 opt-level = "s"
 
 [profile.ship.package.aratu-push]

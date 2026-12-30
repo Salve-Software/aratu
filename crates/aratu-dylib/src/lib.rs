@@ -35,6 +35,8 @@ use aratu_media as _;
 use aratu_microphone as _;
 #[cfg(feature = "notifications")]
 use aratu_notifications as _;
+#[cfg(feature = "pdf")]
+use aratu_pdf as _;
 #[cfg(feature = "push")]
 use aratu_push as _;
 #[cfg(feature = "refresh")]

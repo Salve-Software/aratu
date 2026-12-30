@@ -841,6 +841,27 @@ and others play stands still while it records. A recording that nobody stopped e
 In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
 the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
 
+## pdf
+
+`Document::open(file).await` opens a PDF: the path of one, or the bytes that a server sent. It is an `Error` to show if
+the file is damaged, and `Locked` if it wants a password, which goes to `Document::unlock`. `pdf(&document)` shows it,
+in all of the element that it is in:
+
+```rust
+let bill = Document::open(fetch(address).await?.body).await?;
+let shown = signal(0);
+page("Bill")
+    .trailing(text(move || format!("{} of {}", shown.get() + 1, bill.pages())))
+    .filled_by(pdf(&bill).page(shown))
+```
+
+A finger scrolls the pages, two zoom, and so do two quick taps. `shown.set(3)` goes to the fourth. For a list of
+documents, `bill.picture(0, 200).await` is an image of the first page, 200 pixels wide, and `text_of(page).await` has
+the words of one, for a search. In a test a document has three white pages: `open_documents_with` gives another one, as
+`Document::blank([[595.0, 842.0]; 9])`, or an error. Linux and Windows open none.
+
+Other files, as a table or a letter, are for `open_file(path).await`, of `system`.
+
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in

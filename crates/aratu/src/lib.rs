@@ -32,6 +32,8 @@ pub use aratu_media as media;
 pub use aratu_microphone as microphone;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
+#[cfg(feature = "pdf")]
+pub use aratu_pdf as pdf;
 #[cfg(feature = "push")]
 pub use aratu_push as push;
 #[cfg(feature = "refresh")]

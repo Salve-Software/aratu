@@ -24,6 +24,7 @@ lottie = ["dep:aratu-lottie"]
 maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
 microphone = ["dep:aratu-microphone"]
+pdf = ["dep:aratu-pdf"]
 notifications = ["dep:aratu-notifications"]
 push = ["dep:aratu-push"]
 refresh = ["dep:aratu-refresh"]
@@ -47,6 +48,7 @@ aratu-lottie = { workspace = true, optional = true }
 aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-microphone = { workspace = true, optional = true }
+aratu-pdf = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-push = { workspace = true, optional = true }
 aratu-refresh = { workspace = true, optional = true }

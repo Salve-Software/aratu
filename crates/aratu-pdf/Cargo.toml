@@ -1,0 +1,32 @@
+[package]
+name = "aratu-pdf"
+description = "PDF documents, shown page by page and read by the system."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+
+[dependencies]
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+aratu-system.workspace = true
+objc2.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+aratu-system.workspace = true
+jni.workspace = true
+
+[lints]
+workspace = true
