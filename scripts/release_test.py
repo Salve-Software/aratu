@@ -30,7 +30,7 @@ class Versions(unittest.TestCase):
 
     def write(self, name, text):
         file = self.folder / name
-        file.parent.mkdir(exist_ok=True)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
     def git(self, *arguments):
@@ -188,6 +188,21 @@ class Versions(unittest.TestCase):
         self.assertNotIn("two", page)
         self.assertNotIn("Refs", page)
         self.assertIn("compare/v0.1.0...v0.2.0", page)
+
+    def test_what_was_new_in_a_crate_that_is_gone_is_left_out(self):
+        for crate in ("maps", "ui"):
+            self.write(f"crates/aratu-{crate}/lib.rs", "")
+        self.commit("feat: draw a box")
+        self.release()
+        self.commit("feat(maps): turn a map", "feat(ui): turn a box", "fix(ui): turn it back")
+        (self.folder / "crates/aratu-maps/lib.rs").unlink()
+        (self.folder / "crates/aratu-maps").rmdir()
+        self.commit("feat(maps)!: leave them to a library\n\nBREAKING CHANGE: take one of these.")
+        self.assertEqual(self.release(), "0.2.0")
+        page = self.ask("notes", "0.2.0").stdout
+        self.assertNotIn("turn a map", page)
+        for told in ("leave them to a library", "take one of these", "turn a box", "turn it back"):
+            self.assertIn(told, page)
 
     def announced(self, *arguments):
         asked = self.ask("announce", *arguments)
