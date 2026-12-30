@@ -7,7 +7,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 9] = [
+    let cases: [(&str, fn()); 10] = [
         (
             "a_native_view_is_over_its_layer_and_under_the_next",
             mac::a_native_view_is_over_its_layer_and_under_the_next,
@@ -44,6 +44,10 @@ fn main() {
             "a_material_becomes_another_in_its_view_if_that_can_show_it",
             mac::a_material_becomes_another_in_its_view_if_that_can_show_it,
         ),
+        (
+            "glass_of_a_group_is_in_one_view_for_as_long_as_there_is_some",
+            mac::glass_of_a_group_is_in_one_view_for_as_long_as_there_is_some,
+        ),
     ];
     for (name, case) in cases {
         case();
@@ -57,7 +61,7 @@ mod mac {
 
     use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
     use aratu_scene::{
-        Clip, LayerId, Material, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Transform,
+        Clip, GlassGroup, LayerId, Material, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Transform,
     };
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -291,5 +295,51 @@ mod mac {
         assert_eq!((green.clone(), green.subviews().len()), (bar.clone(), 1));
         assert_eq!(show(Material::THIN), bar);
         assert_ne!(show(Material::GLASS), bar);
+    }
+
+    fn group_around(set: &Set, number: u32) -> Option<Retained<NSView>> {
+        let mounted = set.stage.native_view(number).expect("a view");
+        // SAFETY: `NSView` has `superview`, and these are in a view that is kept.
+        let superview = |view: &NSView| unsafe { view.superview() };
+        let mut around = std::iter::successors(superview(mounted.around()), |view| superview(view));
+        around.find(|view| class_of(view) == "NSGlassEffectContainerView")
+    }
+
+    pub(crate) fn glass_of_a_group_is_in_one_view_for_as_long_as_there_is_some() {
+        let mut set = Set::new();
+        let layer = set.scene.push_layer();
+        let place = Rect::new(32.0, 10.0, 6.0, 20.0);
+        let place = set.scene[layer].quads.insert(place, QuadStyle::default());
+        set.scene[layer].set_native_view(Some((6, place)));
+        let group = GlassGroup::new(8.0);
+        let grouped = Material::GLASS.group(group);
+        let mut show = |number: u32, material: Material| {
+            let view = Some(NativeView::of_material(material));
+            set.stage.set_native_view(number, view);
+            set.tree.sync(&mut set.scene, 1.0);
+            group_around(&set, number)
+        };
+        assert_eq!(show(5, Material::GLASS), None);
+        assert_eq!(show(6, Material::BAR.group(group)), None, "a blur");
+        let around = show(5, grouped);
+        assert_eq!(around.is_some(), has_glass());
+        assert_eq!(show(6, grouped), around);
+        assert_eq!(show(6, grouped.tint(GREEN)), around);
+        assert_eq!(show(5, Material::GLASS), None, "it left");
+        assert_eq!(show(5, grouped), around, "and is back");
+        if let Some(around) = &around {
+            // SAFETY: it is an `NSGlassEffectContainerView`, which has a spacing.
+            let spacing: f64 = unsafe { msg_send![&**around, spacing] };
+            assert_eq!(spacing, 8.0);
+        }
+        for number in [5, 6] {
+            set.stage.set_native_view(number, None);
+        }
+        // SAFETY: as above.
+        let is_gone = around.is_none_or(|around| unsafe {
+            let around = around.superview().expect("a view that has its place");
+            around.superview().is_none()
+        });
+        assert!(is_gone, "nothing is in it");
     }
 }
