@@ -1,8 +1,13 @@
-# Aratu
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-dark.png">
+    <img src="assets/logo/logo.png" width="480" alt="Aratu">
+  </picture>
+</h1>
 
 A UI framework for iOS, Android and macOS, written in Rust, with its own renderer.
 
-The aratu is a small, fast crab of the Brazilian mangroves.
+The aratu is a small, fast crab of the Brazilian mangroves. The blades behind its claw are frames.
 
 <img src="docs/assets/mail.png" width="800" alt="The mail example: the inbox and a message on iOS,
 and the inbox on Android">
