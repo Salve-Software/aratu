@@ -256,7 +256,7 @@ impl Host {
             let alone = rows.pinned.iter().filter(move |copy| !has_row(copy.shows));
             alone.filter_map(move |copy| {
                 let end = self.nodes.end_along(copy.node, axis)?;
-                Some((copy.shows, end))
+                Some((rows.heights.line_of(copy.shows), end))
             })
         });
         lines.extend(ends);

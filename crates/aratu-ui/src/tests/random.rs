@@ -101,7 +101,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(37) {
+    match random.below(38) {
+        37 => {
+            page.columns = random.pick(&[1, 2, 3, 5]);
+            "columns"
+        }
         36 => {
             page.is_mirrored = !page.is_mirrored;
             "turned around"
@@ -400,6 +404,7 @@ fn first_page(random: &mut Random, ids: u32, seed: u32) -> Page {
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
         entries: (1..=30).collect(),
+        columns: 3,
         sections: None,
         story: 0,
         note: String::new(),

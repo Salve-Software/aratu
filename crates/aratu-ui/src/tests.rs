@@ -26,6 +26,7 @@ mod finger;
 mod focus_ring;
 mod gesture;
 mod glide;
+mod grid;
 mod handle;
 mod headers;
 mod held;

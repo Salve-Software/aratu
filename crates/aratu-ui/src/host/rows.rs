@@ -9,16 +9,19 @@ use aratu_scene::Scene;
 
 use super::another_item::Renewed;
 use super::bindings::{Binding, RowSources};
+use super::cells::Grid;
 use super::dynamic::{DeferredWork, run_deferred};
 use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::{PinnedHeader, Sticky};
 use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
+use super::way::BOTH_AXES;
 use super::{Host, glide};
 use crate::element::lists::{Anchor, Keys, RowSpec};
 use crate::element::props::Prop;
 use crate::element::{Element, column};
 use crate::heights::Heights;
+use crate::heights::cells::{Share, Span};
 
 const OVERSCAN_ROWS: usize = 2;
 
@@ -34,6 +37,9 @@ pub(super) struct Rows {
     pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
+    pub(super) gap_across: f32,
+    pub(super) grid: Option<&'static Grid>,
+    pub(super) share: Option<Share>,
     pub(super) measured_across: Option<f32>,
     pub(super) widened_for: Option<f32>,
     pub(super) trim: bool,
@@ -50,6 +56,7 @@ pub(super) struct Rows {
 
 pub(super) struct Row {
     height: Option<f32>,
+    breadth: Option<f32>,
     pub(super) scope: Scope,
     pub(super) node: usize,
     pub(super) index_signal: Signal<usize>,
@@ -68,7 +75,7 @@ pub(super) struct RowsNearSight {
 struct RowPlacement {
     node: usize,
     lift: [f32; 2],
-    length: Option<(Axis, f32)>,
+    size: [Option<f32>; 2],
 }
 
 #[derive(Default)]
@@ -91,6 +98,10 @@ pub(super) struct Lists {
     pub(super) is_scrolled_to: bool,
 }
 
+fn gaps_of(style: &Style, axis: Axis) -> [f32; 2] {
+    [axis, axis.other()].map(|axis| style.gaps()[axis as usize].max(0.0))
+}
+
 impl Rows {
     pub(super) fn in_order(&self) -> Vec<(usize, usize)> {
         let pinned = self.pinned.iter().map(|pin| (pin.shows, pin.node));
@@ -102,6 +113,16 @@ impl Rows {
             }
         }
         in_order
+    }
+
+    pub(super) fn take_gaps(&mut self, style: &Style) -> bool {
+        let [gap, across] = gaps_of(style, style.direction);
+        let across_before = std::mem::replace(&mut self.gap_across, across);
+        let has_other_columns = self.share.is_some() && across_before != across;
+        if has_other_columns {
+            self.share = None;
+        }
+        std::mem::replace(&mut self.gap, gap) != gap || has_other_columns
     }
 
     fn find_free(&self, near: Range<usize>, scratch: &mut RowScratch) {
@@ -118,21 +139,41 @@ impl Rows {
         }
     }
 
+    // One that is as wide comes first, as another needs a layout.
+    fn free_for(&self, shows: usize, free: &[usize]) -> Option<usize> {
+        let kind = self.kind_of(shows);
+        let is_alike = |slot: &usize| self.mounted[*slot].kind == kind;
+        let as_wide = self.share.and_then(|share| {
+            let breadth = Some(share.breadth_of(self.heights.span_of(shows)));
+            let is_as_wide = |slot: &usize| self.mounted[*slot].breadth == breadth;
+            free.iter()
+                .rposition(|slot| is_as_wide(slot) && is_alike(slot))
+        });
+        as_wide.or_else(|| free.iter().rposition(is_alike))
+    }
+
     fn place(
         &mut self,
         slot: usize,
         (axis, base, scale): (Axis, f64, f32),
         lifts: &[[f32; 2]],
     ) -> Option<RowPlacement> {
-        let row = &mut self.mounted[slot];
-        let (lift, height) = (self.heights).place(row.shown_index, self.gap, base, scale);
-        let length = row.height.and_then(|before| {
+        let (heights, row) = (&self.heights, &mut self.mounted[slot]);
+        let (lift, height) = heights.place(row.shown_index, self.gap, base, scale);
+        let height = row.height.and_then(|before| {
             row.height = Some(height);
-            (height != before).then_some((axis, height))
+            (height != before).then_some(height)
         });
-        let (node, lift) = (row.node, along(axis, lift));
-        let is_new = lifts[node] != lift || length.is_some();
-        is_new.then_some(RowPlacement { node, lift, length })
+        let cell = (self.share).map(|share| (share, heights.span_of(row.shown_index)));
+        let breadth = cell.and_then(|(share, span)| {
+            let breadth = Some(share.breadth_of(span));
+            let before = std::mem::replace(&mut row.breadth, breadth);
+            breadth.filter(|_| before != breadth)
+        });
+        let (node, size) = (row.node, on_both_sides(axis, height, breadth));
+        let lift = lifted(axis, lift, cell);
+        let is_new = lifts[node] != lift || size != [None; 2];
+        is_new.then_some(RowPlacement { node, lift, size })
     }
 
     fn take_out(&mut self, slots: &mut Vec<usize>) -> impl Iterator<Item = (usize, Scope)> {
@@ -177,10 +218,11 @@ impl Host {
             );
             list.set(self.node_ref(node));
         }
-        let gap = self.nodes.tree.style(node).gaps()[axis as usize].max(0.0);
+        let [gap, gap_across] = gaps_of(&self.nodes.tree.style(node), axis);
         let (heights, read) = spec.heights.split(Heights::default());
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
-        if heights.is_measured() || self.panes[pane].across.is_some() {
+        let depends_on_layout = heights.is_measured() || heights.is_grid();
+        if depends_on_layout || self.panes[pane].across.is_some() {
             self.panes.measured.push(pane);
         }
         let extent = heights.extent(gap) as f32;
@@ -199,6 +241,9 @@ impl Host {
             changed: None,
             settled: false,
             gap,
+            gap_across,
+            grid: spec.grid,
+            share: None,
             measured_across: None,
             widened_for: None,
             trim: false,
@@ -239,7 +284,7 @@ impl Host {
         if let Some(rows) = &mut self.panes[pane].rows {
             (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
             rows.keep_items = spec.keep_items;
-            rows.sticky = spec.sticky;
+            (rows.grid, rows.sticky) = (spec.grid, spec.sticky);
             rows.pinned_for = None;
         }
         if has_fixed_heights {
@@ -266,6 +311,8 @@ impl Host {
         let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
         let is_measured = rows.heights.is_measured();
         let height = (!is_measured).then_some(height);
+        let cell = rows.share.map(|share| (share, rows.heights.span_of(shows)));
+        let breadth = cell.map(|(share, span)| share.breadth_of(span));
         let goes_both_ways = self.panes[pane].across.is_some();
         self.restyle_draft(node, |style| {
             make_absolute(style, axis);
@@ -278,6 +325,10 @@ impl Host {
                 style.set(end, Length::Auto);
                 style.set(least, Length::Fraction(1.0));
             }
+            if let Some(breadth) = breadth {
+                style.set(sides_across(axis).0, Length::Auto);
+                give_length(style, axis.other(), breadth);
+            }
             match (height, style.length(length_along(axis))) {
                 (Some(height), _) => give_length(style, axis, height),
                 (None, Length::Fraction(_)) => style.set(length_along(axis), Length::Auto),
@@ -288,12 +339,13 @@ impl Host {
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));
         self.panes.mounting = None;
-        self.nodes.lifts[node] = along(axis, lift);
+        self.nodes.lifts[node] = lifted(axis, lift, cell);
         self.pending.layout = true;
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.mounted.push(Row {
                 height,
+                breadth,
                 node,
                 index_signal: index,
                 shown_index: shows,
@@ -318,20 +370,24 @@ impl Host {
         if heights == rows.heights {
             return;
         }
+        if count < old_count {
+            rows.trim = true;
+            self.pending.regions = true;
+        }
         if rows.heights.goes_on_as(&heights) {
             if rows.heights.is_of_as_many_as(&heights) {
                 return;
             }
             rows.heights.go_on_as(&heights);
         } else {
-            if heights.is_measured() && !self.panes.measured.contains(&pane) {
+            let depends_on_layout = heights.is_measured() || heights.is_grid();
+            if depends_on_layout && !self.panes.measured.contains(&pane) {
                 self.panes.measured.push(pane);
             }
             rows.heights = heights;
-        }
-        if count < old_count {
-            rows.trim = true;
-            self.pending.regions = true;
+            if let Some((share, grid)) = rows.share.take().zip(rows.grid) {
+                (grid.fit)(self, pane, share.breadth);
+            }
         }
         self.resize_spacer(pane);
     }
@@ -402,9 +458,10 @@ impl Host {
         let (least, most) = self.scroll_range(index, &pane.way, glide::MOUNT_WINDOW);
         let bar = f64::from(pane.way.content_insets[0]);
         let Range { start, end } = self.rows_within(index, 0.0)?;
-        let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
+        let overscan = OVERSCAN_ROWS * rows.heights.columns();
+        let last = (end.saturating_add(overscan)).min(rows.heights.count());
         Some(RowsNearSight {
-            first: start.saturating_sub(OVERSCAN_ROWS).min(last),
+            first: start.saturating_sub(overscan).min(last),
             last,
             tops: [least - above, most - above + bar],
         })
@@ -483,10 +540,9 @@ impl Host {
             let measured = rows.heights.is_measured();
             let comes_with_the_list = rows.mounted.is_empty();
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
-                let kind = rows.kind_of(shows);
-                let is_alike = |slot: &usize| rows.mounted[*slot].kind == kind;
-                let alike = scratch.free.iter().rposition(is_alike);
-                match alike.map(|at| scratch.free.swap_remove(at)) {
+                let is_any_free = !scratch.free.is_empty();
+                let free = is_any_free.then(|| rows.free_for(shows, &scratch.free));
+                match free.flatten().map(|at| scratch.free.swap_remove(at)) {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
                         (row.shown_index, row.key, row.origin) = (shows, None, None);
@@ -541,9 +597,11 @@ impl Host {
     fn place_moved_rows(&mut self) {
         let mut placements = std::mem::take(&mut self.lists.scratch.placements);
         for placement in placements.drain(..) {
-            let RowPlacement { node, lift, length } = placement;
-            if let Some((axis, length)) = length {
-                self.set_length_along(node, axis, length);
+            let RowPlacement { node, lift, size } = placement;
+            for (axis, length) in BOTH_AXES.into_iter().zip(size) {
+                if let Some(length) = length {
+                    self.set_length_along(node, axis, length);
+                }
             }
             if self.nodes.lifts[node] != lift {
                 self.nodes.lifts[node] = lift;
@@ -571,10 +629,15 @@ fn binding_of_rows(
     })
 }
 
-fn along(axis: Axis, lift: f32) -> [f32; 2] {
+fn lifted(axis: Axis, along: f32, cell: Option<(Share, Span)>) -> [f32; 2] {
+    let across = cell.map_or(0.0, |(share, span)| share.start_of(span));
+    on_both_sides(axis, along, across)
+}
+
+fn on_both_sides<T>(axis: Axis, along: T, across: T) -> [T; 2] {
     match axis {
-        Axis::Horizontal => [lift, 0.0],
-        Axis::Vertical => [0.0, lift],
+        Axis::Horizontal => [along, across],
+        Axis::Vertical => [across, along],
     }
 }
 

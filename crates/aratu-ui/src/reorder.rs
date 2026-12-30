@@ -15,7 +15,7 @@ use crate::element::lists::overlay;
 use crate::element_ref::{ElementRef, element_ref};
 use crate::host::gestures::pans::PanAxis;
 use crate::host::gestures::touched::HitTest;
-use crate::host::row_places::{are_side_by_side, axis_of, runs_against_the_app};
+use crate::host::row_places::{are_side_by_side, flow_of, runs_against_the_app};
 use crate::{Element, Phrase, Spring, is_right_to_left};
 use carrier::{Carrier, ListOfRows};
 use words::Move;
@@ -64,10 +64,14 @@ impl Element {
         let Some(row) = context::<RowHandle>() else {
             return self;
         };
-        let axis = match axis_of(row.list.element) {
-            _ if row.carrier.ways_out.is_some() => PanAxis::Any,
-            Some(Axis::Horizontal) => PanAxis::Horizontal,
-            _ => PanAxis::Vertical,
+        let flow = flow_of(row.list.element);
+        let is_grid = flow.is_some_and(|flow| flow.is_grid);
+        let axis = if is_grid || row.carrier.ways_out.is_some() {
+            PanAxis::Any
+        } else if flow.is_some_and(|flow| flow.axis == Axis::Horizontal) {
+            PanAxis::Horizontal
+        } else {
+            PanAxis::Vertical
         };
         self.on_pan(axis, move |pan| row.carrier.take(&row.list, row.index, pan))
     }

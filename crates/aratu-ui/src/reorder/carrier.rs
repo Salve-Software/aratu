@@ -19,7 +19,7 @@ use crate::element_ref::{ElementRef, element_ref};
 use crate::host::gestures::pans::{Pan, PanPhase, pass_pan};
 use crate::host::nodes::NodeRef;
 use crate::host::row_places::{
-    Ground, UnderCopy, axis_of, ground_of, index_to_enter, keep_mounted, key_at, row_of, under_copy,
+    Ground, UnderCopy, flow_of, ground_of, index_to_enter, keep_mounted, key_at, row_of, under_copy,
 };
 use crate::{Element, Spring};
 
@@ -215,8 +215,8 @@ impl Carrier {
             index: index.get_untracked(),
         };
         let key = key_at(list.element, spot.index)?;
-        let axis = axis_of(list.element)?;
-        let goes_anywhere = self.ways_out.is_some();
+        let flow = flow_of(list.element)?;
+        let goes_anywhere = self.ways_out.is_some() || flow.is_grid;
         let dragged = list.copy.target()?;
         let [x, y] = pass_pan(row, dragged)?;
         let from = [ground.row.x, ground.row.y];
@@ -234,7 +234,7 @@ impl Carrier {
             grip: [x - from[0], y - from[1]],
             dragged,
             key,
-            goes: [Axis::Horizontal, Axis::Vertical].map(|way| goes_anywhere || way == axis),
+            goes: [Axis::Horizontal, Axis::Vertical].map(|way| goes_anywhere || way == flow.axis),
         };
         batch(|| {
             self.held.set(Some(held));

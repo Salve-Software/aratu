@@ -316,13 +316,15 @@ one on a tab do so by themselves.
 - `one_of<T: Clone + PartialEq>(state: ~T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
 - `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
-- `.headers(is_header: impl Fn(usize) -> bool)`: Tells which rows are headers, for `sticky_headers`. All rows are asked for whenever the list changes, each with an index that is there.
+- `.headers(is_header: impl Fn(usize) -> bool)`: Tells which rows are headers, for `sticky_headers`. Each takes a whole line of a list that has `columns`. All rows are asked for whenever the list changes.
 - `.sticky_headers()`: Keeps the last of the `headers` that went by at the top of the list, until the next one comes.
 - `.anchored(anchor: ~Option<Anchor>)`: Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
 - `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes. The row of an item that went reads nothing more, so that `items[index.get()]` needs no check.
 - `.kinds<K: Hash>(kind: impl Fn(usize) -> K)`: Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is used again for others of its kind only, so that what is in it does not have to be built again.
 - `.scroll_indicator(color: Rgba)`: Shows a scroll indicator while the content scrolls.
 - `.scroll_indicator_across(color: Rgba)`: Shows one for the other way of a `both_ways`, while its content goes that way.
+- `.columns(columns: ~usize)`: Shows the rows of a list side by side, this many in a line, as the cells of a grid. A `gap` is on all sides of them, and a line is as tall as the tallest cell in it.
+- `.columns_at_least(points: f32)`: Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet and on a phone that is turned.
 - `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.

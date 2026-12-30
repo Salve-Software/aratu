@@ -18,6 +18,7 @@ const KEY_SEARCH_WINDOW: usize = 512;
 pub(super) struct RowOrigin {
     index: usize,
     offset: f64,
+    across: f32,
 }
 
 pub(super) struct ListChange {
@@ -43,8 +44,9 @@ impl ListView {
 #[derive(Clone, Copy)]
 struct MatchedRow {
     node: usize,
-    origin: RowOrigin,
     index: usize,
+    before: usize,
+    offset: f64,
 }
 
 pub(super) type KnownKey = (Option<u64>, usize);
@@ -135,7 +137,7 @@ pub(super) fn refresh_keys() {
 fn longest_increasing(rows: &[MatchedRow]) -> Vec<usize> {
     let mut best: Vec<(usize, Option<usize>)> = Vec::with_capacity(rows.len());
     for (at, row) in rows.iter().enumerate() {
-        let before = (0..at).filter(|other| rows[*other].origin.index < row.origin.index);
+        let before = (0..at).filter(|other| rows[*other].before < row.before);
         let before = before.max_by_key(|other| best[*other].0);
         best.push((before.map_or(1, |other| best[other].0 + 1), before));
     }
@@ -207,9 +209,11 @@ impl Host {
                     changed.removed.push(row);
                     continue;
                 };
+                let lift = self.nodes.lifts[row.node];
                 row.origin.get_or_insert(RowOrigin {
                     index: row.shown_index,
-                    offset: f64::from(self.nodes.lifts[row.node][axis as usize]) + base,
+                    offset: f64::from(lift[axis as usize]) + base,
+                    across: lift[axis.other() as usize],
                 });
                 if row.shown_index != index {
                     update.moved.push((row.index_signal, index));
@@ -239,10 +243,12 @@ impl Host {
     fn matched_rows(&self, pane: usize) -> Vec<MatchedRow> {
         let rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
         let matched = rows.filter_map(|row| {
+            let origin = row.origin?;
             Some(MatchedRow {
                 node: row.node,
-                origin: row.origin?,
                 index: row.shown_index,
+                before: origin.index,
+                offset: origin.offset,
             })
         });
         let mut matched: Vec<MatchedRow> = matched.collect();
@@ -317,9 +323,9 @@ impl Host {
             .map(|at| matched[at])
             .collect();
         let now = |row: &MatchedRow| rows.heights.offset(row.index, rows.gap);
-        let in_place = |row: &MatchedRow| from + now(row) - row.origin.offset;
+        let in_place = |row: &MatchedRow| from + now(row) - row.offset;
         match (
-            anchors.iter().rfind(|row| row.origin.offset <= anchor),
+            anchors.iter().rfind(|row| row.offset <= anchor),
             anchors.first(),
         ) {
             (Some(row), _) => in_place(row),
@@ -353,7 +359,7 @@ impl Host {
             let (spacer, unshifted) = (rows.spacer, to - from - shifted);
             let offset = |row: &MatchedRow| {
                 let now = rows.heights.offset(row.index, rows.gap) - to;
-                (row.origin.offset - from - now) as f32
+                (row.offset - from - now) as f32
             };
             let offsets: Vec<f32> = matched.iter().map(offset).collect();
             let anchors = longest_increasing(&matched);
@@ -361,17 +367,21 @@ impl Host {
                 let animated = self.exits.layout_animations.get(&node);
                 animated.map_or(0.0, |animated| animated.current_offset(axis))
             };
+            let is_grid = rows.heights.columns() > 1;
             let along = |index: usize| {
+                if is_grid {
+                    return None;
+                }
                 let after = anchors.partition_point(|at| matched[*at].index < index);
                 let next = match (after.checked_sub(1), anchors.get(after)) {
                     (Some(last), None) => {
                         let last = anchors[last];
                         let row = &matched[last];
-                        (row.origin.index + index - row.index < count).then_some(last)
+                        (row.before + index - row.index < count).then_some(last)
                     }
                     (None, Some(next)) => {
                         let row = &matched[*next];
-                        (row.origin.index + index >= row.index).then_some(*next)
+                        (row.before + index >= row.index).then_some(*next)
                     }
                     _ => None,
                 };
@@ -381,16 +391,20 @@ impl Host {
             for row in &rows.mounted {
                 let own = matched.iter().position(|matched| matched.node == row.node);
                 if let Some(offset) = own.map(|at| offsets[at]) {
-                    going.push((row.node, Some(offset)));
+                    going.push((row.node, axis, Some(offset)));
                 } else {
                     let own = current(row.node);
-                    going.push((row.node, along(row.shown_index).map(|offset| offset - own)));
+                    let offset = along(row.shown_index).map(|offset| offset - own);
+                    going.push((row.node, axis, offset));
                 }
             }
             for row in &mut rows.mounted {
-                row.origin = None;
+                let origin = row.origin.take().filter(|_| is_grid);
+                let now = self.nodes.lifts[row.node][axis.other() as usize];
+                let aside = origin.map(|origin| Some(origin.across - now));
+                going.extend(aside.map(|offset| (row.node, axis.other(), offset)));
             }
-            for (node, offset) in going {
+            for (node, axis, offset) in going {
                 self.animate_row(node, axis, offset);
             }
             if unshifted != 0.0 {

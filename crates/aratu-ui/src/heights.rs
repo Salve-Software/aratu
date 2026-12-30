@@ -1,16 +1,19 @@
-//! The heights and offsets of the rows of a list, and which of them are headers.
+//! The heights and offsets of the rows of a list. Each has a line of its own, or shares one with others.
 
+pub(crate) mod cells;
 pub(crate) mod measured;
 mod of_lines;
 
 use std::rc::Rc;
 
+use cells::{Cells, Columns, Span};
 use measured::MeasuredHeights;
 use of_lines::LineHeights;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Heights {
     lines: LineHeights,
+    cells: Option<Box<Cells>>,
     headers: Option<Rc<[usize]>>,
 }
 
@@ -27,20 +30,55 @@ impl Heights {
         Self::of(LineHeights::Measured(MeasuredHeights::new(count, estimate)))
     }
 
+    pub(crate) fn unknown(count: usize) -> Self {
+        Self::of(LineHeights::Measured(MeasuredHeights::unknown(count)))
+    }
+
     fn of(lines: LineHeights) -> Self {
         Self {
             lines,
+            cells: None,
             headers: None,
         }
     }
 
+    pub(crate) fn in_columns(mut self, columns: Columns) -> Self {
+        self.cells = Some(Box::new(Cells::new(&self.lines, columns)));
+        self.divide();
+        self
+    }
+
     pub(crate) fn with_headers(mut self, headers: Rc<[usize]>) -> Self {
         self.headers = Some(headers);
+        self.divide();
         self
+    }
+
+    fn divide(&mut self) {
+        if let Some(cells) = &mut self.cells {
+            cells.divide(self.headers.as_deref().unwrap_or_default(), &mut self.lines);
+        }
     }
 
     pub(crate) fn headers(&self) -> &[usize] {
         self.headers.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) fn is_grid(&self) -> bool {
+        self.cells.is_some()
+    }
+
+    pub(crate) fn columns(&self) -> usize {
+        self.cells.as_ref().map_or(1, |cells| cells.columns)
+    }
+
+    pub(crate) fn fit(&mut self, breadth: f32, gap: f32) -> bool {
+        let cells = self.cells.as_mut();
+        let is_other = cells.is_some_and(|cells| cells.fit(breadth, gap));
+        if is_other {
+            self.divide();
+        }
+        is_other
     }
 
     pub(crate) fn is_measured(&self) -> bool {
@@ -55,7 +93,8 @@ impl Heights {
     }
 
     pub(crate) fn goes_on_as(&self, new: &Self) -> bool {
-        self.is_measured() && new.is_measured()
+        let asked = |heights: &Self| heights.cells.as_ref().map(|cells| cells.asked);
+        self.is_measured() && new.is_measured() && asked(self) == asked(new)
     }
 
     pub(crate) fn is_of_as_many_as(&self, new: &Self) -> bool {
@@ -63,39 +102,68 @@ impl Heights {
     }
 
     pub(crate) fn go_on_as(&mut self, new: &Self) {
-        self.headers.clone_from(&new.headers);
+        let lines = self.take_rows_of(Some(new));
         if let Some(measured) = self.measured_lines() {
-            measured.resize(new.count());
+            measured.resize(lines);
         }
+    }
+
+    fn take_rows_of(&mut self, new: Option<&Self>) -> usize {
+        let Some(new) = new else {
+            return self.lines.count();
+        };
+        self.headers.clone_from(&new.headers);
+        let Some((cells, new)) = self.cells.as_mut().zip(new.cells.as_ref()) else {
+            return new.count();
+        };
+        let headers = self.headers.as_deref().unwrap_or_default();
+        (cells.methods.take_cells_of)(cells, new, headers)
     }
 
     // What was measured goes with the rows that were kept, each with its place before and now.
     pub(crate) fn remap_measured(&mut self, new: Option<&Self>, kept: &[(usize, usize)]) {
-        let count = new.map_or(self.count(), Self::count);
-        if let Some(new) = new {
-            self.headers.clone_from(&new.headers);
+        if let Some(cells) = &self.cells {
+            return (cells.methods.remap_measured)(self, new, kept);
         }
+        let count = self.take_rows_of(new);
         if let Some(measured) = self.measured_lines() {
             *measured = measured.remapped(count, kept);
         }
     }
 
     pub(crate) fn count(&self) -> usize {
-        self.lines.count()
+        match &self.cells {
+            None => self.lines.count(),
+            Some(cells) => cells.count(),
+        }
+    }
+
+    pub(crate) fn line_of(&self, index: usize) -> usize {
+        match &self.cells {
+            None => index,
+            Some(cells) => (cells.methods.place_of)(cells, self.headers(), index).0,
+        }
+    }
+
+    pub(crate) fn span_of(&self, index: usize) -> Span {
+        match &self.cells {
+            None => Span::WholeLine,
+            Some(cells) => (cells.methods.place_of)(cells, self.headers(), index).1,
+        }
     }
 
     pub(crate) fn height(&self, index: usize) -> f32 {
-        self.lines.height(index)
+        self.lines.height(self.line_of(index))
     }
 
     pub(crate) fn offset(&self, index: usize, gap: f32) -> f64 {
-        self.lines.offset(index, gap)
+        self.lines.offset(self.line_of(index), gap)
     }
 
     // Returns where a row starts after `base`, and its height, in whole pixels. A row ends where the
     // next one starts, so rows of 48.3 pixels are not all as tall.
     pub(crate) fn place(&self, index: usize, gap: f32, base: f64, scale: f32) -> (f32, f32) {
-        self.lines.place(index, gap, base, scale)
+        self.lines.place(self.line_of(index), gap, base, scale)
     }
 
     pub(crate) fn extent(&self, gap: f32) -> f64 {
@@ -103,7 +171,11 @@ impl Heights {
     }
 
     pub(crate) fn visible(&self, top: f64, bottom: f64, gap: f32) -> (usize, usize) {
-        self.lines.visible(top, bottom, gap)
+        let lines = self.lines.visible(top, bottom, gap);
+        match &self.cells {
+            None => lines,
+            Some(cells) => (cells.methods.in_lines)(cells, self.headers(), lines),
+        }
     }
 }
 

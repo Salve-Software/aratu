@@ -20,7 +20,11 @@ impl Host {
         let Some(across) = self.breadth_of_rows(index) else {
             return;
         };
-        let ends_of_copies = self.ends_of_copies(index);
+        let grid = self.panes[index].rows.as_ref().and_then(|rows| rows.grid);
+        if let Some(grid) = grid {
+            (grid.fit)(self, index, across);
+        }
+        let ends_elsewhere = self.ends_of_lines_and_copies(index);
         let pane = &mut self.panes[index];
         let (depth, axis) = (pane.anchor_depth(), pane.way.axis);
         let Some(rows) = &mut pane.rows else {
@@ -40,12 +44,16 @@ impl Host {
             heights.clear();
         }
         let count = heights.count();
-        let ends = rows.mounted.iter().filter_map(|row| {
+        let own_lines = rows.mounted.iter().filter(|_| grid.is_none());
+        let ends = own_lines.filter_map(|row| {
             let end = self.nodes.end_along(row.node, axis)?;
-            Some((row.shown_index, end))
+            (row.shown_index < count).then_some((row.shown_index, end))
         });
-        for (row, end) in ends.chain(ends_of_copies) {
-            changed |= row < count && heights.set(row, end);
+        for (row, end) in ends {
+            changed |= heights.set(row, end);
+        }
+        for (line, end) in ends_elsewhere {
+            changed |= line < count && heights.set(line, end);
         }
         if changed {
             if anchor >= 0.0 && anchored_row < heights.count() {
@@ -57,10 +65,13 @@ impl Host {
         }
     }
 
-    fn ends_of_copies(&self, index: usize) -> Vec<(usize, f32)> {
+    fn ends_of_lines_and_copies(&self, index: usize) -> Vec<(usize, f32)> {
         let rows = self.panes[index].rows.as_ref();
         let measured = rows.filter(|rows| rows.heights.is_measured());
         let mut ends = Vec::new();
+        if let Some(grid) = measured.and_then(|rows| rows.grid) {
+            (grid.tell_ends_of_lines)(self, index, &mut ends);
+        }
         if let Some(sticky) = measured.and_then(|rows| rows.sticky) {
             (sticky.tell_ends_of_copies)(self, index, &mut ends);
         }

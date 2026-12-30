@@ -16,6 +16,8 @@ use crate::back::WayBack;
 use crate::element_ref::ElementRef;
 use crate::headless::device::is_iphone;
 use crate::heights::Heights;
+use crate::heights::cells::Columns;
+use crate::host::cells::Grid;
 use crate::host::edge_watch::{Edge, EdgeWatch};
 use crate::host::pinned::Sticky;
 use crate::{Insets, IntoItems};
@@ -133,6 +135,7 @@ pub(crate) struct RowSpec {
     pub(crate) kinds: Option<Keys>,
     pub(crate) keep_items: bool,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
+    pub(crate) grid: Option<&'static Grid>,
     pub(crate) sticky: Option<&'static Sticky>,
     pub(crate) anchor: Prop<Option<Anchor>>,
     pub(crate) reordered: Option<ElementRef>,
@@ -278,6 +281,7 @@ pub(crate) fn virtualized<T: 'static>(
             kinds: None,
             keep_items: false,
             build: Rc::new(row),
+            grid: None,
             sticky: None,
             anchor: Prop::Fixed(None),
             reordered: None,
@@ -310,8 +314,8 @@ impl Element {
         self
     }
 
-    /// Tells which rows are headers, for `sticky_headers`. All rows are asked for whenever the list
-    /// changes, each with an index that is there.
+    /// Tells which rows are headers, for `sticky_headers`. Each takes a whole line of a list that has
+    /// `columns`. All rows are asked for whenever the list changes.
     pub fn headers(self, is_header: impl Fn(usize) -> bool + 'static) -> Self {
         self.with_rows("headers", |rows| {
             let is_header = Rc::new(is_header);
@@ -365,6 +369,42 @@ impl Element {
     pub fn scroll_indicator_across(self, color: Rgba) -> Self {
         self.with_scroll("scroll_indicator_across", |scroll| {
             scroll.indicator_across = Some(color);
+        })
+    }
+
+    /// Shows the rows of a list side by side, this many in a line, as the cells of a grid. A `gap` is on
+    /// all sides of them, and a line is as tall as the tallest cell in it.
+    pub fn columns<Kind>(self, columns: impl IntoProp<usize, Kind>) -> Self {
+        let columns = columns.into_prop().0;
+        self.in_lines(
+            "columns",
+            match columns {
+                Prop::Fixed(columns) => Prop::Fixed(Columns::Number(columns)),
+                Prop::Reactive(read) => Prop::Reactive(Box::new(move || Columns::Number(read()))),
+            },
+        )
+    }
+
+    /// Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet
+    /// and on a phone that is turned.
+    pub fn columns_at_least(self, points: f32) -> Self {
+        assert!(points > 0.0, "a column is wider than nothing");
+        self.in_lines("columns_at_least", Prop::Fixed(Columns::AtLeast(points)))
+    }
+
+    fn in_lines(self, method: &str, columns: Prop<Columns>) -> Self {
+        self.with_rows(method, |rows| {
+            rows.grid = Some(&Grid::OF_COLUMNS);
+            match columns {
+                Prop::Fixed(columns) => {
+                    rows.change_heights(move |heights| heights.in_columns(columns));
+                }
+                Prop::Reactive(columns) => {
+                    let heights = rows.take_heights().reader();
+                    let heights = move || heights().in_columns(columns());
+                    rows.heights = Prop::Reactive(Box::new(heights));
+                }
+            }
         })
     }
 

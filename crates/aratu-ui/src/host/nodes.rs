@@ -261,12 +261,10 @@ impl Host {
 
     pub(super) fn set_layout_style(&mut self, node: usize, style: Style) {
         if self.nodes.tree.style(node) != style {
-            let gap = style.gaps()[style.direction as usize].max(0.0);
             if let Some(pane) = self.panes.of_node.get(node)
                 && let Some(rows) = &mut self.panes[pane].rows
-                && rows.gap != gap
+                && rows.take_gaps(&style)
             {
-                rows.gap = gap;
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);

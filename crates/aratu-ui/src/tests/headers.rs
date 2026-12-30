@@ -1,4 +1,4 @@
-//! Headers of lists that change, at the top while their rows go by.
+//! Headers of lists that change: at the top while their rows go by, and across the columns of a grid.
 
 use crate::{Element, Headless, Signal, column, list, list_of, measured_list, row, signal, text};
 
@@ -159,4 +159,35 @@ fn which_rows_are_headers_may_change() {
     app.settle();
     assert_eq!(place(&app, "Row 10"), None);
     assert_eq!(place(&app, "Row 16"), Some([0.0, 30.0]));
+}
+
+#[test]
+fn headers_take_whole_lines_of_a_grid_and_stay_at_the_top_of_it() {
+    let (entries, position) = (signal(sections(&[7, 100, 5])), signal(0.0));
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        shown(entries, position).columns(3).gap(6.0)
+    });
+    app.settle();
+    let item = |line: usize, column: usize| {
+        let top = HEAD + 6.0 + line as f32 * (ITEM + 6.0);
+        Some([column as f32 * 102.0, top, 96.0, ITEM])
+    };
+    assert_eq!(frame(&app, "Item 0"), item(0, 0));
+    assert_eq!(frame(&app, "Item 2"), item(0, 2));
+    assert_eq!(frame(&app, "Item 6"), item(2, 0));
+    let section = HEAD + 3.0 * (ITEM + 6.0) + 6.0;
+    let next = frame(&app, "Section 1").expect("the next header");
+    assert_eq!((next[0], next[1]), (0.0, section));
+    let below = section + HEAD + 6.0;
+    assert_eq!(frame(&app, "Item 1000"), Some([0.0, below, 96.0, ITEM]));
+
+    scroll(&mut app, position, 700.0);
+    assert_eq!(place(&app, "Section 1"), Some([0.0, HEAD]));
+    entries.update(|entries| entries.insert(1, Entry::Item(500)));
+    entries.update(|entries| entries.insert(1, Entry::Item(501)));
+    app.settle();
+    assert_eq!(place(&app, "Section 1"), Some([0.0, HEAD]));
+    scroll(&mut app, position, f64::MAX);
+    let last = frame(&app, "Item 2004").expect("the last one");
+    assert_eq!(last, [102.0, 400.0 - ITEM, 96.0, ITEM]);
 }
