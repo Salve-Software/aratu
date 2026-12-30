@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-29, amended 2026-12-30
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -56,6 +56,11 @@ there it does not wait (version 1.1): before, a change in the last 0.2 s was los
 The app may be open behind another one. Its own thread does the work then, with the database that it has open and the
 signals that it shows, and no second thread writes to the same places. A job keeps the process of an Android app awake
 meanwhile.
+
+An app that opens in the middle of the work is on another thread than that. What is `persisted` is one file with all
+the values, and each thread had them as they were when it began: the one that wrote last took back what the other had
+changed. Now both have the same ones (version 1.2), and a signal of the app still shows what it had until the app is
+opened again.
 
 ### In sight it is a message, and out of sight it is work
 
