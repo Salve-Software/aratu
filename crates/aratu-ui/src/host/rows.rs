@@ -62,7 +62,7 @@ pub(super) struct Row {
 pub(super) struct RowsNearSight {
     pub(super) first: usize,
     pub(super) last: usize,
-    topmost: (usize, usize),
+    topmost: Option<(usize, usize)>,
 }
 
 struct RowPlacement {
@@ -102,6 +102,37 @@ impl Rows {
             }
         }
         in_order
+    }
+
+    fn find_free(&self, near: Range<usize>, scratch: &mut RowScratch) {
+        scratch.covered.clear();
+        scratch.covered.resize(near.len(), false);
+        scratch.free.clear();
+        for (slot, row) in self.mounted.iter().enumerate() {
+            let shows = row.shown_index;
+            if near.contains(&shows) && row.kind == self.kind_of(shows) {
+                scratch.covered[shows - near.start] = true;
+            } else if self.held != Some(row.index_signal) {
+                scratch.free.push(slot);
+            }
+        }
+    }
+
+    fn place(
+        &mut self,
+        slot: usize,
+        (axis, base, scale): (Axis, f64, f32),
+        lifts: &[[f32; 2]],
+    ) -> Option<RowPlacement> {
+        let row = &mut self.mounted[slot];
+        let (lift, height) = (self.heights).place(row.shown_index, self.gap, base, scale);
+        let length = row.height.and_then(|before| {
+            row.height = Some(height);
+            (height != before).then_some((axis, height))
+        });
+        let (node, lift) = (row.node, along(axis, lift));
+        let is_new = lifts[node] != lift || length.is_some();
+        is_new.then_some(RowPlacement { node, lift, length })
     }
 
     fn take_out(&mut self, slots: &mut Vec<usize>) -> impl Iterator<Item = (usize, Scope)> {
@@ -367,13 +398,14 @@ impl Host {
         }
         let (least, most) = self.scroll_range(index, &pane.way, glide::MOUNT_WINDOW);
         let bar = f64::from(pane.way.content_insets[0]);
-        let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
         let Range { start, end } = self.rows_within(index, 0.0)?;
         let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
+        let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
+        let topmost = || (at_top(least - above), at_top(most - above + bar));
         Some(RowsNearSight {
             first: start.saturating_sub(OVERSCAN_ROWS).min(last),
             last,
-            topmost: (at_top(least - above), at_top(most - above + bar)),
+            topmost: rows.headers.is_some().then(topmost),
         })
     }
 
@@ -423,13 +455,15 @@ impl Host {
                 continue;
             };
             let rebase = (pane.way.scrolled - pane.way.base).abs() > MAX_LOCAL_OFFSET;
-            let settled = (first, last) == rows.window && !rebase;
-            rows.window = (first, last);
+            let before = std::mem::replace(&mut rows.window, (first, last));
+            let settled = (first, last) == before && !rebase;
             if rebase {
                 pane.way.base = rows.heights.offset(first, rows.gap);
                 self.place_again(index);
             }
-            self.update_pinned(index, topmost, wanted);
+            if let Some(topmost) = topmost {
+                self.update_pinned(index, topmost, wanted);
+            }
             if settled {
                 continue;
             }
@@ -438,21 +472,13 @@ impl Host {
                 continue;
             };
 
-            let inside = |shows: usize| (first..last).contains(&shows);
             let scratch = &mut self.lists.scratch;
-            scratch.covered.clear();
-            scratch.covered.resize(last - first, false);
-            scratch.free.clear();
-            for (slot, row) in rows.mounted.iter().enumerate() {
-                if inside(row.shown_index) && row.kind == rows.kind_of(row.shown_index) {
-                    scratch.covered[row.shown_index - first] = true;
-                } else if rows.held != Some(row.index_signal) {
-                    scratch.free.push(slot);
-                }
-            }
+            rows.find_free(first..last, scratch);
             if rows.keep_items {
                 strays.extend(rows.take_out(&mut scratch.free));
             }
+            let origin = (pane.way.axis, pane.way.base, self.view.2);
+            let have_all_moved = before == (0, 0) || rebase;
             let measured = matches!(rows.heights, Heights::Measured(_));
             let comes_with_the_list = rows.mounted.is_empty();
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
@@ -472,6 +498,10 @@ impl Host {
                         }
                         wanted.push(DeferredWork::Index(row.index_signal, shows));
                         self.pending.layout |= measured;
+                        if !have_all_moved {
+                            let placement = rows.place(slot, origin, &self.nodes.lifts);
+                            scratch.placements.extend(placement);
+                        }
                     }
                     None => wanted.push(DeferredWork::Row {
                         pane: index,
@@ -484,7 +514,14 @@ impl Host {
                 }
             }
             strays.extend(rows.take_strays(first..last));
-            self.place_rows_of(index);
+            let moved = 0..if have_all_moved {
+                rows.mounted.len()
+            } else {
+                0
+            };
+            for slot in moved {
+                (scratch.placements).extend(rows.place(slot, origin, &self.nodes.lifts));
+            }
         }
         self.place_moved_rows();
         let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
@@ -498,27 +535,6 @@ impl Host {
             ended.push(DeferredWork::Dispose(scope));
         }
         wanted.splice(0..0, ended);
-    }
-
-    fn place_rows_of(&mut self, index: usize) {
-        let (pane, scale) = (&mut self.panes.all[index], self.view.2);
-        let (axis, base) = (pane.way.axis, pane.way.base);
-        let Some(rows) = &mut pane.rows else {
-            return;
-        };
-        let (heights, gap) = (&rows.heights, rows.gap);
-        let placements = &mut self.lists.scratch.placements;
-        for row in &mut rows.mounted {
-            let (lift, height) = heights.place(row.shown_index, gap, base, scale);
-            let length = row.height.and_then(|before| {
-                row.height = Some(height);
-                (height != before).then_some((axis, height))
-            });
-            let (node, lift) = (row.node, along(axis, lift));
-            if self.nodes.lifts[node] != lift || length.is_some() {
-                placements.push(RowPlacement { node, lift, length });
-            }
-        }
     }
 
     fn place_moved_rows(&mut self) {
