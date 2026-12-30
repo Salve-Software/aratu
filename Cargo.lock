@@ -261,6 +261,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-codes"
+version = "0.0.0-dev"
+
+[[package]]
 name = "aratu-components"
 version = "0.0.0-dev"
 dependencies = [

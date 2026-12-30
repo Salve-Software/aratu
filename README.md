@@ -293,6 +293,7 @@ small scenes and in the list.
 | `aratu-auth` | signing in with the browser of the system |
 | `aratu-biometrics` | the face, the finger or the code of who holds the phone |
 | `aratu-camera` | the camera, live and for photos |
+| `aratu-codes` | QR codes and bar codes, shown and read |
 | `aratu-geo` | a place on the earth, and how far one is from another |
 | `aratu-location` | where the phone is, once or as it moves |
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
