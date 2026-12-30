@@ -1,6 +1,8 @@
 //! The native views of the screen, each in a layer of its own.
 
-use aratu_scene::{Hit, HitArea, LayerId, Material, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{
+    Hit, HitArea, LayerId, Material, MaterialKind, QuadId, QuadStyle, Rect, Rgba, Scene,
+};
 use aratu_shell::{NativeView, view_of_material};
 use rustc_hash::FxHashMap;
 
@@ -48,7 +50,13 @@ impl MountedView {
     }
 
     fn is_interactive(&self) -> bool {
-        let is_interactive = |material: &MountedMaterial| material.shown.is_interactive;
+        let is_interactive = |material: &MountedMaterial| {
+            let is_glass = matches!(
+                material.shown.kind,
+                MaterialKind::Glass | MaterialKind::ClearGlass
+            );
+            is_glass && material.shown.is_interactive
+        };
         self.material.as_deref().is_some_and(is_interactive) && self.cover().is_none()
     }
 

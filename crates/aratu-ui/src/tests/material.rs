@@ -109,6 +109,8 @@ fn glass_that_answers_to_a_finger_is_found_under_its_words() {
     assert_eq!(taps.get(), 1);
     app.set_reduced_transparency(true);
     assert_eq!(found(&app, 30.0), None, "it is a color");
+    let app = open(|| column().child(bar().material(Material::BAR.interactive())));
+    assert_eq!(found(&app, 10.0), None, "a blur has nothing to show it");
 }
 
 #[cfg(target_vendor = "apple")]
