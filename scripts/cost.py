@@ -134,7 +134,10 @@ def counted(program, words):
     shutil.rmtree(dumps, ignore_errors=True)
     dumps.mkdir(parents=True)
     callgrind = ["valgrind", "--quiet", "--tool=callgrind", f"--callgrind-out-file={dumps}/out"]
-    run(*callgrind, program, *words, stdout=subprocess.DEVNULL)
+    # A large block always comes from the system, which empties it. One that was used before is emptied by the program,
+    # and changes elsewhere decide which of the two it is (ADR-0155).
+    memory = {**os.environ, "MALLOC_MMAP_THRESHOLD_": "131072"}
+    run(*callgrind, program, *words, stdout=subprocess.DEVNULL, env=memory)
     return dict(filter(None, (told(dump.read_text(errors="replace")) for dump in dumps.iterdir())))
 
 
