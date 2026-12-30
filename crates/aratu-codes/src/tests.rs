@@ -94,31 +94,86 @@ pub(crate) fn dark_modules(
     }
 }
 
+fn dark_bars(bars: &[bool], height: f32) -> impl Fn([f32; 2]) -> bool {
+    move |[x, y]| {
+        let x = x + bars.len() as f32 / 2.0;
+        let is_inside = (0.0..bars.len() as f32).contains(&x) && y.abs() < height / 2.0;
+        is_inside && bars[x as usize]
+    }
+}
+
 struct Sample {
     kind: CodeKind,
     text: &'static str,
     size: [usize; 2],
+    height_of_bars: f32,
 }
 
 const LINK: Sample = Sample {
     kind: CodeKind::Qr,
     text: "https://tide.example/harbors/7",
     size: [320, 240],
+    height_of_bars: 0.0,
 };
 const PAYMENT: Sample = Sample {
     kind: CodeKind::Qr,
     text: "00020126580014br.gov.bcb.pix0136123e4567-e12b-12d3-a456-426655440000\
            5204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D",
     size: [480, 400],
+    height_of_bars: 0.0,
 };
-const SAMPLES: [Sample; 2] = [LINK, PAYMENT];
-const ALL: [CodeKind; 1] = [CodeKind::Qr];
+const PRODUCT: Sample = Sample {
+    kind: CodeKind::Ean13,
+    text: "7891000100103",
+    size: [640, 480],
+    height_of_bars: 60.0,
+};
+const SMALL_PRODUCT: Sample = Sample {
+    kind: CodeKind::Ean8,
+    text: "96385074",
+    size: [480, 400],
+    height_of_bars: 50.0,
+};
+const PARCEL: Sample = Sample {
+    kind: CodeKind::Code128,
+    text: "BR12345678901X",
+    size: [900, 900],
+    height_of_bars: 60.0,
+};
+const BILL: Sample = Sample {
+    kind: CodeKind::Itf,
+    text: "00193373700000001000500940144816060680935031",
+    size: [1_760, 1_760],
+    height_of_bars: 51.0,
+};
+const SAMPLES: [Sample; 6] = [LINK, PAYMENT, PRODUCT, SMALL_PRODUCT, PARCEL, BILL];
+const ALL: [CodeKind; 5] = [
+    CodeKind::Qr,
+    CodeKind::Ean13,
+    CodeKind::Ean8,
+    CodeKind::Code128,
+    CodeKind::Itf,
+];
 
 impl Sample {
     fn picture(&self, look: Look, chance: &mut Chance) -> Picture {
-        let grid = QrGrid::new(self.text).expect("a code");
-        let is_dark = dark_modules(grid.size(), |module| grid.is_dark(module));
-        Picture::take(self.size, look, chance, is_dark)
+        if self.kind == CodeKind::Qr {
+            let grid = QrGrid::new(self.text).expect("a code");
+            Picture::take(
+                self.size,
+                look,
+                chance,
+                dark_modules(grid.size(), |place| grid.is_dark(place)),
+            )
+        } else {
+            let bars = bars(self.kind, self.text).expect("a code");
+            Picture::take(
+                self.size,
+                look,
+                chance,
+                dark_bars(&bars, self.height_of_bars),
+            )
+        }
     }
 
     fn is_read(&self, look: Look, chance: &mut Chance) -> bool {
@@ -159,6 +214,12 @@ fn nothing_is_read_where_there_is_no_code() {
             noise: 6.0,
             ..STRAIGHT
         };
+        let runs = (0..70).map(|run| (run % 2 == 0, 1 + chance.below(4)));
+        let stripes: Vec<bool> = runs
+            .flat_map(|(is_dark, run)| std::iter::repeat_n(is_dark, run))
+            .collect();
+        let picture = Picture::take([640, 480], look, &mut chance, dark_bars(&stripes, 60.0));
+        assert_eq!(read_luma(picture.luma(), &ALL), []);
         let dots: Vec<bool> = (0..90 * 90).map(|_| chance.below(2) == 0).collect();
         let is_dark = dark_modules(90, |[x, y]| dots[y * 90 + x]);
         let picture = Picture::take([480, 480], look, &mut chance, is_dark);

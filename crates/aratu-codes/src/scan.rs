@@ -43,6 +43,10 @@ impl<'a> Image<'a> {
         }
     }
 
+    pub(crate) fn size(self) -> Point {
+        [self.luma.width as f32, self.luma.height as f32]
+    }
+
     pub(crate) fn sample(self, [x, y]: Point) -> f32 {
         let Luma { width, height, .. } = self.luma;
         let x = (x - 0.5).clamp(0.0, width as f32 - 1.0);
@@ -126,6 +130,10 @@ impl Runs {
 
     pub(crate) fn is_dark(&self, run: usize) -> bool {
         self.begins_dark == run.is_multiple_of(2)
+    }
+
+    pub(crate) fn lengths(&self) -> impl Iterator<Item = f32> {
+        self.edges.array_windows().map(|[from, to]| to - from)
     }
 
     pub(crate) fn read(&mut self, image: Image, line: &[Brightness]) {

@@ -16,18 +16,27 @@ fn time_an_image() {
         blur: 0.3,
         ..STRAIGHT
     };
-    for (name, sample) in [("a link", LINK), ("a payment", PAYMENT)] {
+    for (name, sample) in [
+        ("a payment", PAYMENT),
+        ("a product", PRODUCT),
+        ("a bill", BILL),
+    ] {
         let sample = Sample {
             size: [1_280, 720],
             ..sample
         };
         let picture = sample.picture(look, &mut Chance::new(9));
-        let began = Instant::now();
-        let found: usize = (0..TIMES)
-            .map(|_| read_luma(picture.luma(), &ALL).len())
-            .sum();
-        let each = began.elapsed().as_secs_f64() * 1e3 / TIMES as f64;
-        println!("{name}: {each:.2} ms, {} found", found / TIMES);
+        for (kinds, which) in [(&ALL[..1], "QR"), (&ALL[1..], "bars"), (&ALL[..], "all")] {
+            let began = Instant::now();
+            let found: usize = (0..TIMES)
+                .map(|_| read_luma(picture.luma(), kinds).len())
+                .sum();
+            let each = began.elapsed().as_secs_f64() * 1e3 / TIMES as f64;
+            println!(
+                "{name}, looking for {which}: {each:.2} ms, {} found",
+                found / TIMES
+            );
+        }
     }
 }
 

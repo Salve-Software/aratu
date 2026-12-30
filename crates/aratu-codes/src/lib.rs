@@ -1,16 +1,29 @@
 //! QR codes and bar codes, which an app shows, and reads in photos and with its camera.
 
+mod bars;
 mod qr;
 mod scan;
 #[cfg(test)]
 mod tests;
 
+pub use bars::bars;
 pub use qr::QrGrid;
+
+// The bars of a larger photo are looked for once more at half its size.
+const LONGEST_SIDE_FOR_BARS: usize = 2_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CodeKind {
     /// The square one, of links and payments.
     Qr,
+    /// The 13 digits of a product in a shop. One with the 12 of North America has a zero before them.
+    Ean13,
+    /// The 8 digits of a small product.
+    Ean8,
+    /// Letters and digits, as on parcels and tickets.
+    Code128,
+    /// Interleaved 2 of 5: an even number of digits, as on boxes and on the bills of Brazil.
+    Itf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -56,6 +69,23 @@ impl<'a> Luma<'a> {
     fn row(&self, y: usize) -> &'a [u8] {
         &self.pixels[y * self.stride..][..self.width]
     }
+
+    fn halved(&self) -> (Vec<u8>, [usize; 2]) {
+        let size = [self.width / 2, self.height / 2];
+        let mut pixels = Vec::with_capacity(size[0] * size[1]);
+        for y in 0..size[1] {
+            let rows = [self.row(2 * y), self.row(2 * y + 1)].map(|row| row.as_chunks::<2>().0);
+            pixels.extend(rows[0].iter().zip(rows[1]).map(|(above, below)| {
+                let sum = above
+                    .iter()
+                    .chain(below)
+                    .map(|pixel| u16::from(*pixel))
+                    .sum::<u16>();
+                (sum / 4) as u8
+            }));
+        }
+        (pixels, size)
+    }
 }
 
 #[doc(hidden)]
@@ -65,6 +95,24 @@ pub fn read_luma(luma: Luma, kinds: &[CodeKind]) -> Vec<Code> {
     if kinds.contains(&CodeKind::Qr) {
         let texts = qr::find::find(image).into_iter();
         codes.extend(texts.map(|text| Code::new(CodeKind::Qr, text)));
+    }
+    if kinds.iter().any(|kind| *kind != CodeKind::Qr) {
+        let found = bars::find(image, kinds);
+        if found.is_empty() && luma.width.max(luma.height) > LONGEST_SIDE_FOR_BARS {
+            let (pixels, size) = luma.halved();
+            let without_qr: Vec<CodeKind> = kinds
+                .iter()
+                .copied()
+                .filter(|kind| *kind != CodeKind::Qr)
+                .collect();
+            let halved = Luma::new(&pixels, size, size[0]);
+            codes.extend(
+                halved
+                    .into_iter()
+                    .flat_map(|luma| read_luma(luma, &without_qr)),
+            );
+        }
+        codes.extend(found);
     }
     codes
 }
