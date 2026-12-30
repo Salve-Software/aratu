@@ -298,7 +298,11 @@ impl Host {
         if is_empty(visible) {
             return (pane.drawn_area != Some(Rect::default())).then(Rect::default);
         }
-        let moving = || pane.ways().filter(|way| way.travel.is_any());
+        let follows_bars = pane.end.is_some() && pane.way.content_insets != [0.0; 2];
+        let moving = || {
+            pane.ways()
+                .filter(|way| follows_bars || way.travel.is_any())
+        };
         let wanted = moving().fold(visible, |wanted, way| {
             let ahead = self.look.along(way.axis);
             stretched(wanted, way.axis, ahead, ahead)
