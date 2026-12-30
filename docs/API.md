@@ -300,6 +300,24 @@ list_of(jobs_of(stage), |job| job.id, job_card).reorderable_on(board, stage)
 An element that is a `drop_zone` of it takes what is let go over it, as a trash can does. What a finger
 holds a row over is `board.held_over()`, to light it up. `aratu docs board` has all of it.
 
+A grid is a list with `columns`, or with `columns_at_least(110.0)` for as many as fit, more on a tablet. All that
+a list does is for it too: only the cells near sight are built, they go to their new places as others come, and
+they are put in order when it is `reorderable`. A line is as tall as the tallest cell in it, and a photo is a
+square by `aspect_ratio(1.0)`:
+
+```rust
+list_of(photos, |photo| photo.id, photo_cell).columns_at_least(110.0).gap(3.0)
+```
+
+People by letter, messages by day and photos by month are one list, in which the headers are entries like the
+others. `headers` tells which ones they are. `sticky_headers` keeps the last one at the top, and in a grid each has
+a line for itself. `aratu docs album` has photos by month:
+
+```rust
+let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry::Month(_)));
+list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.

@@ -156,7 +156,8 @@ The goals beyond the phases:
   they leave (ADR-0027, ADR-0042)
 - [x] Rows put in order by holding and dragging them, or by a handle (ADR-0086)
 - [x] Rows that go from one list to another, as the cards of a board do, and zones that take them (ADR-0162)
-- [ ] Grids, of which only the cells near sight are there, and cells put in order by hand
+- [x] Grids, of which only the cells near sight are there, and cells put in order by hand (ADR-0163)
+- [x] Headers of any list, that stay at the top while the list changes and its rows are measured (ADR-0164)
 - [x] Drags that a list shares with what is around it, as a sheet that rests at several heights
   (ADR-0087)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)

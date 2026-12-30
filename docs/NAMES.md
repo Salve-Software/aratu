@@ -20,7 +20,7 @@ own is for what there is not.
 | `flex` | maxWidth: .infinity, layoutPriority | weight, Modifier.weight | Expanded, Flexible | flex, flex: 1 | flex-grow, flex: 1 | |
 | `shrink` | fixedSize | | | flexShrink | flex-shrink | |
 | `wrap` | FlowLayout | FlowRow, FlowColumn | Wrap | flexWrap | flex-wrap | |
-| | LazyVGrid, LazyHGrid, Grid, GridItem | LazyVerticalGrid, GridCells | GridView, SliverGrid | numColumns | grid, display: grid, grid-template-columns | There is no grid. A few cells are a row that wraps, and many a `list` whose rows have a `row` of cells. |
+| `columns` | LazyVGrid, LazyHGrid, Grid, GridItem | LazyVerticalGrid, GridCells | GridView, SliverGrid | numColumns | grid, display: grid, grid-template-columns | Of any list: `list_of(…).columns(3)`, or `columns_at_least(110.0)` for as many as fit. A few cells are a row that wraps. |
 | `reverse` | | | | | row-reverse, column-reverse, order | |
 | `size` | frame | Modifier.size | SizedBox, ConstrainedBox, BoxConstraints | | | In points, with a point: `48.0`. |
 | `width_fraction` | containerRelativeFrame | fillMaxWidth | FractionallySizedBox, double.infinity | width: '100%' | width: 100%, percent, percentage, %, vw | A share from 0 to 1, and not a text such as `"50%"`. |
@@ -38,7 +38,7 @@ own is for what there is not.
 | `horizontal_scroll` | | horizontalScroll, LazyRow | | horizontal | overflow-x | A long one is `list(…).horizontal()`. |
 | `list_of` | List | LazyColumn, RecyclerView | ListView, ListView.builder, SliverList | FlatList, VirtualizedList, FlashList | ul, virtual list | `list` and `measured_list` give a row its index, for tens of thousands of rows. |
 | `each` | ForEach, Identifiable | items, itemsIndexed, forEach | map toList, ValueKey, Key | map, key, keyExtractor, renderItem | | The child gets a signal of its item, to be read where it is shown. |
-| `section_list` | Section, pinnedViews | stickyHeader | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | |
+| `headers` | Section, pinnedViews | stickyHeader, GridItemSpan | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | With `sticky_headers` they stay at the top of the list. |
 | `paged` | PageTabViewStyle, scrollTargetBehavior | HorizontalPager, VerticalPager | PageView, PageController | pagingEnabled, carousel, snapToInterval | scroll-snap, scroll-snap-type | |
 | `in_sight` | onScrollVisibilityChange, onDisappear | onVisibilityChanged, onFirstVisible | VisibilityDetector | onViewableItemsChanged, viewabilityConfig | IntersectionObserver, checkVisibility | It is asked of an `element_ref`, which `reference` gives to the element: `let is_seen = film.in_sight(0.5);`. |
 | `near_end` | infinite scroll, onScrollTargetVisibilityChange | LazyPagingItems, Paging | | onEndReached, onEndReachedThreshold | IntersectionObserver | An `effect` that reads the signal loads what comes next. |

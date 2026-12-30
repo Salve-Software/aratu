@@ -539,7 +539,9 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | turn a button, or a whole form, off for a while     | `disabled`                                           |                |
 | put content over a picture that fills its card      | `absolute`, `inset`, and `relative` for the content  |                |
 | recognize a gesture of your own in a list           | `on_touch_within`                                    |                |
-| show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
+| show a long list                                    | `list_of`, `list`, `measured_list`                   | `list`, `mail` |
+| show photos or products side by side                | `columns`, `columns_at_least`                        | `gallery`      |
+| keep the header of a section at the top             | `headers`, `sticky_headers`                          |                |
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
 | put a panel of your own in place of the keyboard    | `hide_keyboard`, `show_keyboard`                     | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
