@@ -73,6 +73,7 @@ mod rearranged;
 mod reload;
 mod reorder;
 mod rest;
+mod resumable;
 mod rich;
 mod row_anchor;
 mod rows;

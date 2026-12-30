@@ -189,6 +189,22 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
+
 ## languages
 
 Say in `Cargo.toml` which languages the app has. The first one is for who reads none of them:

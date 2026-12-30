@@ -590,9 +590,30 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
+`saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
+
+```rust
+let send = resumable("send", move || async move {
+    let Some(photo) = open_camera().await else { return };
+    let address = step(|| upload(photo)).await;
+    message.set(address);
+});
+list_row("Send a photo").on_tap(move || send.start())
+```
+
+It runs from its start, with what other apps gave it before: the user takes one photo. What comes of a `step` is kept
+too, so the photo is not sent twice. That goes by the order of the steps, and is for small things: a path, not the
+photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
+
 - `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. One that is spawned while an element is described, or in an `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 - `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
 - `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
+- `resumable<F: Future<Output = ()>>(name: &str, task: impl Fn() -> F) -> Resumable`: Describes a task that outlives the process of the app: Android may end it while the user takes a photo for it. The task begins again as it is described, and has what the user chose. `name` is its own.
+- `struct Resumable`: A task that `start` begins, and that begins again if the system ended the app before it was done.
+- `.start()`: Begins the task, unless it runs. It ends with the element that it was described in.
+- `.is_running() -> bool`: Returns whether the task runs. Reactive.
+- `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
