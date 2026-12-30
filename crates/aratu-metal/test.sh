@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
 # inside its process: `mail`, `notes`, `services`, `components`, `samples` and `gallery` as a screen
-# reader does, and `views`, `chat`, `samples`, `form` and `drawing` with fingers. The last one is an app
+# reader does, and `views`, `chat`, `samples`, `form`, `drawing` and `shopping` with fingers. The last one is an app
 # in Swift that shows the notes among screens of its own.
 #   sh crates/aratu-metal/test.sh
 set -eu
@@ -83,6 +83,7 @@ run_inside chat "$here/tests/keyboard_hidden.m"
 run_inside samples "$here/tests/over_keyboard.m"
 run_inside form "$here/tests/fields.m"
 run_inside drawing "$here/tests/pen.m"
+run_inside shopping "$here/tests/widgets.m"
 
 # An app in Swift that shows screens of Aratu among its own.
 trip="$(sh examples/notes/ios/build.sh)"
