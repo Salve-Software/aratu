@@ -24,6 +24,7 @@ mod environment;
 mod field;
 mod finger;
 mod focus_ring;
+mod frame_time;
 mod gesture;
 mod glide;
 mod grid;

@@ -15,6 +15,7 @@ mod date;
 mod editing;
 mod element;
 mod element_ref;
+mod frame_time;
 mod headless;
 mod heights;
 mod held;
@@ -130,6 +131,7 @@ pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
+pub use frame_time::last_frame_time;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
