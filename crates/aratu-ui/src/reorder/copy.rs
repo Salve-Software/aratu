@@ -13,6 +13,7 @@ use crate::host::row_places::Ground;
 use crate::{Element, appearance, column, one_of};
 
 const LIFTED_SCALE: f32 = 1.03;
+const SHRINKS: f32 = 0.7;
 const SHADOW_OPACITY: f32 = 0.28;
 const LIGHT_IN_THE_DARK: f32 = 0.08;
 
@@ -23,7 +24,7 @@ impl Carrier {
         };
         self.follow();
         let (all, [x, y]) = (self.held, self.at);
-        let rise = self.rise;
+        let (rise, sunk) = (self.rise, self.sunk);
         let ground = move || all.with(|now| now.map_or(held.ground, |now| now.ground));
         let row = column()
             .absolute()
@@ -32,7 +33,8 @@ impl Carrier {
             .width(move || ground().row.w)
             .height(move || ground().row.h)
             .offset(move || [x.get() - held.from[0], y.get() - held.from[1]])
-            .scale(move || 1.0 + (LIFTED_SCALE - 1.0) * rise.get())
+            .scale(move || (1.0 + (LIFTED_SCALE - 1.0) * rise.get()) * (1.0 - SHRINKS * sunk.get()))
+            .opacity(move || 1.0 - sunk.get())
             .accessibility_hidden();
         let content = self.content_of_row(list, held).grow(1.0);
         let light = (appearance() == Appearance::Dark).then(|| {

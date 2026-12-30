@@ -11,8 +11,8 @@ use aratu_shell::Pointer;
 use super::in_window;
 use crate::host::{flush, gestures};
 use crate::{
-    Board, Element, Headless, Signal, Slot, after, column, horizontal_scroll, list_of, mount, row,
-    show, signal, text,
+    Board, Element, Headless, Signal, Slot, after, column, element_ref, horizontal_scroll, list_of,
+    mount, row, show, signal, text,
 };
 
 const CARD: f32 = 40.0;
@@ -627,6 +627,95 @@ fn a_board_works_from_right_to_left() {
     kanban.app.settle();
     assert_eq!(kanban.cards()[0], [0, 1, 2, 3, 4]);
     assert_eq!(kanban.corner_of(0), [290.0, TOP]);
+}
+
+#[test]
+fn a_card_that_is_let_go_over_a_zone_goes_into_it() {
+    const TRASH: usize = 7;
+    let columns = [vec![0, 1, 2], vec![10], Vec::new()].map(signal);
+    let told: Moves = signal(Vec::new());
+    let boards = signal(None);
+    let mut app = Headless::new(300.0, 400.0, 3.0, move || {
+        let board = Board::new(move |from: Slot<usize>, to: Slot<usize>| {
+            told.update(|told| told.push((from, to)));
+            if to.list == TRASH {
+                columns[from.list].retain(|id| *id != 2);
+            } else {
+                put(columns, from, to);
+            }
+        });
+        boards.update(|kept| *kept = Some(board));
+        let lists = [0, 1, 2].map(|list| {
+            let rows = list_of(columns[list], |id| *id, card).reorderable_on(board, list);
+            rows.width(COLUMN).height(300.0)
+        });
+        let trash = row().width(300.0).height(60.0).drop_zone(board, TRASH);
+        let place = element_ref();
+        let trash = trash.reference(place);
+        column().child(row().children(lists)).child(trash)
+    });
+    let board = boards.with(|board| *board).expect("a board");
+    let drag = |app: &mut Headless| {
+        app.press([50.0, 60.0]);
+        app.advance(0.6);
+        app.move_finger([50.0, 330.0], 0.2);
+    };
+    drag(&mut app);
+    assert_eq!(board.held_over(), Some(TRASH));
+    let below = [0, 2, 1];
+    assert_eq!(columns[0].get(), below, "it has a place until it is let go");
+    app.move_finger([50.0, 250.0], 0.2);
+    assert_eq!(board.held_over(), Some(0));
+    app.lift();
+    app.settle();
+    assert_eq!(columns[0].get(), below);
+
+    drag(&mut app);
+    app.lift();
+    assert_eq!(told.get().last(), Some(&(slot(0, 2), slot(TRASH, 0))));
+    app.advance(0.05);
+    let is_seen = |app: &Headless| {
+        let layers = app.scene().order().iter().map(|layer| &app.scene()[*layer]);
+        let mut shown = layers.filter(|layer| layer.opacity() > 0.0);
+        shown.any(|layer| {
+            layer
+                .quads
+                .styles()
+                .iter()
+                .any(|style| style.fill == mark(2))
+        })
+    };
+    assert!(is_seen(&app), "it is on its way into the zone");
+    app.advance(1.0);
+    assert!(!is_seen(&app));
+    assert_eq!(columns.map(Signal::get), [vec![0, 1], vec![10], vec![]]);
+
+    drag(&mut app);
+    app.move_finger([150.0, 20.0], 0.2);
+    app.lift();
+    app.settle();
+    assert_eq!(columns.map(Signal::get), [vec![0], vec![1, 10], vec![]]);
+}
+
+#[test]
+fn a_zone_whose_app_keeps_the_card_gives_it_back() {
+    let cards = signal(vec![0_u32, 1, 2]);
+    let mut app = Headless::new(300.0, 400.0, 3.0, move || {
+        let board = Board::new(move |from: Slot<bool>, to: Slot<bool>| {
+            if to.list {
+                cards.move_item(from.index, to.index);
+            }
+        });
+        let list = list_of(cards, |id| *id, card).reorderable_on(board, true);
+        let zone = row().width(300.0).height(60.0).drop_zone(board, false);
+        column().child(list.height(300.0)).child(zone)
+    });
+    app.drag_held([50.0, 60.0], [150.0, 330.0], 0.3);
+    app.advance(0.1);
+    assert!(app.find("Card 1").is_none(), "it goes into the zone");
+    app.settle();
+    let place = app.find("Card 1").expect("a card").frame[1];
+    assert_eq!(place, 2.0 * CARD, "where it was on its way there");
 }
 
 struct Stages {

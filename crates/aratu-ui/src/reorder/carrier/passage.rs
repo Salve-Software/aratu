@@ -63,12 +63,18 @@ impl Carrier {
             return self.put_down();
         }
         let carrier = Rc::clone(self);
-        timer::at(clock::now() + PATIENCE, move || carrier.look_for(&held));
+        timer::at(clock::now() + PATIENCE, move || {
+            let is_sinking = carrier.sunk.is_alive() && carrier.sunk.get_untracked() > 0.0;
+            if !is_sinking {
+                carrier.look_for(&held);
+            }
+        });
     }
 
     pub(crate) fn welcome(self: &Rc<Self>, list: &ListOfRows, index: Signal<usize>) {
         let held = self.held.get_untracked();
-        let Some(held) = held.filter(|held| !held.index.is_alive()) else {
+        let is_sinking = self.sunk.get_untracked() > 0.0;
+        let Some(held) = held.filter(|held| !held.index.is_alive() && !is_sinking) else {
             return;
         };
         if key_at(list.element, index.get_untracked()) != Some(held.key) {

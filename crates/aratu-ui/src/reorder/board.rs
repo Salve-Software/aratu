@@ -61,8 +61,8 @@ impl<L: Clone + PartialEq + 'static> Board<L> {
         Self(signal(Rc::new(Shared { carrier, names })))
     }
 
-    /// Returns the list that a row is held over, as to light it up, or `None` while no finger has one.
-    /// Reactive.
+    /// Returns the list or the zone that a row is held over, as to light it up, or `None` while no finger
+    /// has one. Reactive.
     pub fn held_over(self) -> Option<L> {
         let shared = self.0.get_untracked();
         name_of(&shared.names, shared.carrier.held_over()?)

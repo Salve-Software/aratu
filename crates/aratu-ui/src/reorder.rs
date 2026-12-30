@@ -48,6 +48,16 @@ impl Element {
         element
     }
 
+    /// Takes the rows that are let go over the element, as a list of the board with none of its own: a
+    /// trash can, or a list that is closed. `on_move` hears of it only then, with an index of 0.
+    pub fn drop_zone<L: Clone + PartialEq + 'static>(self, board: Board<L>, zone: L) -> Self {
+        let (carrier, element) = (board.carrier(), element_ref());
+        let id = carrier.add_zone(element);
+        board.name(id, zone);
+        on_cleanup(move || carrier.remove_zone(id));
+        self.reference(element)
+    }
+
     /// Makes an element inside of a row of a `reorderable` list take the row when it is dragged,
     /// without a hold.
     pub fn reorder_handle(self) -> Self {

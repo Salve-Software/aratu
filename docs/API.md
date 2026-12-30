@@ -323,10 +323,11 @@ one on a tab do so by themselves.
 - `.each_value<T: Hash>(values: impl Fn() -> Vec<T>, child: impl Fn(T) -> Element)`: Adds one child for each value, in their order. A value is its own key, as a name or an `id` is: another value is another child.
 - `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
 - `.reorderable_on<L: Clone + PartialEq>(board: Board<L>, list: L)`: Lets the rows of a list be held and put in another place of it, or into another list of the board. `list` is what the board calls this one: a number, a case of an enum or an id.
+- `.drop_zone<L: Clone + PartialEq>(board: Board<L>, zone: L)`: Takes the rows that are let go over the element, as a list of the board with none of its own: a trash can, or a list that is closed. `on_move` hears of it only then, with an index of 0.
 - `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
 - `struct Board`: Lists whose rows are held and dragged from one to another, as the cards of a kanban. Each is made `reorderable_on` the board, and they can be anywhere on the screen.
 - `Board::new(on_move: impl Fn(Slot<L>, Slot<L>))`: `on_move` takes an item out of one place and puts it into the other, while the finger still has it. It is called for each row that is passed, in a list and from one to another.
-- `.held_over() -> Option<L>`: Returns the list that a row is held over, as to light it up, or `None` while no finger has one. Reactive.
+- `.held_over() -> Option<L>`: Returns the list or the zone that a row is held over, as to light it up, or `None` while no finger has one. Reactive.
 - `struct Slot { list: L, index: usize }`: A place on a `Board`: one of its lists, and an index in that.
 - `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
 - `enum KeyboardDismiss { Never, OnDrag, Interactive }`: What dragging the content of a scroll element does to the soft keyboard.

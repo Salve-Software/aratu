@@ -36,6 +36,11 @@ pub(super) struct Spot {
     pub(super) index: usize,
 }
 
+struct Zone {
+    id: usize,
+    element: ElementRef,
+}
+
 pub(super) struct ListOfRows {
     pub(super) id: usize,
     pub(super) element: ElementRef,
@@ -76,11 +81,14 @@ pub(super) struct Carrier {
     is_board: bool,
     on_move: Box<dyn Fn(Spot, Spot)>,
     lists: RefCell<Vec<Rc<ListOfRows>>>,
+    zones: RefCell<Vec<Zone>>,
     last_id: Cell<usize>,
     pub(super) held: Signal<Option<Held>>,
     pub(super) is_in_hand: Signal<bool>,
     pub(super) at: [Signal<f32>; 2],
     pub(super) rise: Signal<f32>,
+    pub(super) sunk: Signal<f32>,
+    over_zone: Signal<Option<usize>>,
     asked: Cell<Option<[Spot; 2]>>,
     found: Cell<Option<Spot>>,
     felt: Cell<Option<Spot>>,
@@ -95,11 +103,14 @@ impl Carrier {
             is_board,
             on_move: Box::new(on_move),
             lists: RefCell::default(),
+            zones: RefCell::default(),
             last_id: Cell::new(0),
             held: signal(None),
             is_in_hand: signal(false),
             at: [(); 2].map(|()| signal(0.0)),
             rise: signal(0.0),
+            sunk: signal(0.0),
+            over_zone: signal(None),
             asked: Cell::new(None),
             found: Cell::new(None),
             felt: Cell::new(None),
@@ -118,6 +129,16 @@ impl Carrier {
         self.last_id.get()
     }
 
+    pub(super) fn add_zone(&self, element: ElementRef) -> usize {
+        let id = self.next_id();
+        self.zones.borrow_mut().push(Zone { id, element });
+        id
+    }
+
+    pub(super) fn remove_zone(&self, id: usize) {
+        self.zones.borrow_mut().retain(|zone| zone.id != id);
+    }
+
     pub(super) fn add_list(&self, element: ElementRef, build: BuildRow) -> Rc<ListOfRows> {
         let list = Rc::new(ListOfRows {
             id: self.next_id(),
@@ -134,7 +155,8 @@ impl Carrier {
     }
 
     pub(super) fn has(&self, id: usize) -> bool {
-        self.lists.borrow().iter().any(|list| list.id == id)
+        let is_list = self.lists.borrow().iter().any(|list| list.id == id);
+        is_list || self.zones.borrow().iter().any(|zone| zone.id == id)
     }
 
     pub(super) fn list(&self, id: usize) -> Option<Rc<ListOfRows>> {
@@ -143,9 +165,9 @@ impl Carrier {
     }
 
     pub(super) fn held_over(&self) -> Option<usize> {
-        let is_in_hand = self.is_in_hand.get();
+        let (is_in_hand, zone) = (self.is_in_hand.get(), self.over_zone.get());
         let list = self.held.with(|held| held.map(|held| held.list));
-        list.filter(|_| is_in_hand)
+        zone.or(list).filter(|_| is_in_hand)
     }
 
     pub(super) fn is_shown_by(&self, list: usize) -> bool {
@@ -203,9 +225,11 @@ impl Carrier {
 
     fn begin_anew(&self) {
         self.free_row(self.held.get_untracked());
-        for moving in self.at {
+        for moving in [self.at[0], self.at[1], self.sunk] {
             stop_animation(moving);
         }
+        self.sunk.set(0.0);
+        self.over_zone.set(None);
         self.asked.set(None);
         self.found.set(None);
         self.is_new_there.set(false);
@@ -226,9 +250,13 @@ impl Carrier {
                     at.set(held.from[side] + by[side]);
                 }
             });
-        } else {
-            self.is_in_hand.set(false);
-            self.land(&held, Some(on_its_way(pan.speed)));
+            return;
+        }
+        let zone = self.over_zone.get_untracked();
+        self.is_in_hand.set(false);
+        match zone.filter(|_| pan.phase == PanPhase::Released) {
+            Some(zone) => self.sink_into(zone, &held),
+            None => self.land(&held, Some(on_its_way(pan.speed))),
         }
     }
 
@@ -243,7 +271,10 @@ impl Carrier {
             held
         };
         let is_in_hand = self.is_in_hand.get_untracked();
-        let hover = is_in_hand.then(|| self.hover(&held)).flatten();
+        let zone = is_in_hand.then(|| self.zone_under(&held)).flatten();
+        self.over_zone.set(zone);
+        let is_over_lists = is_in_hand && zone.is_none();
+        let hover = is_over_lists.then(|| self.hover(&held)).flatten();
         if self.edges.is_turning() {
             let list = self.list(held.list).and_then(|list| list.element.target());
             self.edges.follow_page(list);
@@ -254,6 +285,20 @@ impl Carrier {
         } else if still_moves && !is_in_hand {
             self.land(&held, None);
         }
+    }
+
+    // The finger counts, as a zone is mostly smaller than what comes to it.
+    fn zone_under(&self, held: &Held) -> Option<usize> {
+        let zones = self.zones.borrow();
+        if zones.is_empty() {
+            return None;
+        }
+        let at = [0, 1].map(|side| self.at[side].get_untracked() + held.grip[side]);
+        let is_under = |zone: &&Zone| {
+            let frame = zone.element.frame();
+            frame.is_some_and(|frame| frame.contains(at[0], at[1]))
+        };
+        zones.iter().rfind(is_under).map(|zone| zone.id)
     }
 
     fn hover(&self, held: &Held) -> Option<Hover> {
