@@ -170,7 +170,10 @@ impl Host {
     }
 
     fn place_row(&mut self, node: usize, lift: f32, height: f32) {
-        self.set_length_along(node, Axis::Vertical, height);
+        let header = self.nodes.tree.first_child(node).into_iter();
+        for part in header.chain([node]) {
+            self.set_length_along(part, Axis::Vertical, height);
+        }
         let lift = [0.0, lift];
         if self.nodes.lifts[node] != lift {
             self.nodes.lifts[node] = lift;

@@ -92,6 +92,32 @@ fn the_next_header_pushes_it_on() {
 }
 
 #[test]
+fn a_header_at_the_top_is_as_tall_as_its_own_row() {
+    let position = signal(0.0);
+    let tall = |section: usize| 20.0 + (section % 3) as f32 * 10.0;
+    let sections = (0..12).map(move |section| Section {
+        header_height: tall(section),
+        row_heights: vec![40.0; 5],
+    });
+    let list = section_list(sections, |entry| {
+        let said = move || match entry.get() {
+            SectionRow::Header { section } => format!("Section {section}"),
+            SectionRow::Item { .. } => String::new(),
+        };
+        row().child(text(said)).on_tap(|| {})
+    });
+    let list = list.sticky_headers().position(position).fill();
+    let mut scene = Scene::new();
+    mount(&mut scene, list, VIEW.0, VIEW.1, 1.0);
+    let mut top = 0.0;
+    for section in 0..9 {
+        scroll_to(&mut scene, position, top + 50.0);
+        assert_eq!(shown(&format!("Section {section}")), [0.0, tall(section)]);
+        top += f64::from(tall(section)) + 200.0;
+    }
+}
+
+#[test]
 fn without_them_headers_scroll_with_their_rows() {
     let (mut scene, position, _) = open(false);
     scroll_to(&mut scene, position, 3.0 * SECTION + 50.0);
