@@ -1087,6 +1087,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `record_session(file: impl Into<PathBuf>) -> io::Result<()>`: Writes what is done in the app to a file, for `aratu replay` and `Replay::open`. Call it before `run`, and only for a user who agrees: `aratu docs tests` says what is in the file, and what is not.
 - `end_session()`: Ends the file of `record_session` here, as before a screen with what nobody else may see. The app goes on.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
+- `is_taped() -> bool`: Returns whether the app is recorded, or played again from a session. Do then one by one what is otherwise done together because it came at the same time, or it is not the same the next time.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
