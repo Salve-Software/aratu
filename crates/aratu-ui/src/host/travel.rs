@@ -1,5 +1,6 @@
 //! How far a scroll element goes. Its content may rest inside of its edges, under what covers them, so
-//! it starts at an offset under zero and ends past the last of the content.
+//! it starts at an offset under zero and ends past the last of the content. A few rows that stick to the
+//! end begin further down, and scroll no more than what covers them needs.
 
 use aratu_layout::Axis;
 use aratu_scene::Rect;
@@ -162,11 +163,31 @@ impl Host {
             (Some(end), f64::from(overflow))
         };
         let [before, after] = insets.map(f64::from);
-        let travel = Travel {
-            least: -before,
-            most: (overflow + after).max(-before),
+        let is_short_at_end = is_along_rows && pane.end.is_some() && overflow <= 0.0;
+        let room = if is_short_at_end {
+            f64::from(self.room_above_content(index, node, way.axis))
+        } else {
+            0.0
         };
-        (end, travel)
+        let most = (overflow + after).max(-before);
+        let least = (room - before).min(most);
+        (end, Travel { least, most })
+    }
+
+    fn room_above_content(&self, index: usize, node: usize, axis: Axis) -> f32 {
+        let start = |child| {
+            let [left, top, ..] = self.nodes.tree.rect(child);
+            axis.component(left, top)
+        };
+        let first = if let Some(rows) = &self.panes[index].rows {
+            start(rows.spacer)
+        } else {
+            let children = self.nodes.tree.children(node);
+            let children = children.filter(|child| !self.masks.holds(*child));
+            children.map(start).reduce(f32::min).unwrap_or_default()
+        };
+        let [left, top, ..] = self.nodes.tree.padding(node);
+        (first - axis.component(left, top)).max(0.0)
     }
 
     // Where the last of what is in an element ends, with the padding after it. It may be before the end

@@ -324,6 +324,75 @@ fn a_header_that_grows_does_not_take_a_list_from_its_end() {
     assert_eq!(top_of(&app, "line 19") + LINE, VIEW);
 }
 
+fn sticky_scroll(count: usize) -> Element {
+    scroll().children(lines(count))
+}
+
+fn sticky_rows(count: usize) -> Element {
+    let row_of = |index: Signal<usize>| text(move || format!("line {}", index.get()));
+    list(move || count, LINE, row_of)
+}
+
+#[test]
+fn a_few_lines_at_the_end_go_under_no_bar() {
+    let bars = [
+        Insets::bottom(100.0),
+        Insets::top(HEADER),
+        Insets::top(HEADER) + Insets::bottom(100.0),
+    ];
+    for (bars, open_at) in bars.into_iter().flat_map(|it| {
+        [
+            (it, sticky_scroll as fn(usize) -> Element),
+            (it, sticky_rows),
+        ]
+    }) {
+        for count in [1, 3] {
+            let position = signal(0.0);
+            let page = move || open_at(count).fill().content_insets(bars);
+            let mut app = open(move || page().stick_to_end().position(position));
+            let last = format!("line {}", count - 1);
+            let end = position.get();
+            assert_eq!(top_of(&app, &last) + LINE, VIEW - bars.bottom);
+            for to in [-10_000.0, 10_000.0] {
+                position.set(to);
+                app.settle();
+                assert_eq!(position.get(), end, "{count} lines with {bars:?}");
+                assert_eq!(top_of(&app, &last) + LINE, VIEW - bars.bottom);
+            }
+        }
+    }
+}
+
+#[test]
+fn lines_at_the_end_scroll_as_far_as_a_bar_covers_them() {
+    let bars = Insets::top(HEADER) + Insets::bottom(100.0);
+    for build in [sticky_scroll, sticky_rows] {
+        let position = signal(0.0);
+        let page = move || build(4).fill().content_insets(bars);
+        let mut app = open(move || page().stick_to_end().position(position));
+        assert_eq!(top_of(&app, "line 3") + LINE, VIEW - 100.0);
+        position.set(-10_000.0);
+        app.settle();
+        assert_eq!(top_of(&app, "line 0"), HEADER);
+    }
+}
+
+#[test]
+fn a_few_lines_at_the_end_follow_the_bar_and_the_lines_that_come() {
+    let (count, bottom) = (signal(1), signal(TABS));
+    let row_of = |index: Signal<usize>| text(move || format!("line {}", index.get()));
+    let rows = list(move || count.get(), LINE, row_of).fill();
+    let rows = rows.content_insets(move || Insets::bottom(bottom.get()));
+    let mut app = open(|| rows.stick_to_end());
+    for (lines, covered) in [(1, 130.0), (3, 130.0), (3, TABS), (20, TABS), (2, 130.0)] {
+        count.set(lines);
+        bottom.set(covered);
+        app.settle();
+        let last = format!("line {}", lines - 1);
+        assert_eq!(top_of(&app, &last) + LINE, VIEW - covered, "{lines} lines");
+    }
+}
+
 #[test]
 fn a_field_that_gets_the_keyboard_comes_out_from_under_a_bar() {
     for at_first in [-50.0, 230.0] {

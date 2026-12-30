@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -43,6 +43,11 @@ measuring and keys, say so.
 CSS: at the end if they fit, and from the start if they do not. The rows then go up as others come
 although nothing scrolls, so what springs and what leaves are measured on the screen, and not in the
 list.
+
+The room above them is not a part of what scrolls. With `content_insets`, the list goes from where the
+first row is under the header to where the last one is over the bar, and nowhere if all of them fit in
+between. Counted from the top of the view, it could be scrolled until the rows were behind the bar at the
+bottom.
 
 **A position past the end is the end**, as `position.set(f64::INFINITY)`, for the message that was
 just sent.
