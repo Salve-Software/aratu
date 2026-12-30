@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use aratu_ui::{
     AppState, Signal, after, app_state, background, code_version, effect, launch_number, signal,
-    spawn, unowned, untrack,
+    spawn, unowned, untrack, works_unseen,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -131,9 +131,9 @@ fn watch<T: 'static>(key: Key, signal: Signal<T>) {
     });
 }
 
-// A hidden app can end before the delay has passed.
+// An app that nobody sees can end before the delay has passed.
 fn write_soon() {
-    if untrack(app_state) == AppState::Hidden {
+    if untrack(app_state) == AppState::Hidden || works_unseen() {
         write_now();
     } else {
         unowned(|| after(WRITE_DELAY, write_in_background));
@@ -320,7 +320,7 @@ fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Config, Headless, column, text};
+    use aratu_ui::{Config, Headless, column, run_unseen, text, turn_of_unseen, wake_unseen_by};
     use serde::Deserialize;
 
     use super::*;
@@ -499,6 +499,26 @@ mod tests {
         assert_eq!(fs::read(&path).expect("the file"), br#"{"volume":8}"#);
         app.settle();
         fs::remove_file(path).expect("the file of this test");
+    }
+
+    #[test]
+    fn what_is_changed_while_nobody_sees_the_app_is_written_before_it_ends() {
+        let on_android = || {
+            let work = || Some(async { persisted("news", 0).set(3) });
+            assert!(run_unseen(|| (), work, Duration::from_secs(20)));
+        };
+        let on_an_iphone = || {
+            wake_unseen_by(|| ());
+            spawn(async { persisted("news", 0).set(3) });
+            turn_of_unseen();
+        };
+        for do_work in [on_android, on_an_iphone] {
+            let path = std::env::temp_dir().join(format!("unseen-{}.json", std::process::id()));
+            STORE.set(Some(Store::open(path.clone())));
+            do_work();
+            assert_eq!(fs::read(&path).expect("the file"), br#"{"news":3}"#);
+            fs::remove_file(path).expect("the file of this test");
+        }
     }
 
     #[test]

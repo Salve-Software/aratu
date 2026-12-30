@@ -235,7 +235,7 @@ pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 #[doc(hidden)]
-pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by};
+pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by, works_unseen};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};
