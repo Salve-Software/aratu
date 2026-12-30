@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use aratu_reactive::{Ignorable, Signal, signal};
 
-use super::carrier::{Carrier, Spot};
+use super::carrier::{Carrier, Spot, WaysOut};
 
 /// A place on a `Board`: one of its lists, and an index in that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl<L: Clone + PartialEq + 'static> Board<L> {
                 index: spot.index,
             })
         };
-        let carrier = Carrier::new(true, move |from, to| {
+        let carrier = Carrier::new(Some(WaysOut::OF_A_BOARD), move |from, to| {
             if let Some((from, to)) = place(from).zip(place(to)) {
                 on_move(from, to);
             }

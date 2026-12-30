@@ -77,8 +77,32 @@ pub(super) struct Hover {
     spot: Spot,
 }
 
+// What a row does that leaves its list. Only `Board` names it, so that other apps have none of it.
+#[derive(Clone, Copy)]
+pub(super) struct WaysOut {
+    zone_under: fn(&Carrier, &Held) -> Option<usize>,
+    sink_into: fn(&Carrier, usize, &Held),
+    spot_under: fn(&Carrier, &Hover) -> Option<Spot>,
+    lose: fn(&Rc<Carrier>, Held),
+    pub(super) welcome: fn(&Rc<Carrier>, &ListOfRows, Signal<usize>),
+    fit_to_list: fn(&Carrier, Held) -> Held,
+    pub(super) offer_lists: fn(&Rc<Carrier>, Element, &Rc<ListOfRows>, Signal<usize>) -> Element,
+}
+
+impl WaysOut {
+    pub(super) const OF_A_BOARD: Self = Self {
+        zone_under: Carrier::zone_under,
+        sink_into: Carrier::sink_into,
+        spot_under: Carrier::spot_under,
+        lose: Carrier::wait_for_another_list,
+        welcome: Carrier::welcome,
+        fit_to_list: Carrier::fit_to_list,
+        offer_lists: Carrier::offer_lists,
+    };
+}
+
 pub(super) struct Carrier {
-    is_board: bool,
+    pub(super) ways_out: Option<WaysOut>,
     on_move: Box<dyn Fn(Spot, Spot)>,
     lists: RefCell<Vec<Rc<ListOfRows>>>,
     zones: RefCell<Vec<Zone>>,
@@ -98,9 +122,9 @@ pub(super) struct Carrier {
 }
 
 impl Carrier {
-    pub(super) fn new(is_board: bool, on_move: impl Fn(Spot, Spot) + 'static) -> Self {
+    pub(super) fn new(ways_out: Option<WaysOut>, on_move: impl Fn(Spot, Spot) + 'static) -> Self {
         Self {
-            is_board,
+            ways_out,
             on_move: Box::new(on_move),
             lists: RefCell::default(),
             zones: RefCell::default(),
@@ -118,10 +142,6 @@ impl Carrier {
             edges: Edges::new(),
             content: Cell::new(None),
         }
-    }
-
-    pub(super) fn is_of_a_board(&self) -> bool {
-        self.is_board
     }
 
     fn next_id(&self) -> usize {
@@ -196,6 +216,7 @@ impl Carrier {
         };
         let key = key_at(list.element, spot.index)?;
         let axis = axis_of(list.element)?;
+        let goes_anywhere = self.ways_out.is_some();
         let dragged = list.copy.target()?;
         let [x, y] = pass_pan(row, dragged)?;
         let from = [ground.row.x, ground.row.y];
@@ -213,7 +234,7 @@ impl Carrier {
             grip: [x - from[0], y - from[1]],
             dragged,
             key,
-            goes: [Axis::Horizontal, Axis::Vertical].map(|way| self.is_board || way == axis),
+            goes: [Axis::Horizontal, Axis::Vertical].map(|way| goes_anywhere || way == axis),
         };
         batch(|| {
             self.held.set(Some(held));
@@ -254,8 +275,9 @@ impl Carrier {
         }
         let zone = self.over_zone.get_untracked();
         self.is_in_hand.set(false);
-        match zone.filter(|_| pan.phase == PanPhase::Released) {
-            Some(zone) => self.sink_into(zone, &held),
+        let zone = zone.filter(|_| pan.phase == PanPhase::Released);
+        match self.ways_out.zip(zone) {
+            Some((ways, zone)) => (ways.sink_into)(self, zone, &held),
             None => self.land(&held, Some(on_its_way(pan.speed))),
         }
     }
@@ -265,13 +287,13 @@ impl Carrier {
         let Some(held) = self.held.get_untracked() else {
             return self.edges.rest();
         };
-        let held = if self.is_new_there.get() {
-            self.fitted_to_its_list(held)
-        } else {
-            held
+        let held = match self.ways_out {
+            Some(ways) if self.is_new_there.get() => (ways.fit_to_list)(self, held),
+            _ => held,
         };
         let is_in_hand = self.is_in_hand.get_untracked();
-        let zone = is_in_hand.then(|| self.zone_under(&held)).flatten();
+        let ways = self.ways_out.filter(|_| is_in_hand);
+        let zone = ways.and_then(|ways| (ways.zone_under)(self, &held));
         self.over_zone.set(zone);
         let is_over_lists = is_in_hand && zone.is_none();
         let hover = is_over_lists.then(|| self.hover(&held)).flatten();
@@ -320,24 +342,35 @@ impl Carrier {
     }
 
     fn make_room(&self, hover: &Hover) {
-        let (from, copy) = (hover.spot, hover.copy);
-        let Some(list) = self.nearest_list(copy, from.list) else {
-            return;
-        };
-        let index = if list.id == from.list {
-            hover.under.index_there
-        } else {
-            index_to_enter(list.element, copy)
-        };
-        let to = Spot {
-            list: list.id,
-            index,
+        let from = hover.spot;
+        let to = match self.ways_out {
+            None => Spot {
+                index: hover.under.index_there,
+                ..from
+            },
+            Some(ways) => match (ways.spot_under)(self, hover) {
+                Some(to) => to,
+                None => return,
+            },
         };
         if from == to {
             self.asked.set(None);
         } else if self.asked.replace(Some([from, to])) != Some([from, to]) {
             unowned(|| batch(|| (self.on_move)(from, to)));
         }
+    }
+
+    fn spot_under(&self, hover: &Hover) -> Option<Spot> {
+        let list = self.nearest_list(hover.copy, hover.spot.list)?;
+        let index = if list.id == hover.spot.list {
+            hover.under.index_there
+        } else {
+            index_to_enter(list.element, hover.copy)
+        };
+        Some(Spot {
+            list: list.id,
+            index,
+        })
     }
 
     fn nearest_list(&self, copy: Rect, own: usize) -> Option<Rc<ListOfRows>> {

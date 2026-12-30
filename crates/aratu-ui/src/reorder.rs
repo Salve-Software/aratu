@@ -34,7 +34,7 @@ impl Element {
     /// Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one
     /// passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
     pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
-        let carrier = Carrier::new(false, move |from, to| {
+        let carrier = Carrier::new(None, move |from, to| {
             on_move(from.index, to.index);
         });
         self.carried_by(&Rc::new(carrier)).0
@@ -65,7 +65,7 @@ impl Element {
             return self;
         };
         let axis = match axis_of(row.list.element) {
-            _ if row.carrier.is_of_a_board() => PanAxis::Any,
+            _ if row.carrier.ways_out.is_some() => PanAxis::Any,
             Some(Axis::Horizontal) => PanAxis::Horizontal,
             _ => PanAxis::Vertical,
         };
@@ -107,7 +107,9 @@ impl Carrier {
     fn row(self: &Rc<Self>, list: &Rc<ListOfRows>, index: Signal<usize>) -> Element {
         let [handled, dragged, hidden, left] = [(); 4].map(|()| Rc::clone(self));
         let [held_in, taken_from] = [(); 2].map(|()| Rc::clone(list));
-        self.welcome(list, index);
+        if let Some(ways) = self.ways_out {
+            (ways.welcome)(self, list, index);
+        }
         provide(RowHandle {
             carrier: handled,
             list: held_in,
@@ -130,21 +132,15 @@ impl Carrier {
         index: Signal<usize>,
     ) -> Element {
         let element = list.element;
-        let of_list = || (Rc::clone(self), Rc::clone(list));
         let row = [false, true].into_iter().fold(row, |row, is_forward| {
-            let (carrier, list) = of_list();
+            let (carrier, list) = (Rc::clone(self), Rc::clone(list));
             let step = move || carrier.step(&list, index, is_forward);
             row.accessibility_action(move || name_of_step(element, is_forward), step)
         });
-        if !self.is_of_a_board() {
-            return row;
+        match self.ways_out {
+            None => row,
+            Some(ways) => (ways.offer_lists)(self, row, list, index),
         }
-        let aside = [(Move::ToListBefore, false), (Move::ToListAfter, true)];
-        aside.into_iter().fold(row, |row, (name, is_forward)| {
-            let (carrier, list) = of_list();
-            let step = move || carrier.step_aside(&list, index, is_forward);
-            row.accessibility_action(move || name.text(), step)
-        })
     }
 }
 
