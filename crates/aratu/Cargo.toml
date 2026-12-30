@@ -30,6 +30,7 @@ location = ["dep:aratu-location", "aratu-dylib?/location"]
 lottie = ["dep:aratu-lottie", "aratu-dylib?/lottie"]
 maps = ["dep:aratu-maps", "aratu-dylib?/maps"]
 media = ["dep:aratu-media", "aratu-dylib?/media"]
+microphone = ["dep:aratu-microphone", "aratu-dylib?/microphone"]
 # Makes the app a view that apps in Swift show. `aratu build ios --library` enables it.
 hosted = [
     "aratu-ui/hosted",
@@ -65,6 +66,7 @@ aratu-location = { workspace = true, optional = true }
 aratu-lottie = { workspace = true, optional = true }
 aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
+aratu-microphone = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-push = { workspace = true, optional = true }
 aratu-refresh = { workspace = true, optional = true }

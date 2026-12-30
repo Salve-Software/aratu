@@ -2230,6 +2230,53 @@ app. Linux and Windows play nothing yet.
 - `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
 - `.radius(radius: f32)`
 
+## microphone: What the user says, recorded into a file, in `aratu::microphone`, with the feature `microphone`
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
+- `enum Error { NotAllowed, Unavailable }`: Why nothing is recorded.
+- `permission() -> Permission`: Returns whether the user lets the app use the microphone. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to allow the microphone, if that is undecided. `Recorder::start` does so by itself.
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `struct Recorder`: Records what is said near the phone into a file, for as long as the app is in sight. It ends with the screen that made it, and what was not kept by `stop` is deleted then. What it returns is reactive.
+- `Recorder::new()`: Creates one while a screen is described. The microphone opens with `start`.
+- `async .start() -> Result<(), Error>`: Begins to record, or goes on after a pause. It asks for the permission if that is undecided. The music of other apps stands still for as long.
+- `.pause()`: Stands still until `start`.
+- `async .stop() -> Option<PathBuf>`: Ends the recording and returns its file, which is in the cache directory: AAC in an `m4a`, which both systems and browsers play. `None` if nothing was recorded.
+- `.discard()`: Ends the recording and deletes it.
+- `.state() -> RecorderState`
+- `.is_recording() -> bool`
+- `.time() -> Duration`: Returns how long the recording is, without its pauses.
+- `.level() -> f32`: Returns how loud it is now, from 0 to 1, twenty times in a second: for bars that move with a voice.
+- `enum RecorderState { Idle, Recording, Paused }`
+- `record_with(speak: impl Fn() -> Option<PathBuf>)`: Records for a headless app, for tests: returns a file with sound, of which the app gets a copy, or `None` for a phone that heard nothing. Without it each recording is an empty file.
+- `speak(level: f32)`: Speaks into the microphone of a headless app from now on, for tests, as loud as `level` says, from 0 to 1.
+
 ## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
 
 A film to see on the way, or the photos of a day without a signal: they come and go while another app is

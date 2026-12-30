@@ -1,0 +1,57 @@
+[package]
+name = "aratu-microphone"
+description = "Sound that the user records, such as a note that is spoken."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+permissions = ["android.permission.RECORD_AUDIO"]
+
+[package.metadata.aratu.ios.info.NSMicrophoneUsageDescription]
+en = "To record sound"
+ar = "لتسجيل الصوت"
+de = "Um Ton aufzunehmen"
+es = "Para grabar sonido"
+fa = "برای ضبط صدا"
+fr = "Pour enregistrer du son"
+he = "כדי להקליט קול"
+hi = "आवाज़ रिकॉर्ड करने के लिए"
+id = "Untuk merekam suara"
+it = "Per registrare l’audio"
+ja = "音声を録音するため"
+ko = "소리를 녹음하기 위해"
+nl = "Om geluid op te nemen"
+pl = "Aby nagrywać dźwięk"
+pt = "Para gravar som"
+pt-PT = "Para gravar som"
+ru = "Чтобы записывать звук"
+th = "เพื่อบันทึกเสียง"
+tr = "Ses kaydetmek için"
+uk = "Щоб записувати звук"
+ur = "آواز ریکارڈ کرنے کے لیے"
+vi = "Để ghi âm"
+zh = "用于录制声音"
+zh-Hant = "用於錄製聲音"
+
+[dependencies]
+aratu-system.workspace = true
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true

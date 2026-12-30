@@ -814,6 +814,32 @@ loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `p
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
 
+## microphone
+
+`Recorder::new()`, made while a screen is described, records what is said into a file. `start().await` asks for the
+permission, and goes on after a `pause()`. `stop().await` is the file: AAC in an `m4a`, in the cache directory, so move
+it if it has to stay. `player.load(file)`, of `media`, plays it, and `net::Request` sends it. `time()` and `level()`,
+from 0 to 1, change twenty times in a second, for a clock and for bars that move with the voice:
+
+```rust
+let recorder = Recorder::new();
+let toggle = move || {
+    spawn(async move {
+        if recorder.is_recording() {
+            note.set(recorder.stop().await);
+        } else if recorder.start().await == Err(Error::NotAllowed) {
+            open_settings();
+        }
+    });
+};
+button(move || if recorder.is_recording() { "Done" } else { "Speak" }).on_tap(toggle)
+```
+
+A call pauses it, and so does leaving the app: what was said is kept, and the user goes on with `start`. What the app
+and others play stands still while it records. A recording that nobody stopped ends with its screen, and is deleted.
+In a test `answer_requests_with(Permission::Granted)`, of `system`, allows it, `speak(0.6)` is a voice, `advance` lets
+the time go on, `begin_call()` is a call, and `record_with` gives the file. Linux and Windows record nothing yet.
+
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
