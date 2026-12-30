@@ -253,6 +253,9 @@ impl LayerTree {
                 level += 2;
             }
         }
+        if let Some(view) = view {
+            view.place_groups();
+        }
         self.has_levels = level > 0;
     }
 }
