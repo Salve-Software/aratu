@@ -4,7 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_scene::{Clip, Layer, Material, NativeViewFrame, Placement, QuadStyle, Radii, Rect};
+use aratu_scene::{
+    Clip, GlassGroup, Layer, Material, NativeViewFrame, Placement, QuadStyle, Radii, Rect,
+};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};
@@ -15,7 +17,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::gpu::Error;
 use crate::layers::corners::{CornerLayers, Window};
 use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
-use crate::materials::MaterialView;
+use crate::materials::{JoinedGlass, MaterialView};
 use crate::rounding::{self, Rounding};
 use crate::slide;
 
@@ -283,6 +285,10 @@ impl Mount {
         }
     }
 
+    fn group(&self) -> Option<GlassGroup> {
+        self.material.as_ref()?.group()
+    }
+
     fn cut_corners(&self, layer: &Layer, scale: f32, main: MainThreadMarker) {
         self.corners.borrow_mut().follow(layer, scale, |innermost| {
             let window = system::plain_view(main);
@@ -374,6 +380,7 @@ impl Drop for Mount {
 pub struct SceneView {
     view: Retained<View>,
     mounts: RefCell<HashMap<u32, Mount>>,
+    joined: RefCell<HashMap<GlassGroup, JoinedGlass>>,
     main: MainThreadMarker,
 }
 
@@ -383,6 +390,7 @@ impl SceneView {
         Rc::new(Self {
             view: system::plain_view(main),
             mounts: RefCell::default(),
+            joined: RefCell::default(),
             main,
         })
     }
@@ -416,21 +424,63 @@ impl SceneView {
             Shows::Material(material) => Some(Mount::of_material(material, self.main)),
         };
         if let Some(mount) = &mount {
-            add_subview(&self.view, &mount.clipper, FIXED_SIZE);
+            self.put_in_group(mount);
         }
         let before = match mount {
             Some(mount) => self.mounts.borrow_mut().insert(number, mount),
             None => self.mounts.borrow_mut().remove(&number),
         };
         drop(before);
+        self.drop_empty_groups();
     }
 
     fn show_in_place(&self, number: u32, material: Material) -> bool {
         let mounts = self.mounts.borrow();
-        let shown = mounts
-            .get(&number)
-            .and_then(|mount| mount.material.as_ref());
-        shown.is_some_and(|shown| shown.try_show(material))
+        let Some(mount) = mounts.get(&number) else {
+            return false;
+        };
+        let before = mount.group();
+        let shown = mount.material.as_ref();
+        let is_done = shown.is_some_and(|shown| shown.try_show(material));
+        if is_done && mount.group() != before {
+            self.put_in_group(mount);
+            drop(mounts);
+            self.drop_empty_groups();
+        }
+        is_done
+    }
+
+    fn put_in_group(&self, mount: &Mount) {
+        let mut joined = self.joined.borrow_mut();
+        if let Some(group) = mount.group()
+            && !joined.contains_key(&group)
+            && let Some(glass) = JoinedGlass::new(group, self.main)
+        {
+            let whole = bounds_of(&self.view);
+            system::set_frame(glass.around(), whole.origin, whole.size);
+            add_subview(&self.view, glass.around(), FLEXIBLE_SIZE);
+            joined.insert(group, glass);
+        }
+        let around = mount.group().and_then(|group| joined.get(&group));
+        let around = around.map_or(&*self.view, JoinedGlass::inside);
+        add_subview(around, &mount.clipper, FIXED_SIZE);
+    }
+
+    fn drop_empty_groups(&self) {
+        let mounts = self.mounts.borrow();
+        let is_used = |group: &GlassGroup| mounts.values().any(|it| it.group() == Some(*group));
+        self.joined.borrow_mut().retain(|group, _| is_used(group));
+    }
+
+    pub(crate) fn place_groups(&self) {
+        let mounts = self.mounts.borrow();
+        for (group, glass) in &*self.joined.borrow() {
+            let own = mounts.values().filter(|it| it.group() == Some(*group));
+            let levels = own.filter_map(|mount| Some(mount.pose.get()?.level));
+            if let Some(lowest) = levels.min() {
+                layer_of(glass.around()).setZPosition(lowest as f64);
+            }
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {

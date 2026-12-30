@@ -227,7 +227,11 @@ fn the_shell_is_woken_once_for_all_that_is_ready() {
             run_ready();
         }
     }
-    assert!((2..=4).contains(&wakes.load(Ordering::Relaxed)));
+    let wakes = wakes.load(Ordering::Relaxed);
+    assert!(
+        wakes <= 4,
+        "{wakes}, and none for what was done before it was awaited"
+    );
 }
 
 #[test]

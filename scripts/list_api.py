@@ -36,7 +36,7 @@ CORE = [
     ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
     ("layout", "Sizes, room and places", "layout.rs edges.rs Align Justify Side Length Insets"),
     ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
-    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs live_drawing.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
+    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs live_drawing.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind GlassGroup"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
     ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Board Slot Anchor KeyboardDismiss scroll_to scroll_to_top fling"),
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Autofill Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),

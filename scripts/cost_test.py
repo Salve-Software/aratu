@@ -102,6 +102,23 @@ class Costs(unittest.TestCase):
         code, printed = self.judge(("screen", "surfaces", "a map moves", "10", "", "500"))
         self.assertEqual((code, "| 500 | new |" in printed), (0, True))
 
+    def test_a_screen_that_seems_to_cost_more_is_counted_again(self):
+        slow, steady = ("nothing", "a list scrolls", "10"), ("nothing", "a text", "10")
+        counts = {
+            "before": [{slow: 100.0, steady: 50.0}, {slow: 100.5}],
+            "now": [{slow: 103.0, steady: 50.1}, {slow: 100.2}],
+        }
+        asked = []
+
+        def counted(program, words):
+            asked.append((program, words))
+            return counts[program].pop(0)
+
+        self.cost.counted = counted
+        rows = self.cost.frames("before", "now", [])
+        self.assertEqual([(row.what, row.before, row.now) for row in rows], [("a list scrolls", 100.0, 100.2), ("a text", 50.0, 50.1)])
+        self.assertEqual(asked[2:], [("before", ["a list scrolls"]), ("now", ["a list scrolls"])])
+
     def test_the_total_of_a_dump_is_the_one_at_its_end(self):
         self.assertEqual(self.cost.told(DUMP), (("nothing", "a list scrolls", "1000"), 10.0))
         self.assertIsNone(self.cost.told("desc: Trigger: Program termination\ntotals: 7\n"))
