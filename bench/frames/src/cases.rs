@@ -56,6 +56,24 @@ pub(crate) const CASES: &[Case] = &[
         [1_000, 10_000],
         |on, count, name| scrolled(on, name, 12.0, move || measured_list(count, 64.0, live_row)),
     ),
+    case("first frame, a grid", [1_000, 10_000], |on, count, name| {
+        first_frame(on, name, move || column().fill().child(grid(count)))
+    }),
+    case("a grid scrolls", [1_000, 10_000], |on, count, name| {
+        scrolled(on, name, 12.0, move || grid(count))
+    }),
+    case(
+        "a photo comes to an album",
+        [1_000, 10_000],
+        |on, count, name| {
+            let photos = signal((0..count).collect::<Vec<usize>>());
+            let mut screen = Screen::open(on, move || column().fill().child(album(photos)));
+            screen.each(name, [4, 20], |screen, step| {
+                photos.update(|photos| photos.insert(1, count + step));
+                screen.go_on();
+            })
+        },
+    ),
     case(
         "first frame, rows to drag",
         [1_000, 10_000],
@@ -365,6 +383,27 @@ fn scrolled(
         position.set(step as f64 * points_a_frame);
         screen.go_on();
     })
+}
+
+fn grid(count: usize) -> Element {
+    list(count, 120.0, |index| tile(move || index.get()))
+        .columns(3)
+        .gap(4.0)
+}
+
+fn album(photos: Signal<Vec<usize>>) -> Element {
+    let is_header = move |at: usize| photos.with(|photos| photos[at].is_multiple_of(40));
+    let photo = |photo: Signal<usize>| tile(move || photo.get()).height(120.0);
+    list_of(photos, |photo| *photo, photo)
+        .columns(3)
+        .gap(4.0)
+        .headers(is_header)
+}
+
+fn tile(index: impl Fn() -> usize + Copy + 'static) -> Element {
+    let name = text(move || index().to_string()).font_size(11.0);
+    let color = move || Rgba::rgb((index() % 200) as u8, 90, 200);
+    row().center().radius(4.0).background(color).child(name)
 }
 
 fn to_drag(count: usize) -> Element {
