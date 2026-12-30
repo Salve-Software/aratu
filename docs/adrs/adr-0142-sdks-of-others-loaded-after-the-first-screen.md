@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -45,10 +45,13 @@ loader waited until the framework was there. Now `settled` ends once
 - the app has been active for two seconds,
 - the screen has been the same for a third of a second, and no finger is on it,
 - no animation with an end is under way, and no request, picture or other work,
-- no call is due in the next two seconds, as one that ends a logo.
+- no call is due in the next two seconds, as one that ends a logo,
+- nobody writes in a field, since version 1.3: nothing moves between two letters, but the next one is about to
+  come, and would wait for the loader.
 
 It looks three times a second, and has to find this twice in a row. After 10 seconds it waits no longer, as some
-apps always move. An app can wait for it too, with what it starts by itself.
+apps always move. Only for who writes it does, until they pause for two seconds, as a chat may have its field
+open all the time. An app can wait for it too, with what it starts by itself.
 
 It is two seconds because of iOS: a second and a half after the start of each app it reads a setting on the main
 thread, and asks the loader for it.
@@ -62,6 +65,19 @@ as before. Both are asynchronous, so the app can show that something is coming.
 
 An app has to say which one it means. A class of the SDK that is named too early still ends the app: a framework
 that loads itself at its first use would do so on the main thread, where nothing moves until it is there.
+
+### One at a time, and nobody goes on while another is loaded, since version 1.3
+
+Most SDKs are started on the main thread as soon as they are there. Each was loaded on a thread of its own, all
+at once, so the start of the first one stood still for the loader, and the app with it, until the others were
+there too. Now they are loaded in the order in which the app asked for them. Before each one the app has to be
+at rest again, so its user is disturbed by one at most, and an SDK that was just started has some time by itself.
+
+What is asked for by `load_framework_now` goes before all that waits. It may come while another one is being
+loaded, and that one then waits with its start until both are there.
+
+The parts of an app that bring an SDK do not have to know of one another for this. The first that is asked for
+is the first to be started, so an app asks first for the one that reports crashes.
 
 ### Static libraries become one framework
 
@@ -112,6 +128,8 @@ about it.
   would wait for the SDK.
 - **Waiting for the first two seconds also in `load_framework_now`.** Nothing would stand still, and who opened
   the app by a notification of the chat would wait two seconds longer for it.
+- **Loading one after the other and starting all of them after the last.** What an SDK does a while after its start
+  has the loader for itself then. But the first one waits for all, and nothing of it was seen with these three.
 - **Reading the settings that iOS will ask for before loading.** `UIAccessibilityIsSpeakSelectionEnabled` reads
   one of them. The pause went away in 2 of 3 starts, and none of it before the first screen, as there are more.
 
@@ -156,6 +174,18 @@ in `load_framework` to set it up, and one that asks by `load_framework_now`. The
 | At rest, after 4 s | 2,011 ms | 12 ms |
 
 It was set up before it was opened in all 12. The pauses are the reads of settings by iOS, on the simulator.
+
+**One at a time takes a second longer, and the screen waits for no loader.** The same three SDKs, each started as
+soon as its part of the app goes on, without a network. 6 starts of each:
+
+| Loaded | Longest pause, median | From | To | The first is started after | And the last |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All at once, as in version 1.2 | 1,433 ms | 329 | 2,637 | 4.1 s | 4.2 s |
+| One after the other, and then all are started | 270 ms | 261 | 644 | 4.2 s | 4.2 s |
+| One at a time, each at rest, as in version 1.3 | 227 ms | 221 | 274 | 2.8 s | 5.3 s |
+| The same, with Firebase asked for at once after 3.8 s | 225 ms | 218 | 239 | 2.8 s | 4.7 s |
+
+What is left is OneSignal, which starts for 0.2 s on the main thread.
 
 **No phone and no App Store took such an app yet.** The parts, their signatures and their entitlements were
 checked with a signature by nobody and profiles that were made for the test. On the simulator the system started

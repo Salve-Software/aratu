@@ -606,7 +606,7 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
-still: the moment to count a visit, or to load what the next screen shows.
+still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
 
 Android may end an app that is out of sight, also while the user takes a photo for it or signs in with the browser.
 `saved` brings the screen back, but the future that waited for the photo is gone. A `resumable` begins again there:
@@ -634,7 +634,7 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
-- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves, and nothing that it asked for is on its way. It is for what can wait, as numbers of use. After 10 seconds it waits no longer.
+- `async settled()`: Waits until the app has been active for 2 seconds, nothing moves or is on its way, and nobody writes. It is for what can wait, as numbers of use. After 10 seconds it only waits for who writes to pause for 2.
 - `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
 - `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
@@ -1687,7 +1687,7 @@ for: `aratu docs sdks`.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
-- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]` beside the app, once that is `settled`: one at a time, in the order in which they are asked for. In a test and on other systems there is none to load.
 - `async load_framework_now(name: &str) -> Result<()>`: Loads a framework at once, for what the user asks for before the app is at rest, such as a chat. Who waits for it with `load_framework` has it too, and goes on first. It may take a second: show that it is coming.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
