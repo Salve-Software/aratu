@@ -8,7 +8,9 @@ use aratu::system::{
     cache_directory, can_open_url, copy, open_url, paste, persisted, pick_photos, share,
     share_file, try_open_url,
 };
-use aratu::{Element, Fit, Haptic, Signal, column, haptic, image, on_cleanup, row, signal, spawn};
+use aratu::{
+    Element, Fit, Haptic, Signal, column, haptic, image, on_cleanup, resumable, row, signal, spawn,
+};
 
 use crate::{Message, section};
 
@@ -98,22 +100,22 @@ fn clipboard(message: Message) -> Element {
 fn photos() -> Element {
     let chosen: Signal<Vec<PathBuf>> = signal(Vec::new());
     on_cleanup(move || forget(&chosen.get_untracked()));
-    let choose = list_row("Choose up to 6 photos").chevron().on_tap(move || {
-        spawn(async move {
-            let photos = pick_photos(6).await;
-            if !photos.is_empty() {
-                forget(&chosen.get_untracked());
-                chosen.set(photos);
-            }
-        });
+    let choose = resumable("photos", move || async move {
+        let photos = pick_photos(6).await;
+        if !photos.is_empty() {
+            forget(&chosen.get_untracked());
+            chosen.set(photos);
+        }
     });
+    let row_of_choice = list_row("Choose up to 6 photos").chevron();
+    let row_of_choice = row_of_choice.on_tap(move || choose.start());
     let count = caption(move || format!("{} chosen", chosen.with(Vec::len)));
     let thumbnails = row().wrap().gap(8.0).each_value(
         move || chosen.get(),
         |path| image(path).size(96.0, 96.0).fit(Fit::Cover).radius(8.0),
     );
     let result = column().gap(12.0).child(count).child(thumbnails);
-    section("Photos", [choose.into(), result])
+    section("Photos", [row_of_choice.into(), result])
 }
 
 fn forget(photos: &[PathBuf]) {

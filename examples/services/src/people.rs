@@ -4,21 +4,20 @@ use std::time::Duration;
 
 use aratu::components::list_row;
 use aratu::system::{Appointment, Contact, pick_contact, pick_contacts};
-use aratu::{Date, Element, Moment, Time, spawn};
+use aratu::{Date, Element, Moment, Time, resumable, spawn};
 
 use crate::{Message, section};
 
 const NINE: Time = Time::new(9, 0).expect("a time");
 
 pub(crate) fn people(message: Message) -> Element {
-    let one = list_row("Choose a contact").subtitle("No permission is asked for");
-    let one = one.chevron().on_tap(move || {
-        spawn(async move {
-            if let Some(contact) = pick_contact().await {
-                message.set(Some(told(&contact)));
-            }
-        });
+    let choose = resumable("contact", move || async move {
+        if let Some(contact) = pick_contact().await {
+            message.set(Some(told(&contact)));
+        }
     });
+    let one = list_row("Choose a contact").subtitle("No permission is asked for");
+    let one = one.chevron().on_tap(move || choose.start());
     let several = list_row("Choose the crew").chevron().on_tap(move || {
         spawn(async move {
             let crew = pick_contacts().await;
