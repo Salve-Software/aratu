@@ -13,6 +13,12 @@ name = { en = "Shopping", ar = "التسوق" }
 languages = ["en", "ar"]
 identifier = "dev.aratu.shopping"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
+links = ["shopping"]
+
+[[package.metadata.aratu.widgets]]
+name = "to_buy"
+title = { en = "To buy", ar = "للشراء" }
+about = { en = "What is left on the list", ar = "ما تبقى في القائمة" }
 
 [package.metadata.aratu.android]
 permissions = ["android.permission.INTERNET"]
@@ -22,7 +28,7 @@ name = "shopping"
 test = false
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "system"] }
+aratu = { workspace = true, features = ["components", "system", "widgets"] }
 serde.workspace = true
 
 [dev-dependencies]

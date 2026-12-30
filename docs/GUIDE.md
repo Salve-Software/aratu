@@ -90,12 +90,14 @@ The components have the colors of a theme, for light and for dark mode. `Config`
 is behind the app, and for texts with no color of their own:
 
 ```rust
-let config = Config {
-    title: words::shopping().into(),
-    size: (420.0, 800.0),
-    languages: aratu::languages!(),
-    ..Theme::default().config()
-};
+fn look() -> Config {
+    Config {
+        title: words::shopping().into(),
+        size: (420.0, 800.0),
+        languages: aratu::languages!(),
+        ..Theme::default().config()
+    }
+}
 ```
 
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
@@ -198,21 +200,26 @@ card.
 Screens are the values of an enum, on a stack:
 
 ```rust
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Screen {
     List,
     Item(u64),
     Settings,
 }
+```
 
-fn app() -> Element {
-    let screens = Stack::saved("screens", Screen::List);
-    stack(screens, move |screen| match screen {
-        Screen::List => list::screen(screens),
-        Screen::Item(id) => item::screen(id),
-        Screen::Settings => settings::screen(),
-    })
-}
+```rust
+let screens = Stack::saved("screens", Screen::List);
+```
+
+The element that `app` returns is that stack, with what each of them looks like:
+
+```rust
+stack(screens, move |screen| match screen {
+    Screen::List => list::screen(screens),
+    Screen::Item(id) => item::screen(id),
+    Screen::Settings => settings::screen(),
+})
 ```
 
 `screens.push` opens one, and `go_back` leaves it. The button in the bar of a `page` does that too,
@@ -368,7 +375,67 @@ was meant. When it fails, the screen is left in `tests/home.new.png`. The proces
 needs no simulator and no GPU. Letters come from the fonts of the system, so a picture is for the
 system it was made on. `app.save_picture("home.png")` just writes it, for you to look at.
 
-## 11. Build it
+## 11. Show it on the home screen
+
+A widget is a function too, which the phone calls while the app is closed. It is behind the feature `widgets`, and has
+nothing of the app but what that gives it, by a name. This one gets the items each time that they change:
+
+```rust
+effect(|| widgets::put(ITEMS, &store::items().get()));
+```
+
+```rust
+pub(crate) fn to_buy(place: &mut Place) -> Element {
+    let mut items: Vec<Item> = widgets::get(ITEMS).unwrap_or_default();
+    items.retain(|item| !item.is_bought);
+    let rows = if place.size() == Size::Large { 9 } else { 3 };
+    let row = |item: &Item| {
+        let title = body(item::title_of(item)).max_lines(1);
+        link(format!("shopping://item/{}", item.id), title)
+    };
+    column()
+        .padding(16.0)
+        .gap(8.0)
+        .child(heading(words::to_buy(items.len())))
+        .children(items.iter().take(rows).map(row))
+}
+```
+
+`src/lib.rs` names it, after the function that has the `Config`, and `Cargo.toml` tells the phones what to call it in
+the list where a user finds it:
+
+```rust
+aratu::widgets!(look, to_buy);
+```
+
+```toml
+[[package.metadata.aratu.widgets]]
+name = "to_buy"
+title = { en = "To buy", ar = "للشراء" }
+about = { en = "What is left on the list", ar = "ما تبقى في القائمة" }
+```
+
+It is a picture, in which a tap opens the app. A part of it can be a `link`, which the app hears of as of any other
+that opens it, by `links = ["shopping"]` in `Cargo.toml` and this above its `stack`:
+
+```rust
+on_link(move |link| {
+    if let Some(Ok(id)) = link.split("item/").nth(1).map(str::parse) {
+        screens.set([Screen::List, Screen::Item(id)]);
+    }
+});
+```
+
+A test sees it with what the app gave, and `save_picture` shows it to you:
+
+```rust
+let widget = shown(look, to_buy, Size::Small);
+assert_eq!(widget.read(), ["1 to buy", "Bread"]);
+```
+
+`aratu docs widgets` tells the rest, as of widgets that change with the clock.
+
+## 12. Build it
 
 | Command                         | Result                                        |
 | ------------------------------- | --------------------------------------------- |
@@ -438,7 +505,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
-SDKs of others, such as those for payments and maps, widgets for iPhones, and what else is in Swift or
+SDKs of others, such as those for payments and maps, and what else is in Swift or
 Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks` tells how on iOS, and
 `aratu docs sdks-android` on Android.
 
@@ -495,6 +562,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | tell the user of something from your server         | feature `push`: `token`, `on_message`, `aratu push`  | `push`         |
 | look for news while the app is closed               | feature `refresh`: `on_refresh`, `refresh_every`     | `push`         |
+| show something on the home screen of the phone      | feature `widgets`: `Place`, `put`, `get`, `link`     | `shopping`     |
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
 | bring a film or send photos while the app is away   | feature `transfers`: `download`, `upload`            | `samples`      |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
