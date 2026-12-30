@@ -777,7 +777,7 @@ one that is shipped still does on the phone itself and in the home, as `http://p
 - `async .line() -> Result<Option<String>>`: Returns the next line of the body without its line break, or `None` at the end.
 - `accept_sockets_with(accept: impl Fn(&Request, WebSocket) -> Result<()>)`: Gives the server's end of every WebSocket of this thread to `accept`, for tests. What it spawns outlives the element that connects. Without it, every server is unreachable for a headless app.
 - `struct WebSocket`: An open WebSocket. Its clones are the same socket, which closes when the last one is dropped.
-- `WebSocket::async connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
+- `async WebSocket::connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
 - `.send(message: impl Into<Message>)`: Sends a message, after the ones before it. One sent after the end is lost.
 - `async .receive() -> Result<Option<Message>>`: Returns the next message, waiting for it, or `None` once either side closed the socket.
 - `.close()`: Closes the socket. What was already received can still be read.
