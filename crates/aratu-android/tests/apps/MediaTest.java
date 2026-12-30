@@ -194,12 +194,6 @@ public final class MediaTest extends ServicesTest {
         return pixels;
     }
 
-    private boolean says(String line) {
-        AccessibilityNodeInfo row = findFirst(node ->
-                node.getText() != null && textOf(node).contains(line));
-        return row != null;
-    }
-
     private String session() {
         return shell("dumpsys media_session");
     }

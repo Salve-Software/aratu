@@ -10,6 +10,8 @@ import java.util.function.Predicate;
 /** A test that taps rows of the `services` example, wherever they are on its long page. */
 abstract class ServicesTest extends AppTest {
     private static final long SCROLL_MILLIS = 700;
+    // A screen that comes back is empty for a moment, and what was scrolled past does not come again.
+    private static final long LOOK_MILLIS = 200;
 
     protected ServicesTest() {
         super("dev.aratu.services");
@@ -24,6 +26,10 @@ abstract class ServicesTest extends AppTest {
         return waitFor("the row: " + title, () -> {
             AccessibilityNodeInfo found = rowOf(title);
             if (found == null) {
+                SystemClock.sleep(LOOK_MILLIS);
+                found = rowOf(title);
+            }
+            if (found == null) {
                 scrollOn();
             }
             return found;
@@ -33,6 +39,10 @@ abstract class ServicesTest extends AppTest {
     protected void open(String title) {
         AccessibilityNodeInfo row = reveal(title);
         check("a tap: " + title, row.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    }
+
+    protected boolean says(String line) {
+        return findFirst(node -> textOf(node).contains(line)) != null;
     }
 
     protected AccessibilityNodeInfo overTheApp(Predicate<AccessibilityNodeInfo> predicate) {
