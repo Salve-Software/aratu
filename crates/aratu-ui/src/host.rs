@@ -70,6 +70,7 @@ mod row_anchor;
 mod row_kinds;
 pub(crate) mod row_places;
 mod rows;
+pub(crate) mod scrollers_around;
 pub(crate) mod scrolling;
 mod shadows;
 mod shared_elements;

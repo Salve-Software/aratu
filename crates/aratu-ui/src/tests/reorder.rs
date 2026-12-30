@@ -181,6 +181,33 @@ fn near_an_edge_the_list_scrolls_and_the_row_goes_on() {
 }
 
 #[test]
+fn a_row_in_the_hand_stays_the_same_as_the_app_scrolls_its_list_away() {
+    let mut shelf = Shelf::new(100, None);
+    let [x, y] = middle_of(1);
+    shelf.app.press([x, y]);
+    shelf.app.advance(0.6);
+    shelf.app.move_finger([x, y + 10.0], 0.05);
+    for to in [900.0, 2_000.0, 1_000.0] {
+        shelf.position.set(to);
+        shelf.app.advance(0.1);
+        assert_eq!(shelf.top_of(1), 50.0 + ROW + 10.0);
+    }
+    shelf.app.move_finger([x, y + 12.0], 0.05);
+    let place = |shelf: &Shelf| {
+        let index = shelf.items.get().iter().position(|id| *id == 1);
+        let top = index.expect("it is in the list") as f64 * f64::from(ROW);
+        (top - shelf.position.get()) as f32 + 50.0
+    };
+    assert!(
+        (place(&shelf) - shelf.top_of(1)).abs() < 25.0,
+        "among those in sight"
+    );
+    shelf.app.lift();
+    shelf.app.settle();
+    assert_eq!(shelf.top_of(1), place(&shelf));
+}
+
+#[test]
 fn a_list_does_not_scroll_away_from_an_item_that_stays() {
     let position = signal(0.0);
     let mut app = Headless::new(300.0, 400.0, 3.0, move || {
@@ -202,10 +229,10 @@ fn a_row_that_lifts_shows_what_was_behind_it() {
     shelf.app.press(middle_of(1));
     shelf.app.advance(0.8);
     let scene = shelf.app.scene();
-    let front = &scene[*scene.order().last().expect("the row")];
-    let quads = front.quads.rects().iter().zip(front.quads.styles());
-    let sheet = quads.filter(|(rect, _)| rect.w >= 300.0);
-    assert!(sheet.map(|(_, style)| style.fill).any(|fill| fill == PAPER));
+    let layers = scene.order().iter().map(|layer| &scene[*layer].quads);
+    let quads = layers.flat_map(|quads| quads.rects().iter().zip(quads.styles()));
+    let mut sheets = quads.filter(|(rect, _)| rect.w >= 300.0 && rect.h == ROW);
+    assert!(sheets.any(|(_, style)| style.fill == PAPER));
 }
 
 #[test]

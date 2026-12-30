@@ -45,6 +45,7 @@ pub(super) struct Rows {
     pub(super) headers: Option<Rc<[usize]>>,
     pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
+    pub(super) held: Option<Signal<usize>>,
 }
 
 pub(super) struct Row {
@@ -182,6 +183,7 @@ impl Host {
             headers: spec.headers.filter(|_| spec.sticky),
             pinned: Vec::new(),
             pinned_for: None,
+            held: None,
         }));
         self.bind_anchor(pane, spec.anchor, bindings);
     }
@@ -448,7 +450,7 @@ impl Host {
             for (slot, row) in rows.mounted.iter().enumerate() {
                 if inside(row.shown_index) && row.kind == rows.kind_of(row.shown_index) {
                     scratch.covered[row.shown_index - first] = true;
-                } else {
+                } else if rows.held != Some(row.index_signal) {
                     scratch.free.push(slot);
                 }
             }

@@ -9,11 +9,11 @@ use super::Finger;
 use super::inner_drags::{SharedDrag, SharedStep};
 use super::pans::{Pan, PanPhase, PanTarget};
 use crate::element::lists::KeyboardDismiss;
-use crate::host::Host;
 use crate::host::gestures::handlers::GestureHandlers;
 use crate::host::less_motion::is_asked;
 use crate::host::nodes::NodeRef;
 use crate::host::way::BOTH_AXES;
+use crate::host::{Host, with};
 use crate::system::{System, system};
 
 pub(crate) const SLOP: f32 = 10.0;
@@ -95,6 +95,21 @@ pub(crate) fn is_past_slop(from: [f32; 2], to: [f32; 2]) -> bool {
 
 pub(crate) fn is_apart(from: [f32; 2], to: [f32; 2], least: f32) -> bool {
     (to[0] - from[0]).abs().max((to[1] - from[1]).abs()) >= least
+}
+
+pub(crate) fn flick_to_next_page(scroller: NodeRef, axis: Axis, is_forward: bool) {
+    with(|host| {
+        let Some(pane) = host.scroller_of(scroller) else {
+            return;
+        };
+        let goes_on = is_forward != host.runs_against_the_app(pane, axis);
+        let speed = if goes_on {
+            MIN_PAGE_FLING_SPEED
+        } else {
+            -MIN_PAGE_FLING_SPEED
+        };
+        host.release_at(pane, axis, [speed, speed.abs()], f64::INFINITY);
+    });
 }
 
 impl Host {
