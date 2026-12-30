@@ -1,7 +1,7 @@
 //! The screens that are counted, each at a small size and at one ten times larger.
 
 use aratu_ui::{
-    Align, Board, Element, Headless, Rgba, Signal, Slot, Spring, column, list, list_of,
+    Align, Board, Element, Headless, Insets, Rgba, Signal, Slot, Spring, column, list, list_of,
     measured_list, row, scroll, show, signal, spring, text, text_area, text_input,
 };
 
@@ -46,6 +46,19 @@ pub(crate) const CASES: &[Case] = &[
         first_frame(on, name, move || {
             let paragraph = text(words(count)).font_size(16.0).color(INK);
             scroll().fill().child(paragraph)
+        })
+    }),
+    case("a bar over a short chat", [1, 10], |on, count, name| {
+        let bottom = signal(80.0);
+        let mut screen = Screen::open(on, move || {
+            let message = |at| text(format!("Message {at}")).font_size(16.0).color(INK);
+            let bar = move || Insets::bottom(bottom.get());
+            let rows = scroll().fill().children((0..count).map(message));
+            rows.content_insets(bar).stick_to_end()
+        });
+        screen.each(name, [4, 40], |screen, step| {
+            bottom.set(80.0 + step as f32);
+            screen.go_on();
         })
     }),
     case("a list scrolls", [1_000, 10_000], |on, count, name| {
