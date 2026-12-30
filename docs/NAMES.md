@@ -78,6 +78,7 @@ own is for what there is not.
 | `persisted` | @AppStorage, AppStorage, UserDefaults | DataStore, SharedPreferences | shared_preferences, Hive | AsyncStorage, MMKV, persist | localStorage, cookie | It is a signal. The same key gives the same one everywhere. |
 | `saved` | @SceneStorage, SceneStorage | rememberSaveable, SavedStateHandle, onSaveInstanceState | RestorationMixin, restorationId | | sessionStorage | It is not on the disk: it only comes back if the system ended the app out of sight. `persisted` is kept. |
 | `secret` | Keychain | EncryptedSharedPreferences, Keystore | flutter_secure_storage | SecureStore, react-native-keychain | | |
+| `on_storage_error` | errSecInteractionNotAllowed, errSecMissingEntitlement | KeyStoreException, ReplaceFileCorruptionHandler | | MMKVHandler, onMMKVCRCCheckFail | QuotaExceededError | In `aratu::system`: what the phone does not keep or give back of `secret` and `persisted`. A database answers by itself. |
 | `Database` | CoreData, SwiftData, @Model | Room, @Entity, @Dao | sqflite, drift | SQLite, WatermelonDB, Realm | indexedDB | A query is a signal that follows the changes: `database.live("SELECT …", ())`. |
 | `Live` | @Query, @FetchRequest, NSFetchedResultsController | Flow, LiveData, PagingSource | watch, StreamBuilder | useLiveQuery, observe | liveQuery | The rows of `Database::live`. |
 | `live_with` | nsPredicate, nsSortDescriptors | @RawQuery, SupportSQLiteQuery | customSelect | useQuery | | A query whose filter or order changes: the closure returns the statement with its parameters. |

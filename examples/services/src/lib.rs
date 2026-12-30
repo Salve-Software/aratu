@@ -22,6 +22,7 @@ mod transfers;
 
 use aratu::components::{Theme, card, heading, page, toast};
 use aratu::pdf::Document;
+use aratu::system::on_storage_error;
 use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
 use support::Arguments;
 
@@ -48,6 +49,7 @@ enum Screen {
 fn app() -> Element {
     let message: Message = signal(None);
     on_link(move |link| message.set(Some(format!("Opened by {link}"))));
+    on_storage_error(move |error| message.set(Some(error.to_string())));
     let screens = Stack::new(Screen::Overview);
     let screen = stack(screens, move |screen| match screen {
         Screen::Overview => overview(message, screens),

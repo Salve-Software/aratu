@@ -1616,6 +1616,20 @@ or a `button`, has its padding.
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
@@ -1694,6 +1708,9 @@ for: `aratu docs sdks`.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `on_storage_error(handler: impl FnMut(&StorageError))`: Calls `handler` when the phone does not keep a `secret` or a `persisted` value, or does not give it back, until its scope ends. It is told once, until it works again. In `run`, it hears of the work of `on_refresh` too.
+- `struct StorageError { kind: StorageErrorKind, key: String, reason: String }`: Why the phone does not keep a value, or does not give it back. No part of the value is in it, so `error.to_string()` can go to a server.
+- `enum StorageErrorKind { SecretNotKept, SecretNotRead, ValueNotKept, ValueNotRead }`: What went wrong with a value that an app keeps on the phone.
 - `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
 - `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
@@ -1706,6 +1723,7 @@ for: `aratu docs sdks`.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
+- `refuse_storage(is_refused: bool)`: Has the phone of a headless app refuse to keep a `secret` and a `persisted` value, and to give them back, for tests, until it is called with `false`: as one with a full disk, or that was not unlocked since it started.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.

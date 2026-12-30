@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use aratu_ui::{
-    Signal, on_active_again, on_test_phone, signal, test_clipboard, test_clipboard_image, unowned,
+    Headless, Signal, on_active_again, on_test_phone, signal, test_clipboard, test_clipboard_image,
+    unowned,
 };
 
 use crate::test_files::expect;
@@ -31,6 +32,9 @@ struct Asked {
 
 #[derive(Default)]
 struct Permissions(Vec<(usize, Signal<Permission>)>);
+
+#[derive(Default)]
+struct IsStorageRefused(bool);
 
 type Taker = Rc<dyn Fn(&str) -> bool>;
 type Picker = Rc<dyn Fn(usize) -> Vec<PathBuf>>;
@@ -84,6 +88,20 @@ pub fn pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf> + 'static) {
 /// An answer stays, as on a phone, until the app comes back from `open_settings`.
 pub fn answer_requests_with(answer: Permission) {
     ANSWER.set(answer);
+}
+
+/// Has the phone of a headless app refuse to keep a `secret` and a `persisted` value, and to give them back, for
+/// tests, until it is called with `false`: as one with a full disk, or that was not unlocked since it started.
+pub fn refuse_storage(is_refused: bool) {
+    on_test_phone(|IsStorageRefused(is)| *is = is_refused);
+}
+
+pub(crate) fn storage_answers() -> Result<(), String> {
+    let is_refused = Headless::is_running() && on_test_phone(|IsStorageRefused(is)| *is);
+    if is_refused {
+        return Err("the phone of this test refuses it".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn is_taken(url: &str) -> bool {
