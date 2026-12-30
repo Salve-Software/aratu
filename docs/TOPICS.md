@@ -324,7 +324,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is

@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::Scene;
 use aratu_shell::{
-    Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance, set_appearance,
+    AppState, Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance,
+    set_appearance,
 };
 
 use crate::element::source::Source;
@@ -119,7 +120,7 @@ impl Headless {
 
     fn mount(&mut self, root: impl FnOnce() -> Element) {
         MOUNTED.set(Some((self.epoch, Root::mount(&mut self.scene, root))));
-        self.flush();
+        self.set_app_state(AppState::Active);
     }
 
     fn end_process(&mut self) {

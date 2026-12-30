@@ -22,7 +22,7 @@ thread_local! {
     static SAFE_AREA: Signal<Insets> = signal_per_app(Insets::default);
     static BOTTOM_BAR: Signal<f32> = signal_per_app(|| 0.0);
     static WINDOW_SIZE: Signal<[f32; 2]> = signal_per_app(|| [0.0; 2]);
-    static LIFE: Signal<AppState> = signal_per_app(|| AppState::Active);
+    static LIFE: Signal<AppState> = signal_per_app(AppState::default);
     static SCHEME: Signal<Scheme> = signal_per_app(Scheme::default);
     static PREFERENCES: Signal<Preferences> = signal_per_app(|| Preferences::NONE);
     static USER_LETTERS: Signal<UserLetters> = signal_per_app(|| UserLetters::AS_WRITTEN);
@@ -109,7 +109,8 @@ pub fn system_bars() -> Insets {
     })
 }
 
-/// Returns whether the app is active, inactive or hidden. Reactive.
+/// Returns whether the app is active, inactive or hidden. It opens as inactive, until the system makes it
+/// active. Reactive.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn app_state() -> AppState {
     reading(|| LIFE.with(|life| life.get()))
@@ -373,7 +374,7 @@ pub(crate) fn keep_per_app(kept: &mut Kept) {
 }
 
 pub(crate) fn reset_app_state() {
-    set_if_other(&LIFE, AppState::Active);
+    set_if_other(&LIFE, AppState::default());
 }
 
 pub(crate) fn free_memory(scene: &mut Scene) {

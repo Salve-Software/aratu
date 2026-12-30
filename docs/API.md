@@ -852,7 +852,7 @@ Read these where a signal may be read, and what reads them runs again when they 
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
-back an hour later: `on_resume(load)` asks again.
+back an hour later: `on_resume(load)` asks again. An app opens as `Inactive`, and is `Active` a moment later.
 
 A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
@@ -861,7 +861,7 @@ with them, so what is laid out by it does not jump.
 The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
 or a header with a color goes up to the edge, as in `aratu docs header`.
 
-- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
+- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. It opens as inactive, until the system makes it active. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
 - `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
