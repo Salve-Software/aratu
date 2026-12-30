@@ -75,6 +75,7 @@ impl Headless {
         work: impl FnOnce() -> Option<F>,
     ) {
         self.close();
+        device::count_launch();
         unseen::as_unseen(|| {
             let run = || run().unwrap_or_else(|error| panic!("{error}"));
             root::stop_before_opening(run);
