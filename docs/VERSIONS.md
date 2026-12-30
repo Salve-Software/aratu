@@ -10,8 +10,8 @@ published version, 0.1.0.
 - **`[package.metadata.aratu]`**, and the commands and options of the tool.
 - **`AratuDelegate`, `AratuActivity` and `AratuApplication`** of `dev.aratu`, in Java, and what they
   read in the manifest.
-- **What an app has kept on a phone.** `saved`, `persisted`, `secret` and a database are read by the
-  next version of the framework as they were left.
+- **What an app has kept on a phone.** `saved`, `persisted` and `secret` are read by the next version of
+  the framework as they were left.
 
 A library for apps can count on the same: `aratu docs libraries`.
 
@@ -59,6 +59,9 @@ compare what a screen says, not its pixels.
    that says what to write instead.
 2. The old one works for at least one version `x` more, unless it cannot be made to work.
 3. The page of the version that removes it says so, with the code before and after.
+
+Once it was otherwise: 0.2.0 has no `aratu::database` any more, days after the first version, and no version had both.
+[ADR-0169](adrs/adr-0169-a-database-is-a-library.md) says what an app does that used it.
 
 ## What is required
 

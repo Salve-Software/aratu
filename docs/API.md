@@ -991,7 +991,7 @@ one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs 
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
-answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
+answered, the files of the app, the language and the clock: 32 MB at most. Not in it are
 what is written in a `secure` field, the value of a `secret`, and what JSON, an address or a header has by a
 name such as `token`, `password` or `api_key`. `end_session()` ends the file, as before a screen with what
 nobody else may see. Say this to who is asked, in the words of the app.
@@ -1000,7 +1000,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::set_slow_disk(is_slow: bool)`: Has what a `FirstAnswer` waits for come after the first frame, as on a phone with a slow disk, in the apps that this thread opens from then on.
-- `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` are in it, and it is deleted with the app.
 - `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
 - `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
@@ -1621,8 +1621,9 @@ or a `button`, has its padding.
 ## system: Values on the disk, secrets, links, sharing, photos, files and the clipboard, in `aratu::system`, with the feature `system`
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
-changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
-nothing is shared or copied, and there are no photos to pick.
+changes is written by itself. All of it is written then, so thousands of rows want a database, which is
+a library: `aratu docs libraries`. Tokens go in `secret`. In a test nothing is shared or copied, and
+there are no photos to pick.
 
 A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
 until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
@@ -1740,53 +1741,6 @@ for: `aratu docs sdks`.
 - `sound_session::be_heard_beside_others()`: Lets short sounds be heard with the music of other apps, if nothing else was chosen yet.
 - `sound_session::forget()`: Begins anew after the system's server of sound did, which has forgotten all.
 
-## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
-
-A query is a signal, which follows what is written through the same database:
-`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
-`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
-`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
-`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
-says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
-
-The parameters may be a closure, `move || (search.get(),)`, and `live_with` has the statement in it too, for an
-order or a filter that the user chooses. The list stays the same one:
-
-```rust
-let notes: Live<Note> = db.live_with(move || {
-    let order = if by_title.get() { "title" } else { "id DESC" };
-    (format!("SELECT id, title FROM notes ORDER BY {order}"), ())
-});
-```
-
-Only words of the app go in the text of a statement. What a user typed is a parameter, always.
-
-`db.on_change(|tables| …)` hears which tables were written, for what is no list, such as a server that has to be
-told. `sqlite_master` is among them when a table itself was made or changed.
-
-- `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
-- `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
-- `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
-- `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
-- `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
-- `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Live<T>`: Returns the rows of a query, which follow the changes made through this database until the scope ends. The parameters can be a closure that reads signals.
-- `.live_with<T, Sql, P>(statement: impl Fn() -> (Sql, P)) -> Live<T>`: Returns the rows as `live` does, for a statement that changes too, as by the order that the user chose. The closure reads signals, and returns it with its parameters. The rows stay until the new ones are there.
-- `.on_change(handler: impl FnMut(&[String]))`: Calls `handler` with the names of the tables that were written through this database, once for a burst of writes, until its scope ends. A `live` query needs none of this.
-- `struct Pending`: The result of a statement, for who awaits it. A handler may end with it: the statement runs all the same.
-- `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
-- `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk is slow.
-- `struct Live`: The rows of a query, which `list_of` and `each` take: a signal, so `get` and `with` read them. It also tells apart that there are none, that they are on their way, and that they cannot be read.
-- `.is_empty() -> bool`: Returns whether the query was read and has no rows, for a page to say that there is nothing yet. While the rows are on their way it is not known, so it is `false`. Reactive.
-- `.is_loading() -> bool`: Returns whether the first rows are still on their way. On most phones they are there in the first frame, and later when the disk is slow. Reactive.
-- `.error() -> Option<Error>`: Returns why the rows could not be read the last time. Those from before are still there. Reactive.
-- `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.
-- `struct Transaction`: Statements that all happen, or none of them.
-- `.execute(sql: &str, params: impl Into<Params>) -> Result<Changes, Error>`: Runs a statement that returns no rows.
-- `.query<T: DeserializeOwned>(sql: &str, params: impl Into<Params>) -> Result<Vec<T>, Error>`: Returns the rows of a query.
-- `struct Params`: The values for `?1`, `?2` and so on: a tuple, an array, a `Vec`, or `()` for none.
-- `enum Value { Null, Integer(i64), Real(f64), Text(String), Blob(Vec<u8>) }`: A value in the database.
-
 ## notifications: Notifications that the app shows, in `aratu::notifications`, with the feature `notifications`
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then
@@ -1863,7 +1817,7 @@ async fn look_for_messages(wake: Wake) {
 }
 ```
 
-There `fetch`, a database, `secret`, `background` and `Notification` work as they do in the app, and what needs a
+There `fetch`, `persisted`, `secret`, `background` and `Notification` work as they do in the app, and what needs a
 screen does nothing. If the app is open behind another one, its own thread does it.
 
 `refresh_every(Duration::from_hours(6))`, called as the app opens, has the system do it about that often, with
@@ -2243,7 +2197,7 @@ fits `editor.typed_after('@')`, and call `editor.mention('@', "@Ana", &ana.id)` 
 
 A server or a database gets `editor.text().to_markdown()`, which `from_markdown` reads as it was, or `to_html()`. In a
 test `app.type_text` writes, and a box is tapped by the words of its line. `aratu docs comments` is a whole screen, and
-the `notes` example keeps such texts in a database.
+the `notes` example keeps such texts on the disk.
 
 - `rich_area(editor: Editor) -> Element`: A field of several lines for a text with styles. It takes the style properties of `text`, and those of a `text_area`, such as `placeholder`, `focused` and `max_lines`.
 - `format_bar(editor: Editor) -> Element`: A bar of buttons for what is written in a `rich_area`: headings, bold and other letters, lists, and steps back. As the `footer` of a `page` it stands over the keyboard. Its children come after them.

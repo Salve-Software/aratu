@@ -18,7 +18,6 @@ camera = ["dep:aratu-camera"]
 charts = ["dep:aratu-charts"]
 codes = ["dep:aratu-codes", "aratu-camera?/codes"]
 components = ["dep:aratu-components"]
-database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
 lottie = ["dep:aratu-lottie"]
 maps = ["dep:aratu-maps"]
@@ -41,7 +40,6 @@ aratu-camera = { workspace = true, optional = true }
 aratu-charts = { workspace = true, optional = true }
 aratu-codes = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
-aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-location = { workspace = true, optional = true }
 aratu-lottie = { workspace = true, optional = true }

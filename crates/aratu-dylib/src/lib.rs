@@ -21,8 +21,6 @@ use aratu_charts as _;
 use aratu_codes as _;
 #[cfg(feature = "components")]
 use aratu_components as _;
-#[cfg(feature = "database")]
-use aratu_database as _;
 #[cfg(feature = "location")]
 use aratu_location as _;
 #[cfg(feature = "lottie")]

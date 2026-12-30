@@ -67,7 +67,6 @@ COMPONENTS = [
 ]
 FEATURES = [
     ("system", "Values on the disk, secrets, links, sharing, photos, files and the clipboard"),
-    ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
     ("push", "Notifications that a server sends"),
     ("refresh", "What the app does while nobody sees it"),

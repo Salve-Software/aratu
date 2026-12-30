@@ -316,8 +316,6 @@ The goals beyond the phases:
 - [x] An icon for each system, from one SVG or PNG
 - [x] A screen in the color of the app, with its logo, until it has drawn one, on both phones (ADR-0143)
 - [ ] App state kept when the framework or the manifest changes, as in a reload
-- [ ] An app with a database in development on Linux: the library of the framework hides SQLite there, as it did
-  on Android. Not tried yet
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
 - [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
@@ -355,7 +353,7 @@ The goals beyond the phases:
 - [x] Links, sharing, haptics, the clipboard, photos and values on the disk (`aratu-system`)
 - [x] Notifications that open a screen: now, later, and by the clock of the user on a day or on days
   of the week (`aratu-notifications`, ADR-0132)
-- [x] A local database whose queries follow the changes (`aratu-database`)
+- [x] What a database, or another library, needs of the framework, in public (ADR-0167, ADR-0169)
 - [x] The camera: a photo, and a live preview (`aratu-camera`); on an iPhone, only the preview with the
   back camera is tried yet
 - [x] Sound and film, with the lock screen, calls and headphones (`aratu-media`, ADR-0134); not tried
@@ -369,7 +367,6 @@ The goals beyond the phases:
   there (`aratu-transfers`, ADR-0144); not tried on a phone yet
 - [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
 - [x] A clock and signs of the phone that can be read over a photo or a header in a strong color (ADR-0145)
-- [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
 - [x] The picture of an element, such as a card or a receipt, for an app that shares it, puts it on the
   clipboard or adds it to the photos (ADR-0128)

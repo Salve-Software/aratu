@@ -23,7 +23,6 @@ charts = ["components", "dep:aratu-charts", "aratu-dylib?/charts"]
 # QR codes and bar codes, which the camera reads if the app has that too.
 codes = ["dep:aratu-codes", "aratu-camera?/codes", "aratu-dylib?/codes"]
 components = ["dep:aratu-components", "aratu-dylib?/components"]
-database = ["dep:aratu-database", "aratu-dylib?/database"]
 # For tests alone, under `[dev-dependencies]`.
 explorer = ["dep:aratu-explorer"]
 location = ["dep:aratu-location", "aratu-dylib?/location"]
@@ -35,7 +34,6 @@ pdf = ["dep:aratu-pdf", "aratu-dylib?/pdf"]
 # Makes the app a view that apps in Swift show. `aratu build ios --library` enables it.
 hosted = [
     "aratu-ui/hosted",
-    "aratu-database?/hosted",
     "aratu-notifications?/hosted",
     "aratu-push?/hosted",
     "aratu-refresh?/hosted",
@@ -60,7 +58,6 @@ aratu-camera = { workspace = true, optional = true }
 aratu-charts = { workspace = true, optional = true }
 aratu-codes = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
-aratu-database = { workspace = true, optional = true }
 aratu-dylib = { workspace = true, optional = true }
 aratu-explorer = { workspace = true, optional = true }
 aratu-location = { workspace = true, optional = true }
