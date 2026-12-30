@@ -41,9 +41,13 @@ pub(crate) fn show(camera: Signal<Facing>) {
     on_cleanup(move || on_test_phone(|OnScreen(cameras)| cameras.retain(|it| *it != camera)));
 }
 
-pub(crate) fn take_photo(camera: Signal<Facing>) -> Result<PathBuf, Error> {
+pub(crate) fn is_open(camera: Signal<Facing>) -> bool {
     let is_on_screen = on_test_phone(|OnScreen(cameras)| cameras.contains(&camera));
-    if !is_on_screen || !untrack(permission).is_granted() {
+    is_on_screen && untrack(permission).is_granted()
+}
+
+pub(crate) fn take_photo(camera: Signal<Facing>) -> Result<PathBuf, Error> {
+    if !is_open(camera) {
         return Err(Error::Closed);
     }
     take().ok_or(Error::Failed)

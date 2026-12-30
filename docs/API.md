@@ -1812,7 +1812,9 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
+by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
+`show_code`.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -1820,6 +1822,7 @@ of yours, and needs `request_permission` first. A test has neither.
 - `async request_permission() -> Permission`: Asks the user to allow the camera, if that is undecided.
 - `async open_camera() -> Option<PathBuf>`: Opens the camera of the system, and returns the photo that the user takes, in the cache directory. Desktops have none.
 - `struct Camera`: A camera with a live preview, which is open while its element is on the screen. It needs the permission, and lives as long as the scope that created it.
+- `.on_code(kinds: impl IntoIterator<Item = CodeKind>, heard: impl FnMut(Code))`: Calls `heard` with each code of these kinds that comes into view, and once more only after it was gone for a while. For a screen that scans, ask for the kinds that it takes and no others.
 - `Camera::new(facing: Facing)`
 - `.element() -> Element`: Returns the element with the preview, which covers it. Mount only one at a time.
 - `async .take_photo() -> Result<PathBuf, Error>`: Takes a photo of what the preview shows, and writes it in the cache directory.
@@ -1829,6 +1832,7 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.set_torch(is_on: bool)`: Lights the flash all the time, on cameras that have one.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `show_code(code: Code)`: Holds a code before the camera that is on the screen of a headless app, for tests. One that does not look for its kind says nothing.
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
 ## codes: QR codes and bar codes, shown and read, in `aratu::codes`, with the feature `codes`
@@ -1837,8 +1841,17 @@ of yours, and needs `request_permission` first. A test has neither.
 white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
 for a link, and an `accessibility_label`.
 
-For a photo that the user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and
-`decode` take a while:
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
 
 ```rust
 let codes = background(move || {
@@ -1848,7 +1861,8 @@ let codes = background(move || {
 ```
 
 A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
-kind have none of their own.
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
 
 - `enum CodeKind { Qr, Ean13, Ean8, Code128, Itf }`
 - `struct Code { kind: CodeKind, text: String }`

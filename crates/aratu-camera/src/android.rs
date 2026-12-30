@@ -1,5 +1,8 @@
 //! The classes of `dev.aratu.camera`.
 
+#[cfg(feature = "codes")]
+mod codes;
+
 use std::path::PathBuf;
 
 use aratu_android::{
@@ -12,14 +15,14 @@ use jni::objects::{JObject, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
-use crate::{Facing, Preview as SharedPreview};
+use crate::{Facing, Options, Preview as SharedPreview};
 
 const CAMERA_VIEW: &JNIStr = jni_str!("dev/aratu/camera/CameraView");
 const SYSTEM_CAMERA: &JNIStr = jni_str!("dev/aratu/camera/SystemCamera");
 static PERMISSIONS: [&str; 1] = ["android.permission.CAMERA"];
 
 pub(crate) struct Preview {
-    view: ViewHandle,
+    pub view: ViewHandle,
 }
 
 impl Preview {
@@ -51,7 +54,7 @@ impl Preview {
 
 pub(crate) fn native_view(
     preview: SharedPreview,
-    (facing, is_torch_on): (Facing, bool),
+    (facing, is_torch_on, prepare): Options,
 ) -> NativeView {
     let view = NativeView::new(move |env, activity| {
         let signature = jni_sig!("(Landroid/app/Activity;Z)V");
@@ -65,6 +68,9 @@ pub(crate) fn native_view(
         view: view.handle(),
     };
     shown.set_torch(is_torch_on);
+    if let Some(prepare) = prepare {
+        prepare(&shown);
+    }
     *preview.borrow_mut() = Some(shown);
     on_cleanup(move || *preview.borrow_mut() = None);
     view

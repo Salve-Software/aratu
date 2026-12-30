@@ -646,7 +646,9 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## camera
 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
-of yours, and needs `request_permission` first. A test has neither.
+of yours, and needs `request_permission` first. With the feature `codes` it reads QR codes and bar codes,
+by `on_code`. A test has no camera: it takes photos by `take_photos_with`, and holds a code before it by
+`show_code`.
 
 ## codes
 
@@ -654,8 +656,17 @@ of yours, and needs `request_permission` first. A test has neither.
 white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
 for a link, and an `accessibility_label`.
 
-For a photo that the user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and
-`decode` take a while:
+To scan, let the camera look for the kinds that the screen takes and no others. It tells each code once, until
+it was out of view for a while:
+
+```rust
+let camera = Camera::new(Facing::Back);
+camera.on_code([CodeKind::Qr], move |code| screens.push(Screen::Pay(code.text)));
+column().child(camera.element().flex(1.0))
+```
+
+The camera is of the feature `camera`, and `request_permission` comes before that screen. For a photo that the
+user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and `decode` take a while:
 
 ```rust
 let codes = background(move || {
@@ -665,7 +676,8 @@ let codes = background(move || {
 ```
 
 A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
-kind have none of their own.
+kind have none of their own. In a test `show_code(Code::new(CodeKind::Qr, "…"))`, of `camera`, holds one before
+the camera.
 
 ## location
 
