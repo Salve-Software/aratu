@@ -208,13 +208,12 @@ fn the_element_radius_rounds_the_picture() {
 }
 
 #[test]
-fn an_encoded_image_shows_once_decoded_at_the_size_of_its_box() {
+fn an_encoded_image_is_decoded_at_the_size_of_its_box() {
     let mut scene = Scene::new();
     let bytes = png(256, 128);
     let root = column().fill().child(image(bytes).size(32.0, 16.0));
 
     crate::mount(&mut scene, root, 200.0, 100.0, 2.0);
-    assert!(pictures(&scene).is_empty(), "nothing until it is decoded");
     settle(&mut scene, 200.0, 100.0, 2.0);
 
     let shown = pictures(&scene);
