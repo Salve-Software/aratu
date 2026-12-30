@@ -249,7 +249,7 @@ impl Host {
             let new = || Box::new(Way::new(spec.axis.other()));
             let across = inside.across.get_or_insert_with(new);
             across.renew_elastic(spec.elastic);
-            across.paged = spec.paged;
+            across.stops = spec.stops.clone();
             across.position = spec.position_across;
         } else {
             inside.across = None;
@@ -258,7 +258,7 @@ impl Host {
         inside.culls &= spec.rows.is_none();
         inside.way.renew_elastic(spec.elastic);
         inside.pull = spec.pull.map(|told| Pull::new(told, inside.pull.as_ref()));
-        inside.way.paged = spec.paged;
+        inside.way.stops = std::mem::take(&mut spec.stops);
         inside.end = spec.sticks_to_end.then(Box::default);
         inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.way.position = spec.position;

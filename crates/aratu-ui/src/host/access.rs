@@ -394,7 +394,7 @@ impl Host {
         self.scroller_of(part_from_id(largest.id).0)
     }
 
-    fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64) -> f64) {
+    fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64, f32) -> f64) {
         let (target, part) = part_from_id(id);
         let Some(index) = self.scroller_of(target) else {
             return;
@@ -403,7 +403,8 @@ impl Host {
         let way = part.map_or(Some(&pane.way), |_| pane.across.as_deref());
         let Some(way) = way else { return };
         let page = f64::from(self.open_view(index, way) * PAGE_FRACTION);
-        let (axis, place) = (way.axis, way.travel.clamp(to(way, page)));
+        let view = self.viewport_along(index, way.axis);
+        let (axis, place) = (way.axis, way.travel.clamp(to(way, page, view)));
         if let Some(way) = self.panes[index].way_along_mut(axis) {
             way.momentum.stop();
             way.scrolled = place;
@@ -652,14 +653,14 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
                 told.set(distance);
                 told.set(0.0);
             } else {
-                with(|host| host.scroll_told(id, |way, page| way.scrolled - page));
+                with(|host| host.scroll_told(id, |way, page, view| way.after(-page, view)));
             }
         }
         AccessAction::ScrollForward => {
-            with(|host| host.scroll_told(id, |way, page| way.scrolled + page));
+            with(|host| host.scroll_told(id, Way::after));
         }
         AccessAction::ScrollTo(place) => {
-            with(|host| host.scroll_told(id, |way, _| way.travel.least + place));
+            with(|host| host.scroll_told(id, |way, _, _| way.travel.least + place));
         }
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {

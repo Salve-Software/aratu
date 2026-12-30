@@ -12,13 +12,13 @@ use crate::element::lists::KeyboardDismiss;
 use crate::host::gestures::handlers::GestureHandlers;
 use crate::host::less_motion::is_asked;
 use crate::host::nodes::NodeRef;
+use crate::host::stops::LEAST_SPEED;
 use crate::host::way::BOTH_AXES;
 use crate::host::{Host, with};
 use crate::system::{System, system};
 
 pub(crate) const SLOP: f32 = 10.0;
 pub(crate) const VELOCITY_WINDOW: f64 = 0.1;
-const MIN_PAGE_FLING_SPEED: f32 = 300.0;
 
 // That of `ViewConfiguration` on Android, and the one measured in a `UIScrollView` of iOS 27.
 fn least_speed_of_a_fling() -> f32 {
@@ -97,17 +97,13 @@ pub(crate) fn is_apart(from: [f32; 2], to: [f32; 2], least: f32) -> bool {
     (to[0] - from[0]).abs().max((to[1] - from[1]).abs()) >= least
 }
 
-pub(crate) fn flick_to_next_page(scroller: NodeRef, axis: Axis, is_forward: bool) {
+pub(crate) fn flick_to_next_stop(scroller: NodeRef, axis: Axis, is_forward: bool) {
     with(|host| {
         let Some(pane) = host.scroller_of(scroller) else {
             return;
         };
         let goes_on = is_forward != host.runs_against_the_app(pane, axis);
-        let speed = if goes_on {
-            MIN_PAGE_FLING_SPEED
-        } else {
-            -MIN_PAGE_FLING_SPEED
-        };
+        let speed = if goes_on { LEAST_SPEED } else { -LEAST_SPEED };
         host.release_at(pane, axis, [speed, speed.abs()], f64::INFINITY);
     });
 }
@@ -412,19 +408,17 @@ impl Host {
     ) -> bool {
         let returns = self.release_edge(pane, axis, if is_asked() { 0.0 } else { speed });
         self.end_pull(pane);
-        let page = f64::from(self.viewport_along(pane, axis));
+        let view = self.viewport_along(pane, axis);
         let Some(way) = self.panes[pane].way_along_mut(axis) else {
             return false;
         };
-        let goes_on = match way.paged && page > 0.0 {
+        let goes_on = match way.next_stop(speed, view) {
             _ if returns => true,
-            true => {
-                let start = way.travel.least;
-                let to = page_after((way.scrolled - start) / page, speed) * page + start;
-                let left = way.travel.clamp(to) - way.scrolled;
-                way.momentum.toward(left as f32, speed)
+            Some(place) => {
+                let left = place - way.scrolled;
+                way.momentum.toward(place, left as f32, speed)
             }
-            false => whole >= least_speed_of_a_fling() && way.momentum.start(speed, whole),
+            None => whole >= least_speed_of_a_fling() && way.momentum.start(speed, whole),
         };
         if goes_on {
             way.released_at = Some(now);
@@ -486,13 +480,5 @@ impl Host {
             panned: None,
             shared,
         }
-    }
-}
-
-fn page_after(at: f64, speed: f32) -> f64 {
-    match speed.abs() >= MIN_PAGE_FLING_SPEED {
-        true if speed > 0.0 => at.floor() + 1.0,
-        true => at.ceil() - 1.0,
-        false => at.round(),
     }
 }

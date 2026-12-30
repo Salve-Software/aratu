@@ -9,6 +9,7 @@ use super::elastic::Elastic;
 use super::indicator::Indicator;
 use super::momentum::Momentum;
 use super::panes::Pane;
+use super::stops::Stops;
 use super::travel::Travel;
 
 const FARTHEST: f64 = 1e12;
@@ -25,8 +26,8 @@ pub(super) struct Way {
     pub(super) travel: Travel,
     pub(super) end_of_content: Option<f32>,
     pub(super) content_insets: [f32; 2],
-    pub(super) paged: bool,
-    page: f32,
+    pub(super) stops: Stops,
+    step: Option<f32>,
     pub(super) elastic: Option<Elastic>,
     pub(super) momentum: Momentum,
     pub(super) released_at: Option<f64>,
@@ -110,8 +111,8 @@ impl Way {
             travel: Travel::default(),
             end_of_content: None,
             content_insets: [0.0, 0.0],
-            paged: false,
-            page: 0.0,
+            stops: Stops::Anywhere,
+            step: None,
             elastic: None,
             momentum: Momentum::default(),
             released_at: None,
@@ -168,25 +169,51 @@ impl Way {
 
     pub(super) fn go_on_in(&mut self, travel: Travel, view: f32) -> f64 {
         let before = std::mem::replace(&mut self.travel, travel);
-        let page = std::mem::replace(&mut self.page, view);
-        if !self.paged || page == view || page <= 0.0 || view <= 0.0 {
+        let now = self.stops.step_in(view);
+        let was = std::mem::replace(&mut self.step, now);
+        let Some((was, now)) = was.zip(now).filter(|(was, now)| was != now) else {
             return 0.0;
-        }
-        let [page, view] = [page, view].map(f64::from);
+        };
+        let [was, now] = [was, now].map(f64::from);
         let gone = self.scrolled - before.least;
-        let grown = travel.length() + view - before.length() - page;
-        let place = if grown.abs() < SAME_LENGTH {
-            (gone / view + NEARLY_A_PAGE).floor()
+        let grown = travel.length() + now - before.length() - was;
+        let place = if self.stops.are_pages() && grown.abs() < SAME_LENGTH {
+            (gone / now + NEARLY_A_PAGE).floor()
         } else {
-            gone / page
+            gone / was
         };
         let place = if self.momentum.stop() {
             place.round()
         } else {
             place
         };
-        let same_page = travel.clamp(travel.least + place * view);
-        same_page - self.scrolled
+        let same_place = travel.clamp(travel.least + place * now);
+        same_place - self.scrolled
+    }
+
+    pub(super) fn next_stop(&self, speed: f32, view: f32) -> Option<f64> {
+        let step = self.stops.step_in(view)?;
+        let (start, long) = (self.travel.least, f64::from(step));
+        let next = self
+            .stops
+            .after((self.scrolled - start) / long, speed, step);
+        Some(self.travel.clamp(start + next * long))
+    }
+
+    // It goes whole steps, if it has stops, and one at least.
+    pub(super) fn after(&self, by: f64, view: f32) -> f64 {
+        let Some(step) = self.stops.step_in(view) else {
+            return self.scrolled + by;
+        };
+        let step = f64::from(step);
+        let at = (self.scrolled - self.travel.least) / step;
+        let steps = (by.abs() / step).floor().max(1.0);
+        let next = if by > 0.0 {
+            (at + NEARLY_A_PAGE).floor() + steps
+        } else {
+            (at - NEARLY_A_PAGE).ceil() - steps
+        };
+        self.travel.least + next * step
     }
 
     pub(super) fn stop(&mut self) {

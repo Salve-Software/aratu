@@ -318,6 +318,14 @@ let is_month = move |index: usize| entries.with(|all| matches!(all[index], Entry
 list_of(entries, |entry| *entry, entry_view).headers(is_month).sticky_headers()
 ```
 
+A shelf of cards goes across and stops at each of them. They are narrower than the screen, so the next one shows,
+and a fast finger goes past some. `paged` stops at the size of the scroll itself, as for photos over the whole screen:
+
+```rust
+let shelf = horizontal_scroll().snap_every(CARD + GAP).gap(GAP);
+shelf.content_insets(Insets::horizontal(16.0)).children(cards)
+```
+
 `aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
 once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
 one on a tab do so by themselves.
@@ -345,6 +353,7 @@ one on a tab do so by themselves.
 - `.columns_at_least(points: f32)`: Like `columns`, with as many as fit if each has at least this width, in points: more on a tablet and on a phone that is turned.
 - `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
+- `.snap_every(step: ~f32)`: Makes the scroll stop at multiples of `step`, for a shelf of cards that are narrower than it: the width of a card and the gap after it. A fast finger goes past more than one.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
 - `.content_insets(insets: ~Insets)`: Has the content rest this far inside of the edges that it scrolls to, and go on under what covers them, as a header or a tab bar. At its start the position is under zero by the first.
 - `.content_insets_within(insets: ~Insets)`: Gives `content_insets` to what scrolls down in the element, however deep, if it has none of its own, as to a list that is there only at times. The element clips what is in it.

@@ -1,11 +1,11 @@
 //! Scrolling elements, lists and conditional children.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
 use aratu_layout::{Axis, Justify, Scrolls};
-use aratu_reactive::{Mistake, Signal, provide, signal};
+use aratu_reactive::{Mistake, Signal, effect, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -20,6 +20,7 @@ use crate::heights::cells::Columns;
 use crate::host::cells::Grid;
 use crate::host::edge_watch::{Edge, EdgeWatch};
 use crate::host::pinned::Sticky;
+use crate::host::stops::Stops;
 use crate::{Insets, IntoItems};
 
 /// What dragging the content of a scroll element does to the soft keyboard.
@@ -45,7 +46,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) goes_both_ways: bool,
     pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
-    pub(crate) paged: bool,
+    pub(crate) stops: Stops,
     pub(crate) locked: Prop<bool>,
     pub(crate) content_insets: Option<Prop<Insets>>,
     pub(crate) insets_within: Option<ReadInsets>,
@@ -75,7 +76,7 @@ impl ScrollSpec {
             goes_both_ways: false,
             only_clips: false,
             elastic: is_iphone(),
-            paged: false,
+            stops: Stops::Anywhere,
             locked: Prop::Fixed(false),
             content_insets: None,
             insets_within: None,
@@ -104,6 +105,7 @@ impl ScrollSpec {
             locked: self.locked.copied()?,
             content_insets: copied(self.content_insets.as_ref())?,
             insets_within: self.insets_within.clone(),
+            stops: self.stops.clone(),
             watches: Vec::new(),
             rows: None,
             ..*self
@@ -415,7 +417,21 @@ impl Element {
 
     /// Makes the scroll stop at multiples of the size of the element.
     pub fn paged(self) -> Self {
-        self.with_scroll("paged", |scroll| scroll.paged = true)
+        self.with_scroll("paged", |scroll| scroll.stops = Stops::AtPages)
+    }
+
+    /// Makes the scroll stop at multiples of `step`, for a shelf of cards that are narrower than it: the width
+    /// of a card and the gap after it. A fast finger goes past more than one.
+    pub fn snap_every<Kind>(self, step: impl IntoProp<f32, Kind>) -> Self {
+        let told = Rc::new(Cell::new(0.0));
+        let stops = Stops::Every(Rc::clone(&told));
+        match step.into_prop().0 {
+            Prop::Fixed(step) => told.set(step),
+            Prop::Reactive(step) => {
+                effect(move || told.set(step()));
+            }
+        }
+        self.with_scroll("snap_every", |scroll| scroll.stops = stops)
     }
 
     /// Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to

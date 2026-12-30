@@ -91,11 +91,12 @@ impl Host {
 
     fn whole_page(&self, pane: usize, way: &Way, by: f64) -> f32 {
         let by = by as f32;
-        if way.paged && by.abs() >= LEAST_DISTANCE {
-            let least = self.viewport_along(pane, way.axis) * PART_THAT_TURNS_A_PAGE;
-            by.signum() * by.abs().max(least)
-        } else {
-            by
+        let view = self.viewport_along(pane, way.axis);
+        match way.stops.step_in(view) {
+            Some(step) if by.abs() >= LEAST_DISTANCE => {
+                by.signum() * by.abs().max(step * PART_THAT_TURNS_A_PAGE)
+            }
+            _ => by,
         }
     }
 
