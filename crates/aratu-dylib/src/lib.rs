@@ -17,6 +17,8 @@ use aratu_biometrics as _;
 use aratu_camera as _;
 #[cfg(feature = "charts")]
 use aratu_charts as _;
+#[cfg(feature = "codes")]
+use aratu_codes as _;
 #[cfg(feature = "components")]
 use aratu_components as _;
 #[cfg(feature = "database")]

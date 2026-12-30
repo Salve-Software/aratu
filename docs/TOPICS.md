@@ -648,6 +648,25 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
 of yours, and needs `request_permission` first. A test has neither.
 
+## codes
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+For a photo that the user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and
+`decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own.
+
 ## location
 
 After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,

@@ -16,6 +16,7 @@ auth = ["dep:aratu-auth"]
 biometrics = ["dep:aratu-biometrics"]
 camera = ["dep:aratu-camera"]
 charts = ["dep:aratu-charts"]
+codes = ["dep:aratu-codes"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
@@ -36,6 +37,7 @@ aratu-auth = { workspace = true, optional = true }
 aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
 aratu-charts = { workspace = true, optional = true }
+aratu-codes = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true

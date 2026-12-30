@@ -1,12 +1,16 @@
 //! QR codes and bar codes, which an app shows, and reads in photos and with its camera.
 
 mod bars;
+mod elements;
 mod qr;
 mod scan;
 #[cfg(test)]
 mod tests;
 
+use aratu_ui::Image;
+
 pub use bars::bars;
+pub use elements::{bar_code, qr_code};
 pub use qr::QrGrid;
 
 // The bars of a larger photo are looked for once more at half its size.
@@ -39,6 +43,22 @@ impl Code {
             text: text.into(),
         }
     }
+}
+
+/// Returns the codes of these kinds in an image, each once. They may be turned, seen from the side and in a shadow. A
+/// photo takes a while to decode, so do both in `background`.
+pub fn read_codes(image: &Image, kinds: &[CodeKind]) -> Vec<Code> {
+    let size = [image.width() as usize, image.height() as usize];
+    let pixels = image.pixels();
+    let pixels = pixels.as_chunks().0.iter();
+    let luma: Vec<u8> = pixels.map(|pixel| luma_over_white(*pixel)).collect();
+    Luma::new(&luma, size, size[0]).map_or_else(Vec::new, |luma| read_luma(luma, kinds))
+}
+
+fn luma_over_white([red, green, blue, alpha]: [u8; 4]) -> u8 {
+    let [red, green, blue] = [red, green, blue].map(u32::from);
+    let luma = (77 * red + 150 * green + 29 * blue) >> 8;
+    (luma as u8).saturating_add(u8::MAX - alpha)
 }
 
 /// How bright an image is, with a byte for each pixel.

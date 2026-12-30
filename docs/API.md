@@ -1831,6 +1831,37 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.is_granted() -> bool`
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
+## codes: QR codes and bar codes, shown and read, in `aratu::codes`, with the feature `codes`
+
+`qr_code(text)` shows a QR code, and `bar_code(CodeKind::Ean13, text)` the bars of a product. Both are black on
+white in the dark as well, as a scanner needs them, and have their margin. Give them a width, 150 or more
+for a link, and an `accessibility_label`.
+
+For a photo that the user picked, as a screenshot of a payment, `read_codes` takes an image. Both it and
+`decode` take a while:
+
+```rust
+let codes = background(move || {
+    let photo = decode(&std::fs::read(photo)?, Size::Within(2_000, 2_000))?;
+    Ok(read_codes(&photo, &[CodeKind::Qr]))
+});
+```
+
+A bill of Brazil is `CodeKind::Itf`, and its 44 digits have a check digit that is yours to look at: bars of that
+kind have none of their own.
+
+- `enum CodeKind { Qr, Ean13, Ean8, Code128, Itf }`
+- `struct Code { kind: CodeKind, text: String }`
+- `Code::new(kind: CodeKind, text: impl Into<String>)`
+- `read_codes(image: &Image, kinds: &[CodeKind]) -> Vec<Code>`: Returns the codes of these kinds in an image, each once. They may be turned, seen from the side and in a shadow. A photo takes a while to decode, so do both in `background`.
+- `bars(kind: CodeKind, text: &str) -> Option<Vec<bool>>`: Returns the bars of a text from left to right: `true` for each module that is dark. A margin of ten modules belongs on both sides. `None` for what the kind cannot say, and for a wrong check digit.
+- `bar_code(kind: CodeKind, text: ~text) -> Element`: A text as bars, black on white also in the dark. They fill the height that they are given. It is white if the text is none that its kind can say, as an `Ean13` with a wrong last digit.
+- `qr_code(text: ~text) -> Element`: A square with the QR code of a text or an address, black on white also in the dark, as it has to be read. It has the width that it is given, with the margin that belongs around it, and is white if the text is too long for a code.
+- `struct QrGrid`: A QR code as its modules, for what draws one by itself. An app shows it with `qr_code`.
+- `QrGrid::new(text: &str) -> Option<Self>`: Returns the code of a text or an address. It is read with 15% of it covered, and with up to 30% where that takes no larger code. `None` for more than 2,331 bytes.
+- `.size() -> usize`: Returns how many modules are across and down, without the margin of four that belongs around them.
+- `.is_dark([x, y]: [usize; 2]) -> bool`: Returns whether a module is dark, counted from the left and from the top.
+
 ## location: Where the phone is, and how far one place is from another, in `aratu::location`, with the feature `location`
 
 After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,

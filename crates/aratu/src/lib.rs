@@ -12,6 +12,8 @@ pub use aratu_biometrics as biometrics;
 pub use aratu_camera as camera;
 #[cfg(feature = "charts")]
 pub use aratu_charts as charts;
+#[cfg(feature = "codes")]
+pub use aratu_codes as codes;
 #[cfg(feature = "components")]
 pub use aratu_components as components;
 #[cfg(feature = "database")]

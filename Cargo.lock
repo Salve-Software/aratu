@@ -150,6 +150,7 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dylib",
@@ -263,6 +264,9 @@ dependencies = [
 [[package]]
 name = "aratu-codes"
 version = "0.0.0-dev"
+dependencies = [
+ "aratu-ui",
+]
 
 [[package]]
 name = "aratu-components"
@@ -302,6 +306,7 @@ dependencies = [
  "aratu-biometrics",
  "aratu-camera",
  "aratu-charts",
+ "aratu-codes",
  "aratu-components",
  "aratu-database",
  "aratu-dev",
