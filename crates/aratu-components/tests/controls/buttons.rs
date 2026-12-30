@@ -43,6 +43,10 @@ fn a_button_is_as_wide_when_it_gets_busy() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn a_label_in_two_lines_keeps_away_from_the_edges() {
     let app = open(SMALL, || {
         let save = button("Save the changes and go on to the payment").on_tap(|| {});

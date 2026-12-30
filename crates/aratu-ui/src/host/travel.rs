@@ -1,5 +1,6 @@
 //! How far a scroll element goes. Its content may rest inside of its edges, under what covers them, so
-//! it starts at an offset under zero and ends past the last of the content.
+//! it starts at an offset under zero and ends past the last of the content. A few rows that stick to the
+//! end rest at an offset that brings them down to it, and scroll no more than what covers them needs.
 
 use aratu_layout::Axis;
 use aratu_scene::Rect;
@@ -162,9 +163,11 @@ impl Host {
             (Some(end), f64::from(overflow))
         };
         let [before, after] = insets.map(f64::from);
+        let (start, last) = (-before, overflow + after);
+        let sticks = is_along_rows && pane.end.is_some();
         let travel = Travel {
-            least: -before,
-            most: (overflow + after).max(-before),
+            least: if sticks { start.min(last) } else { start },
+            most: if sticks { last } else { last.max(start) },
         };
         (end, travel)
     }

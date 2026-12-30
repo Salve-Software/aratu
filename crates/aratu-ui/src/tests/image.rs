@@ -336,6 +336,10 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about what an iPhone does itself"
+)]
 fn a_photo_from_a_file_is_read_by_the_system_where_there_is_one() {
     let file = concat!(
         env!("CARGO_MANIFEST_DIR"),

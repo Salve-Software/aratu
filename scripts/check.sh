@@ -45,6 +45,7 @@ run_part() {
             python3 -B scripts/list_api.py --check
             python3 -B scripts/release_test.py
             python3 -B scripts/cost_test.py
+            python3 -B scripts/plan_test.py
             ;;
         java)
             if [ -d "$sdk/platforms" ]; then
@@ -61,7 +62,7 @@ run_part() {
         lint-android) lint_for aarch64-linux-android --exclude aratu-cli --exclude desktop-bench ;;
         lint-linux) lint_for x86_64-unknown-linux-gnu ;;
         test-engine)
-            without_ui="$(grep -L aratu-ui crates/*/Cargo.toml | grep -v aratu-metal)"
+            without_ui="$(grep -L aratu-ui crates/*/Cargo.toml | grep -v -e aratu-metal -e aratu-text)"
             cargo test --no-fail-fast $(packages_of $without_ui)
             ;;
         test-ui) cargo test --no-fail-fast $(packages_of $(grep -l aratu-ui crates/*/Cargo.toml)) ;;
@@ -69,7 +70,7 @@ run_part() {
             cargo test --no-fail-fast $(packages_of examples/*/Cargo.toml bench/rivals/*/Cargo.toml)
             ;;
         test-pixels)
-            cargo test --package aratu-metal --no-fail-fast
+            cargo test --package aratu-metal --package aratu-text --no-fail-fast
             cargo test --package aratu-metal --no-fail-fast --features stills --lib --test quads
             ;;
         app-android)

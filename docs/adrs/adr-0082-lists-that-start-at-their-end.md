@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -39,10 +39,14 @@ when it was last placed. An offset that is another one by the next time was scro
 did it, and is or is not at the end that there was. The two that change it for the content,
 measuring and keys, say so.
 
-**A few rows are at the bottom.** They are laid out with `Justify::SafeEnd`, the `safe flex-end` of
-CSS: at the end if they fit, and from the start if they do not. The rows then go up as others come
-although nothing scrolls, so what springs and what leaves are measured on the screen, and not in the
-list.
+**A few rows are at the bottom**, by their offset and not by their layout, since version 1.1. The end of what
+scrolls is where the last row is over what covers the bottom, also if that is before the start. So the
+offset of a few rows is under zero: -180 for 120 points of rows in a view of 300. With `content_insets`,
+the list goes from where the first row is under the header to its end, and nowhere if all of them fit in
+between. It is one sum for few rows and for many, and nothing is looked for in the layout.
+
+The rows go up as others come although nobody scrolls, so what springs and what leaves are measured on
+the screen, and not in the list.
 
 **A position past the end is the end**, as `position.set(f64::INFINITY)`, for the message that was
 just sent.
@@ -52,6 +56,11 @@ just sent.
 - **An inverted axis**, as Compose and Flutter have it: offset 0 is the end. New rows would need no
   care, but every reader of an offset would have to know the way: the culling of ADR-0040, tracks,
   sticky headers, assistive technologies, the app's own `position`. And row 0 would be the last.
+- **`Justify::SafeEnd`**, the `safe flex-end` of CSS, as in version 1.0. The layout put a few rows at the
+  bottom, and what scrolls began at the top of the view: with `content_insets` they could be scrolled
+  behind the bar. To begin at the first row, the room above it has to be found in the layout again. The
+  heights of measured rows do not add up to the last bit to what the layout made of them, so it was not
+  found in 1,883 of 6,601 short lists on the pixels of seven kinds of phones.
 - **Flipping the list and each row back**, by a scale of −1. The oldest trick, and it turns over
   shadows, native views, the wheel and the scroll indicator.
 - **A `scroll_to_end` that the app calls** when a message comes. It is always a frame late for the

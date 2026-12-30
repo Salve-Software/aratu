@@ -236,6 +236,10 @@ fn the_words_of_two_days_do_not_touch() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn a_calendar_is_as_tall_while_its_month_is_chosen() {
     let mut app = open(USUAL, || {
         let calendar = calendar_view(|_| DayLook::ring(0.4));

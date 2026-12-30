@@ -84,6 +84,10 @@ fn all_rows_are_as_wide_as_the_widest_that_came_in_sight() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn a_wide_row_that_comes_forgets_no_height() {
     let lines = measured_list(1_000, 30.0, words).both_ways().fill();
     let (mut app, places) = open(lines, [0.0; 2]);
