@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use aratu_ui::{
@@ -31,32 +31,35 @@ struct Entry {
 
 type Key = (String, u32);
 
-#[derive(Default)]
 struct Store {
-    values: BTreeMap<String, Value>,
     entries: HashMap<Key, Entry>,
     has_unwritten: bool,
-    not_on_disk: BTreeSet<String>,
-    file: Option<Arc<StoreFile>>,
-    why_unread: Option<String>,
-    launch: u32,
+    file: Arc<StoreFile>,
 }
 
 struct StoreFile {
     path: PathBuf,
-    pending: Mutex<Option<Content>>,
+    launch: u32,
+    values: Mutex<Values>,
+    why_unread: Option<String>,
+    can_be_written: bool,
     writing: Mutex<()>,
 }
 
-struct Content {
-    json: Vec<u8>,
-    changed: BTreeSet<String>,
+#[derive(Default)]
+struct Values {
+    all: BTreeMap<String, Value>,
+    not_on_disk: BTreeSet<String>,
 }
 
 struct Written {
     changed: BTreeSet<String>,
     kept: Result<(), String>,
 }
+
+// An app that opens while it works unseen does so on another thread. Both have the values of one file then, or the
+// one that writes last would take back what the other changed.
+static OPEN_FILES: Mutex<Vec<Weak<StoreFile>>> = Mutex::new(Vec::new());
 
 thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
@@ -86,7 +89,7 @@ where
 }
 
 fn find(key: &str) -> Option<Value> {
-    let (value, why) = with_store(|store| (store.value(key), store.why_unread.clone()));
+    let (value, why) = with_store(|store| (store.value(key), store.file.why_unread.clone()));
     if let Some(why) = why.filter(|_| value.is_none()) {
         tell(ValueNotRead, key, &why);
     }
@@ -108,14 +111,21 @@ fn read<T: DeserializeOwned>(key: &str, json: Value) -> Option<T> {
         key,
         "it is not of the type that the app has now",
     );
-    with_store(|store| store.values.insert(format!("{key}.unread"), json));
+    let set_aside = |store: &mut Store| {
+        store
+            .file
+            .values()
+            .all
+            .insert(format!("{key}.unread"), json)
+    };
+    with_store(set_aside);
     None
 }
 
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     let open = || Store::open(data_directory().join("persisted.json"));
     STORE.with_borrow_mut(|store| {
-        store.take_if(|store| store.launch != launch_number());
+        store.take_if(|store| store.file.launch != launch_number());
         f(store.get_or_insert_with(open))
     })
 }
@@ -162,10 +172,7 @@ fn write_when_hidden() {
 
 // Also what is already waiting for a thread, because the system can end a hidden app.
 fn write_now() {
-    let file = with_store(|store| {
-        store.prepare_file();
-        store.file.clone()
-    });
+    let file = with_store(Store::prepare_file);
     let answer = test_phone::storage_answers();
     if let Some(written) = file.and_then(|file| file.write_pending(answer)) {
         note_written(written);
@@ -173,9 +180,6 @@ fn write_now() {
 }
 
 fn note_written(Written { changed, kept }: Written) {
-    if kept.is_err() {
-        with_store(|store| store.not_on_disk.extend(changed.iter().cloned()));
-    }
     for key in changed {
         note(ValueNotKept, &key, kept.clone());
     }
@@ -183,29 +187,10 @@ fn note_written(Written { changed, kept }: Written) {
 
 impl Store {
     fn open(path: PathBuf) -> Self {
-        let answer = test_phone::storage_answers().map_err(io::Error::other);
-        let found = answer.and_then(|()| read_values(&path));
-        let found = found.inspect_err(|error| {
-            eprintln!(
-                "cannot read {}, so nothing is written over it: {error}",
-                path.display()
-            );
-        });
-        let file = found.is_ok().then(|| StoreFile {
-            path,
-            pending: Mutex::default(),
-            writing: Mutex::default(),
-        });
-        let (values, why_unread) = found.unwrap_or_else(|error| {
-            let why = format!("the file of all the values cannot be read: {error}");
-            (BTreeMap::new(), Some(why))
-        });
         Self {
-            values,
-            why_unread,
-            file: file.map(Arc::new),
-            launch: launch_number(),
-            ..Self::default()
+            entries: HashMap::new(),
+            has_unwritten: false,
+            file: StoreFile::open(path),
         }
     }
 
@@ -219,7 +204,7 @@ impl Store {
 
     fn value(&mut self, key: &str) -> Option<Value> {
         self.update_values();
-        self.values.get(key).cloned()
+        self.file.values().all.get(key).cloned()
     }
 
     fn add<T: Serialize + 'static>(&mut self, key: &str, signal: Signal<T>) -> bool {
@@ -246,8 +231,9 @@ impl Store {
             if std::mem::take(&mut entry.is_changed) {
                 match (entry.to_json)() {
                     Ok(value) => {
-                        self.values.insert(key.clone(), value);
-                        self.not_on_disk.insert(key.clone());
+                        let mut values = self.file.values();
+                        values.all.insert(key.clone(), value);
+                        values.not_on_disk.insert(key.clone());
                     }
                     Err(error) => {
                         eprintln!("cannot keep the value of {key:?}: {error}");
@@ -259,32 +245,79 @@ impl Store {
     }
 
     fn prepare_file(&mut self) -> Option<Arc<StoreFile>> {
-        if !std::mem::take(&mut self.has_unwritten) && self.not_on_disk.is_empty() {
-            return None;
+        if std::mem::take(&mut self.has_unwritten) {
+            self.update_values();
         }
-        self.update_values();
-        let mut changed = std::mem::take(&mut self.not_on_disk);
-        let Some(file) = &self.file else {
-            let why = self.why_unread.as_deref().unwrap_or_default();
+        let file = &self.file;
+        if !file.can_be_written {
+            let why = file.why_unread.as_deref().unwrap_or_default();
+            let changed = std::mem::take(&mut file.values().not_on_disk);
             for key in changed {
                 tell(ValueNotKept, &key, why);
             }
-            return None;
-        };
-        let json = serde_json::to_vec(&self.values).ok()?;
-        let mut pending = lock(&file.pending);
-        changed.extend(pending.take().into_iter().flat_map(|older| older.changed));
-        *pending = Some(Content { json, changed });
-        Some(Arc::clone(file))
+        }
+        let has_more = !file.values().not_on_disk.is_empty();
+        has_more.then(|| Arc::clone(file))
     }
 }
 
 impl StoreFile {
+    fn open(path: PathBuf) -> Arc<Self> {
+        let mut open = lock(&OPEN_FILES);
+        open.retain(|file| file.strong_count() > 0);
+        let is_the_same = |file: &Arc<Self>| {
+            file.can_be_written && file.launch == launch_number() && file.path == path
+        };
+        let known = open.iter().filter_map(Weak::upgrade).find(is_the_same);
+        known.unwrap_or_else(|| {
+            let file = Arc::new(Self::read(path));
+            open.push(Arc::downgrade(&file));
+            file
+        })
+    }
+
+    fn read(path: PathBuf) -> Self {
+        let answer = test_phone::storage_answers().map_err(io::Error::other);
+        let found = answer.and_then(|()| read_values(&path));
+        let can_be_written = found.is_ok();
+        let (all, why_unread) = found.unwrap_or_else(|error| {
+            let name = path.display();
+            eprintln!("cannot read {name}, so nothing is written over it: {error}");
+            let why = format!("the file of all the values cannot be read: {error}");
+            (BTreeMap::new(), Some(why))
+        });
+        let values = Values {
+            all,
+            ..Values::default()
+        };
+        Self {
+            path,
+            launch: launch_number(),
+            values: Mutex::new(values),
+            why_unread,
+            can_be_written,
+            writing: Mutex::default(),
+        }
+    }
+
+    fn values(&self) -> MutexGuard<'_, Values> {
+        lock(&self.values)
+    }
+
     fn write_pending(&self, answer: Result<(), String>) -> Option<Written> {
         let _writing = lock(&self.writing);
-        let Content { json, changed } = lock(&self.pending).take()?;
-        let write = || replace_file(&self.path, &json).map_err(|error| error.to_string());
-        let kept = answer.and_then(|()| write());
+        let mut values = self.values();
+        let changed = std::mem::take(&mut values.not_on_disk);
+        if changed.is_empty() {
+            return None;
+        }
+        let json = serde_json::to_vec(&values.all);
+        drop(values);
+        let write = || -> io::Result<()> { replace_file(&self.path, &json?) };
+        let kept = answer.and_then(|()| write().map_err(|error| error.to_string()));
+        if kept.is_err() {
+            self.values().not_on_disk.extend(changed.iter().cloned());
+        }
         Some(Written { changed, kept })
     }
 }
@@ -320,6 +353,9 @@ fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+
     use aratu_ui::{Config, Headless, column, run_unseen, text, turn_of_unseen, wake_unseen_by};
     use serde::Deserialize;
 
@@ -512,13 +548,46 @@ mod tests {
             spawn(async { persisted("news", 0).set(3) });
             turn_of_unseen();
         };
-        for do_work in [on_android, on_an_iphone] {
-            let path = std::env::temp_dir().join(format!("unseen-{}.json", std::process::id()));
+        for (at, do_work) in [on_android, on_an_iphone].into_iter().enumerate() {
+            let name = format!("unseen-{at}-{}.json", std::process::id());
+            let path = std::env::temp_dir().join(name);
             STORE.set(Some(Store::open(path.clone())));
             do_work();
             assert_eq!(fs::read(&path).expect("the file"), br#"{"news":3}"#);
             fs::remove_file(path).expect("the file of this test");
         }
+    }
+
+    #[test]
+    fn an_app_that_opens_while_it_works_unseen_loses_nothing_of_either() {
+        let path = std::env::temp_dir().join(format!("both-{}.json", std::process::id()));
+        fs::write(&path, br#"{"draft":"","news":0}"#).expect("what was kept before");
+        let (began, has_begun) = channel();
+        let (opened, is_open) = channel::<()>();
+        let of_unseen = path.clone();
+        let unseen = thread::spawn(move || {
+            STORE.set(Some(Store::open(of_unseen)));
+            let work = async move {
+                let news = persisted("news", 0);
+                began.send(()).expect("an app that opens");
+                is_open.recv().expect("an app that has opened");
+                news.set(3);
+            };
+            assert!(run_unseen(|| (), || Some(work), Duration::from_secs(20)));
+        });
+        has_begun.recv().expect("work");
+        STORE.set(Some(Store::open(path.clone())));
+        persisted("draft", String::new()).set("Hi".into());
+        write_now();
+        opened.send(()).expect("work that goes on");
+        unseen.join().expect("work without a panic");
+        let kept = fs::read(&path).expect("the file");
+        assert_eq!(kept, br#"{"draft":"Hi","news":3}"#);
+        persisted("draft", String::new()).set("Hi there".into());
+        write_now();
+        let kept = fs::read(&path).expect("the file");
+        assert_eq!(kept, br#"{"draft":"Hi there","news":3}"#);
+        fs::remove_file(path).expect("the file of this test");
     }
 
     #[test]
@@ -545,13 +614,17 @@ mod tests {
 
     #[test]
     fn values_change_together_and_are_written_once() {
-        let _app = app_with_file(Path::new(""));
+        let path = std::env::temp_dir().join(format!("together-{}.json", std::process::id()));
+        let _app = app_with_file(&path);
         let signals = ["a", "b", "c"].map(|key| persisted(key, 0));
         for signal in signals {
             signal.set(1);
         }
-        assert!(with_store(Store::prepare_file).is_some());
+        let file = with_store(Store::prepare_file).expect("something to write");
+        let written = file.write_pending(Ok(())).expect("it was not there");
+        assert_eq!(written.changed.len(), 3);
         assert!(with_store(Store::prepare_file).is_none());
+        fs::remove_file(path).expect("the file of this test");
     }
 
     #[test]
@@ -562,10 +635,16 @@ mod tests {
             Large,
         }
         let _app = app_with_file(Path::new(""));
-        with_store(|store| store.values.insert("size".into(), "Huge".into()));
+        with_store(|store| store.file.values().all.insert("size".into(), "Huge".into()));
         persisted("size", Size::Small).with(|size| assert_eq!(*size, Size::Small));
         assert_eq!(persisted("size.unread", String::new()).get(), "Huge");
-        with_store(|store| store.values.insert("other".into(), "Large".into()));
+        with_store(|store| {
+            store
+                .file
+                .values()
+                .all
+                .insert("other".into(), "Large".into())
+        });
         persisted("other", Size::Small).with(|size| assert_eq!(*size, Size::Large));
     }
 }
