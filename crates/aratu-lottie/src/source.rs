@@ -58,6 +58,12 @@ impl LottieFile {
         names.map(String::as_str).collect()
     }
 
+    /// The names with those around them, from the outside in, for a `color` of one shape among others of its name:
+    /// `Boat/Hull/Fill 1`.
+    pub fn paths(&self) -> Vec<String> {
+        self.0.ways()
+    }
+
     /// What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test:
     /// `assert!(file.not_drawn().is_empty())`.
     pub fn not_drawn(&self) -> &[String] {

@@ -5,6 +5,7 @@ mod shown;
 mod sprites;
 mod texts;
 mod timings;
+mod ways;
 
 use std::sync::Arc;
 

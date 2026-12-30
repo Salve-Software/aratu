@@ -294,8 +294,8 @@ impl<'s> Painter<'s> {
 
     fn shapes(&mut self, node: &Node, shapes: usize, map: &Affine) -> Vec<Item> {
         let time = self.moment.times[node.clock];
-        let mut read = Shapes::new(self.stage, time, self.work_left);
-        let drawn = read.list(shapes, node.rule);
+        let mut read = Shapes::new(self.stage, node, time, self.work_left);
+        let drawn = read.list(shapes);
         self.work_left = read.work_left;
         let mut items = Vec::new();
         self.draw(&read, &drawn, map, &mut items);

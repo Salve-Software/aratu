@@ -315,6 +315,21 @@ fn a_name_has_another_color_which_may_change() {
 }
 
 #[test]
+fn names_around_a_shape_tell_it_from_others_of_its_name() {
+    const GREEN: Rgba = Rgba::rgb(0, 128, 0);
+    let colors = |name: &str| {
+        let animation = lottie(source(red_sways_over_blue())).progress(0.5);
+        let mut app = alone(animation.color(name, GREEN));
+        [[35.0, 15.0], [10.0, 30.0]].map(|place| at(&mut app, place) == [0, 128, 0])
+    };
+    assert_eq!(colors("Paint"), [true, true], "the boat and the sea");
+    assert_eq!(colors("Hull/Paint"), [true, false]);
+    assert_eq!(colors("Sea/Water/Paint"), [false, true]);
+    assert_eq!(colors("Boat/Hull"), [true, false], "and all that is in it");
+    assert_eq!(colors("Boat/Paint"), [false, false], "the hull is between");
+}
+
+#[test]
 fn less_motion_is_a_picture_of_the_end_or_of_the_fullest_moment() {
     let ends = Rc::new(Cell::new(0));
     let told = Rc::clone(&ends);

@@ -6,10 +6,11 @@ use std::sync::{Arc, Weak};
 
 use aratu_ui::background;
 
-use crate::model::{Movie, NameId, Shape};
+use crate::model::{Movie, Shape};
 use crate::parts::Parts;
 use crate::read::Error;
 use crate::source::LottieSource;
+use crate::ways::Rule;
 
 // Up to here a file is loaded on the UI thread, as that takes less time than a trip to another thread.
 const FEW_BYTES: usize = 4 << 10;
@@ -65,6 +66,23 @@ fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
         "none".into()
     } else {
         names.join(", ")
+    }
+}
+
+// For a wrong way those that end as it does, as the rest of it may be of another place in the file.
+fn known(name: &str, movie: &Movie) -> String {
+    let Some((_, last)) = name.rsplit_once('/') else {
+        let names = listed(movie.names.iter().skip(1).map(String::as_str));
+        return format!("Its names: {names}");
+    };
+    let ways = movie.ways();
+    let ending = |way: &&String| way.rsplit('/').next() == Some(last);
+    let alike: Vec<_> = ways.iter().filter(ending).collect();
+    if alike.is_empty() {
+        format!("Its paths: {}", listed(ways.iter().map(String::as_str)))
+    } else {
+        let alike = listed(alike.into_iter().map(String::as_str));
+        format!("Its paths to a “{last}”: {alike}")
     }
 }
 
@@ -134,18 +152,18 @@ impl Asked {
         [first, to.map_or(last, |[_, to]| to).max(first)]
     }
 
-    fn rules(&self, movie: &Movie, unknown: &mut Vec<String>) -> Vec<NameId> {
-        let id_of = |name: &String| {
-            let id = movie.id_of(name);
-            if id.is_none() {
-                let names = listed(movie.names.iter().skip(1).map(String::as_str));
+    fn rules(&self, movie: &Movie, unknown: &mut Vec<String>) -> Vec<Rule> {
+        let rule_of = |name: &String| {
+            let rule = Rule::of(name, movie);
+            if cfg!(debug_assertions) && !movie.has_what(&rule) {
                 unknown.push(format!(
-                    "no layer or shape named “{name}”. Its names: {names}"
+                    "no layer or shape “{name}”. {}",
+                    known(name, movie)
                 ));
             }
-            id.unwrap_or_default()
+            rule
         };
-        self.names.iter().map(id_of).collect()
+        self.names.iter().map(rule_of).collect()
     }
 
     fn kept(&self, made: Result<Made, Error>) -> Loaded {
@@ -186,6 +204,39 @@ mod tests {
             names: Vec::new(),
         };
         asked.at_once().is_some()
+    }
+
+    #[test]
+    fn a_name_that_leads_nowhere_is_told_with_those_that_are_there() {
+        let file = r#"{"w":9,"h":9,"fr":30,"ip":0,"op":9,"layers":[{"ty":4,"nm":"Boat","shapes":[
+            {"ty":"gr","nm":"Hull","it":[{"ty":"fl","nm":"Fill 1"}]},
+            {"ty":"gr","nm":"Sail","it":[{"ty":"fl","nm":"Fill 1"}]}]}]}"#;
+        let file = LottieFile::read(file).expect("a movie");
+        let told = |name: &str| {
+            let asked = Asked {
+                source: file.clone().into(),
+                between: None,
+                names: vec![name.into()],
+            };
+            asked.made_of(Arc::clone(&file.0)).unknown.join("; ")
+        };
+        for known in ["Boat", "Fill 1", "Hull/Fill 1", "Boat/Sail"] {
+            assert_eq!(told(known), "");
+        }
+        assert_eq!(
+            told("Mast"),
+            "no layer or shape “Mast”. Its names: “Boat”, “Hull”, “Fill 1”, “Sail”"
+        );
+        assert_eq!(
+            told("Boat/Fill 1"),
+            "no layer or shape “Boat/Fill 1”. Its paths to a “Fill 1”: “Boat/Hull/Fill 1”, \
+             “Boat/Sail/Fill 1”"
+        );
+        assert_eq!(
+            told("Boat/Mast"),
+            "no layer or shape “Boat/Mast”. Its paths: “Boat”, “Boat/Hull”, “Boat/Hull/Fill 1”, \
+             “Boat/Sail”, “Boat/Sail/Fill 1”"
+        );
     }
 
     #[test]

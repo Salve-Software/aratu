@@ -9,7 +9,7 @@ use aratu_vector::Affine;
 use crate::bezier::Bezier;
 use crate::model::{Merge, Movie, Repeater, Shape, Style, Trim};
 use crate::modifiers::{cut, length_of, parts_left, round};
-use crate::stage::Stage;
+use crate::stage::{Node, Stage};
 
 // One path, or several after a trim. The map leads to the group that is being read, and at last to the layer.
 #[derive(Clone)]
@@ -35,9 +35,9 @@ pub(crate) struct Styled<'m> {
 }
 
 pub(crate) struct Shapes<'m> {
-    stage: &'m Stage,
     movie: &'m Movie,
     time: f32,
+    rules: std::slice::Iter<'m, Option<usize>>,
     pub(crate) outlines: Vec<Outline<'m>>,
     merges: Vec<(Range<usize>, Merge)>,
     pub(crate) work_left: usize,
@@ -119,11 +119,11 @@ fn faded(mut inside: Vec<Drawn<'_>>, opacity: f32) -> Option<Drawn<'_>> {
 }
 
 impl<'m> Shapes<'m> {
-    pub(crate) fn new(stage: &'m Stage, time: f32, work_left: usize) -> Self {
+    pub(crate) fn new(stage: &'m Stage, node: &'m Node, time: f32, work_left: usize) -> Self {
         Self {
-            stage,
             movie: &stage.movie,
             time,
+            rules: node.rules.iter(),
             outlines: Vec::new(),
             merges: Vec::new(),
             work_left,
@@ -151,7 +151,7 @@ impl<'m> Shapes<'m> {
         own.map(|(_, merge)| *merge)
     }
 
-    pub(crate) fn list(&mut self, shapes: usize, rule: Option<usize>) -> Vec<Drawn<'m>> {
+    pub(crate) fn list(&mut self, shapes: usize) -> Vec<Drawn<'m>> {
         let first = self.outlines.len();
         let mut drawn = Vec::new();
         for shape in &self.movie.shapes[shapes] {
@@ -163,8 +163,7 @@ impl<'m> Shapes<'m> {
                 Shape::Star(star) => Cow::Owned(star.outline(time)),
                 Shape::Group(group) => {
                     let from = self.outlines.len();
-                    let rule = self.stage.rule_of([group.name, 0]).or(rule);
-                    let mut inside = self.list(group.shapes, rule);
+                    let mut inside = self.list(group.shapes);
                     let motion = &self.movie.motions[group.motion];
                     let map = motion.map(time);
                     for outline in &mut self.outlines[from..] {
@@ -181,7 +180,7 @@ impl<'m> Shapes<'m> {
                         style,
                         outlines: first..self.outlines.len(),
                         map: Affine::default(),
-                        rule: self.stage.rule_of(style.names).or(rule),
+                        rule: self.rules.next().copied().flatten(),
                         opacity: 1.0,
                     }));
                     continue;

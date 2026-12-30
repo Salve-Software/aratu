@@ -2154,6 +2154,11 @@ follows a value from 0.0 to 1.0 instead of the time, as for a drag. `.speed(-1.0
 `.between("open", "close")` plays from one marker of the file to another. `.color` takes the name of a layer, a group, a
 fill or a stroke: `LottieFile::read(BOAT)?.names()` lists them.
 
+A file often has a `Fill 1` in each of its groups, and the name alone is for all of them. The names around it tell one
+apart, from the outside in: `.color("Boat/Hull/Fill 1", theme::accent)`. The last ones are enough where no other shape
+has them, as `Hull/Fill 1`, and none of those between them can be left out. `paths()` lists them, and one that is not in
+the file is printed in development. The color of what is inside counts, and of two for the same shape the later one.
+
 The compositor plays what only moves, turns or fades, and the app sleeps. On iOS and macOS it also draws shapes in
 plain colors while they change. Other shapes that change, and all of them on other systems, are painted again in each
 frame, so prefer files in which few do. Out of view, paused and at its end it costs nothing. If the user asked for
@@ -2170,7 +2175,7 @@ file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole 
 - `.between(from: impl Into<String>, to: impl Into<String>)`: Plays only from the start of one marker of the file to the end of another, by their names. Both may be the same marker.
 - `.playing(playing: ~bool)`: Pauses it while this is `false`. Then it goes on, or starts again if it had ended.
 - `.progress(part: ~f32)`: Follows a value instead of the time: 0.0 is the start and 1.0 the end, as for a scroll or a drag.
-- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent` makes it follow the theme.
+- `.color(name: impl Into<String>, color: ~Rgba)`: Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. Names around it tell it apart from others, as `Boat/Hull/Fill 1`. `theme::accent` makes it follow the theme.
 - `.fit(fit: Fit)`: Sets how it fills a box with another aspect ratio. By default all of it is visible.
 - `.size(width: f32, height: f32)`
 - `.width(points: f32)`: Sets the width in points. Without a `height`, the aspect ratio of the file sets that.
@@ -2184,6 +2189,7 @@ file is an archive: use the JSON inside of it. `aratu docs crossing` is a whole 
 - `.seconds() -> f32`: How long it plays at normal speed.
 - `.markers() -> Vec<&str>`: The names of its markers, for `between`.
 - `.names() -> Vec<&str>`: The names of its layers, groups, fills and strokes, for `color`.
+- `.paths() -> Vec<String>`: The names with those around them, from the outside in, for a `color` of one shape among others of its name: `Boat/Hull/Fill 1`.
 - `.not_drawn() -> &[String]`: What it contains that is not drawn, such as an expression or an effect, and in which layer. For a test: `assert!(file.not_drawn().is_empty())`.
 - `struct LottieSource`: Where a Lottie file comes from: its JSON, by `include_bytes!` or in an `Arc<[u8]>`, a `LottieFile`, or a server.
 - `LottieSource::url(address: impl Into<Arc<str>>)`: A file on a server, downloaded over HTTP and kept in the cache of the system.

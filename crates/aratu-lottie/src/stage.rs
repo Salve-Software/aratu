@@ -6,8 +6,9 @@ use std::sync::Arc;
 use aratu_vector::bounds::Bounds;
 use aratu_vector::{Affine, Point};
 
-use crate::model::{Content, Group, Layer, Movie, NameId, Nested};
+use crate::model::{Content, Group, Layer, Movie, NameId, Nested, Shape};
 use crate::sprite::Veil;
+use crate::ways::Rule;
 
 // The coordinate space of the movie, and the clock of its timeline.
 pub(crate) const ROOT: usize = 0;
@@ -20,7 +21,7 @@ pub(crate) struct Stage {
     pub(crate) spaces: Vec<Space>,
     pub(crate) clocks: Vec<Clock>,
     pub(crate) passes: [f32; 2],
-    pub(crate) rules: Vec<NameId>,
+    rules: Vec<Rule>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +41,8 @@ pub(crate) struct Clock {
     end: f32,
 }
 
-// A layer, or a group of shapes with a transform of its own. The first of the nodes inside is at the back.
+// A layer, or a group of shapes with a transform of its own. The first of the nodes inside is at the back. Each
+// of its styles has a rule, in their order, if there are any.
 #[derive(Clone, Debug)]
 pub(crate) struct Node {
     pub(crate) space: usize,
@@ -50,8 +52,15 @@ pub(crate) struct Node {
     pub(crate) masks: Option<usize>,
     pub(crate) matte: Option<Box<MatteNode>>,
     pub(crate) cut: Option<Bounds>,
-    pub(crate) rule: Option<usize>,
+    pub(crate) named: Named,
+    pub(crate) rules: Vec<Option<usize>>,
     pub(crate) inside: Inside,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Named {
+    way: Vec<NameId>,
+    rule: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -77,7 +86,7 @@ pub(crate) struct Moment {
 struct Spot {
     space: usize,
     clock: usize,
-    rule: Option<usize>,
+    named: Named,
 }
 
 impl Clock {
@@ -100,11 +109,7 @@ impl Clock {
 }
 
 impl Stage {
-    pub(crate) fn new(
-        movie: Arc<Movie>,
-        passes: [f32; 2],
-        rules: Vec<NameId>,
-    ) -> (Self, Vec<Node>) {
+    pub(crate) fn new(movie: Arc<Movie>, passes: [f32; 2], rules: Vec<Rule>) -> (Self, Vec<Node>) {
         let root = Space {
             parent: ROOT,
             motion: 0,
@@ -128,7 +133,7 @@ impl Stage {
         let spot = Spot {
             space: ROOT,
             clock: ROOT,
-            rule: None,
+            named: Named::default(),
         };
         let nodes = stage.nodes(&movie, &movie.layers, &spot);
         (stage, nodes)
@@ -155,7 +160,7 @@ impl Stage {
         around: &Spot,
     ) -> Node {
         let layer = &layers[at];
-        let rule = self.rule_of([layer.name, 0]).or(around.rule);
+        let named = self.named(layer.name, &around.named);
         let space = first + at;
         let inside = match layer.content {
             Content::Nothing => Inside::Nodes(Vec::new(), [0.0; 2]),
@@ -163,7 +168,12 @@ impl Stage {
             Content::Picture(picture) => Inside::Picture(picture),
             Content::Layers(nested) => {
                 let clock = self.add_clock(around.clock, nested);
-                let spot = Spot { space, clock, rule };
+                let named = named.clone();
+                let spot = Spot {
+                    space,
+                    clock,
+                    named,
+                };
                 let nodes = self.nodes(movie, &movie.comps[nested.comp], &spot);
                 Inside::Nodes(nodes, nested.size)
             }
@@ -183,12 +193,15 @@ impl Stage {
             masks: layer.masks,
             matte,
             cut: None,
-            rule,
+            rules: self.rules_in(&inside, &named),
+            named,
             inside,
         }
     }
 
     pub(crate) fn node_of_group(&mut self, layer: &Node, group: &Group) -> Node {
+        let inside = Inside::Shapes(group.shapes);
+        let named = self.named(group.name, &layer.named);
         Node {
             space: self.add_space(layer.space, group.motion, layer.clock),
             clock: layer.clock,
@@ -197,14 +210,62 @@ impl Stage {
             masks: None,
             matte: None,
             cut: layer.cut,
-            rule: self.rule_of([group.name, 0]).or(layer.rule),
-            inside: Inside::Shapes(group.shapes),
+            rules: self.rules_in(&inside, &named),
+            named,
+            inside,
         }
     }
 
-    pub(crate) fn rule_of(&self, names: [NameId; 2]) -> Option<usize> {
-        let is_named = |rule: &NameId| *rule != 0 && names.contains(rule);
-        self.rules.iter().rposition(is_named)
+    fn rule_for(&self, way: &[NameId]) -> Option<usize> {
+        self.rules
+            .iter()
+            .rposition(|rule| rule.is_for(way, &self.movie))
+    }
+
+    fn named(&self, name: NameId, around: &Named) -> Named {
+        if self.rules.is_empty() {
+            return Named::default();
+        }
+        let way = [&around.way[..], &[name]].concat();
+        let rule = self.rule_for(&way).or(around.rule);
+        Named { way, rule }
+    }
+
+    fn rules_in(&self, inside: &Inside, named: &Named) -> Vec<Option<usize>> {
+        let mut rules = Vec::new();
+        if let (Inside::Shapes(shapes), false) = (inside, self.rules.is_empty()) {
+            let mut way = named.way.clone();
+            self.add_rules_of(*shapes, (&mut way, named.rule), &mut rules);
+        }
+        rules
+    }
+
+    fn add_rules_of(
+        &self,
+        shapes: usize,
+        (way, around): (&mut Vec<NameId>, Option<usize>),
+        rules: &mut Vec<Option<usize>>,
+    ) {
+        for shape in &self.movie.shapes[shapes] {
+            match shape {
+                Shape::Group(group) => {
+                    way.push(group.name);
+                    let rule = self.rule_for(way).or(around);
+                    self.add_rules_of(group.shapes, (way, rule), rules);
+                    way.pop();
+                }
+                Shape::Style(style) => {
+                    let own = style.names.map(|name| {
+                        way.push(name);
+                        let rule = self.rule_for(way);
+                        way.pop();
+                        rule
+                    });
+                    rules.push(own[0].max(own[1]).or(around));
+                }
+                _ => {}
+            }
+        }
     }
 
     fn add_space(&mut self, parent: usize, motion: usize, clock: usize) -> usize {

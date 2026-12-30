@@ -104,8 +104,8 @@ impl Lottie {
         self
     }
 
-    /// Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. `theme::accent`
-    /// makes it follow the theme.
+    /// Replaces the color of a layer, a group, a fill or a stroke, by its name in the file. Names around it tell it
+    /// apart from others, as `Boat/Hull/Fill 1`. `theme::accent` makes it follow the theme.
     pub fn color<Kind>(
         mut self,
         name: impl Into<String>,

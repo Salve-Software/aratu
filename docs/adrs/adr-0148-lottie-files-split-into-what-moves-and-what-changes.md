@@ -1,8 +1,8 @@
 # ADR-0148: Lottie Files Split into What Moves and What Changes
 
 **Status:** Accepted
-**Date:** 2026-12-28
-**Version:** 1.0
+**Date:** 2026-12-28, amended 2026-12-30
+**Version:** 1.1
 
 ---
 
@@ -77,6 +77,20 @@ cut at fixed places along its way, sixteen for each curve: from one frame to the
 are others. On a Mac M4 a frame of the ring, 900 pixels wide, takes the app 32 µs that way, and 78 with the line in
 one piece. A canvas is painted in the memory of its image, and not copied into it (ADR-0085).
 
+### A color is for a name, or for the end of a path, since version 1.1
+
+After Effects gives its shapes names, so a file has a `Fill 1` in each of its groups. `color("Fill 1", …)` is for all
+of them, and `color("Boat/Hull/Fill 1", …)` for one: the names of what is around it, from the outside in.
+
+- The last names of a path are enough, without a sign for what comes before. Between them none can be left out, or two
+  shapes at different depths could not be told apart. What has no name in the file is not counted.
+- A text that is a name in the file means that name, as before, also if it has the `/` in it. In a path such names are
+  found too, as each shape asks from its own name outwards whether the text ends so.
+- A composition that is shown twice is at two paths, so each copy can have its own colors.
+- The rule for each fill and stroke is found once, as the file is loaded. A frame reads it from a list, where it
+  compared the names of each group before. Five paths take 16 µs in the harbor, on the thread that loads it, and
+  painting a frame takes no longer than it did.
+
 ### What has ended, is paused or has to be still is one picture
 
 It is painted at the pixels of the screen, by another thread, and the sprites are released. Out of view an animation
@@ -138,6 +152,8 @@ told.
 - **Frames painted ahead**, for loops. At 60 a second and 3 pixels a point, a ring of 64 points that turns in 1.5
   seconds takes 13 MB.
 - **A video.** Not every phone plays one with transparency, it cannot follow the theme, and it is larger.
+- **Signs for any name and for any number of them in a path**, as other players have. The name alone is for all of that
+  name, and that of a layer for all that is in it.
 
 ## Consequences
 
@@ -206,7 +222,9 @@ told.
   to the system at once and tells which features it does not support. Here the system gets pictures that move, and
   shapes only if they change.
 - [lottie-android](https://github.com/airbnb/lottie-android), by Airbnb: `LottieDrawable`, which draws the whole
-  composition in each frame.
+  composition in each frame. Its
+  [`KeyPath`](https://github.com/airbnb/lottie-android/blob/master/lottie/src/main/java/com/airbnb/lottie/model/KeyPath.java)
+  is a list of names from the layer inwards, with `*` for one of them and `**` for any number.
 - [velato](https://github.com/linebender/velato), by the Linebender project: one of the alternatives.
 
 ## References
