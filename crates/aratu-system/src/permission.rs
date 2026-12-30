@@ -4,8 +4,7 @@ use std::cell::Cell;
 use std::thread::LocalKey;
 
 use aratu_ui::{
-    AppState, Headless, ReplySender, Signal, app_state, ask_outside, effect, fact_of_now, signal,
-    unowned,
+    Headless, ReplySender, Signal, ask_outside, fact_of_now, on_active_again, signal, unowned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -63,7 +62,8 @@ impl ServicePermission {
         }
         let current = unowned(|| signal(ask(self.read)));
         self.signal.set(Some(current));
-        follow_settings(current, self.read);
+        let read = self.read;
+        unowned(|| on_active_again(move || current.set(ask(read))));
         current
     }
 
@@ -75,19 +75,6 @@ impl ServicePermission {
 
 fn ask(read: fn() -> Permission) -> Permission {
     fact_of_now("permission", read)
-}
-
-fn follow_settings(current: Signal<Permission>, read: fn() -> Permission) {
-    let mut was_away = false;
-    unowned(|| {
-        effect(move || {
-            if app_state() != AppState::Active {
-                was_away = true;
-            } else if std::mem::take(&mut was_away) {
-                current.set(ask(read));
-            }
-        });
-    });
 }
 
 /// Asks the user for a permission that is undecided, and returns what it is afterwards.

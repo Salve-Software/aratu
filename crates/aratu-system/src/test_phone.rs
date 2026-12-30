@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use aratu_ui::{
-    AppState, Signal, app_state, effect, on_test_phone, signal, test_clipboard,
-    test_clipboard_image, unowned,
+    Signal, on_active_again, on_test_phone, signal, test_clipboard, test_clipboard_image, unowned,
 };
 
 use crate::test_files::expect;
@@ -163,15 +162,12 @@ pub(crate) fn ask(current: Permission) -> Permission {
 
 pub(crate) fn open_settings() {
     on_test_phone(|asked: &mut Asked| asked.opened.push(SETTINGS.to_owned()));
-    let mut has_left = false;
     let mut is_back = false;
     unowned(|| {
-        effect(move || {
-            let is_active = app_state() == AppState::Active;
-            if is_active && has_left && !std::mem::replace(&mut is_back, true) {
+        on_active_again(move || {
+            if !std::mem::replace(&mut is_back, true) {
                 choose_in_settings();
             }
-            has_left |= !is_active;
         });
     });
 }
@@ -192,7 +188,7 @@ mod tests {
     use std::time::Duration;
 
     use aratu_ui::{
-        Config, Element, Error, Headless, column, resumable, saved, sleep, spawn, text,
+        AppState, Config, Element, Error, Headless, column, resumable, saved, sleep, spawn, text,
     };
 
     use super::*;

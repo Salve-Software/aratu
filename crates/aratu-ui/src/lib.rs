@@ -205,6 +205,8 @@ pub use reorder::{Board, Slot};
 #[doc(hidden)]
 pub use resumable::KeptAsk;
 pub use resumable::{Resumable, resumable, step};
+#[doc(hidden)]
+pub use resume::on_active_again;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]

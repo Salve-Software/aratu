@@ -16,8 +16,7 @@ mod test_phone;
 use std::cell::Cell;
 
 use aratu_ui::{
-    AppState, Headless, Signal, app_state, ask_outside, background_outside, effect, signal, spawn,
-    unowned,
+    Headless, Signal, ask_outside, background_outside, on_active_again, signal, spawn, unowned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -81,11 +80,8 @@ fn follow_settings() -> Signal<Method> {
         }
     };
     unowned(|| {
-        effect(move || {
-            if app_state() == AppState::Active || method.get_untracked() == Method::Unknown {
-                spawn(read());
-            }
-        });
+        spawn(read());
+        on_active_again(move || spawn(read()));
     });
     method
 }
