@@ -11,13 +11,14 @@ use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
-    Permission, Shared, answer_requests_with, copied, copied_image, is_kept_awake, open_urls_with,
-    opened, pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
-    saved_photos, shared,
+    Contact, Permission, Shared, answer_requests_with, appointments, copied, copied_image,
+    is_kept_awake, keep_appointments, open_urls_with, opened, pick_contacts_with, pick_files_with,
+    pick_photos_with, reviews_requested, save_files_with, saved_files, saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
 
+use super::people::visit_of_tomorrow;
 use super::run;
 
 fn start() -> Result<(), Error> {
@@ -26,7 +27,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 3000.0);
+    app.set_size(390.0, 3400.0);
     app
 }
 
@@ -142,6 +143,42 @@ fn a_list_is_kept_if_the_user_wants_it() {
     app.tap("Keep a shopping list");
     app.settle();
     assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn who_is_chosen_is_told_with_what_reaches_them() {
+    pick_contacts_with(|| {
+        let person = |name: &str, phones: &[&str]| Contact {
+            name: name.into(),
+            phones: phones.iter().map(ToString::to_string).collect(),
+            emails: vec!["dana@example.com".into()],
+        };
+        vec![person("Dana", &["+55 48 99999-0001"]), person("Leo", &[])]
+    });
+    let mut app = open();
+    app.tap("Choose a contact");
+    app.settle();
+    assert!(
+        app.find("Dana, +55 48 99999-0001, dana@example.com")
+            .is_some()
+    );
+    app.tap("Choose the crew");
+    app.settle();
+    assert!(app.find("Dana, Leo").is_some());
+}
+
+#[test]
+fn a_visit_is_in_the_calendar_if_the_user_keeps_it() {
+    let mut app = open();
+    app.tap("Plan a visit");
+    app.settle();
+    assert!(app.find("In your calendar").is_some());
+    assert_eq!(appointments(), [visit_of_tomorrow()]);
+    keep_appointments(false);
+    app.tap("Plan a visit");
+    app.settle();
+    assert!(app.find("Not in your calendar").is_some());
+    assert_eq!(appointments().len(), 1);
 }
 
 #[test]
