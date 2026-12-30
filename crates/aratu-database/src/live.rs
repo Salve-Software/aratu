@@ -7,12 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use aratu_ui::{
-    Fixed, FromSignal, IntoItems, Items, Reactive, Signal, batch, effect, listen, on_cleanup,
-    set_slow_disk, signal,
+    FirstAnswer, Fixed, FromSignal, Headless, IntoItems, Items, Reactive, Signal, batch, effect,
+    listen, on_cleanup, signal,
 };
 use serde::de::DeserializeOwned;
 
-use crate::first_answer::FirstAnswer;
 use crate::store::{RowsHasher, Store};
 use crate::worker::{HashOfRowsSent, LiveQuery};
 use crate::{Database, Error, Params};
@@ -20,7 +19,7 @@ use crate::{Database, Error, Params};
 /// Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On
 /// a phone that happens when the disk is slow.
 pub fn delay_first_rows() {
-    set_slow_disk(true);
+    Headless::set_slow_disk(true);
 }
 
 /// Fixed parameters, or a closure that reads signals.

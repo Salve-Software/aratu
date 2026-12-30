@@ -46,6 +46,7 @@ mod sound;
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub mod sound_session;
+mod storage_error;
 mod test_files;
 mod test_phone;
 
@@ -89,6 +90,7 @@ pub use sound::{
     Microphone, SoundNews, begin_call, end_call, is_in_call, set_microphone, tell_players_with,
     tell_recorder_with,
 };
+pub use storage_error::{StorageError, StorageErrorKind, on_storage_error};
 pub use test_files::{
     open_files_with, opened_files, pick_files_with, save_files_with, saved_files, saved_photos,
 };
@@ -96,7 +98,7 @@ pub use test_files::{
 pub use test_phone::copy_photo;
 pub use test_phone::{
     Shared, answer_requests_with, copied, copied_image, open_urls_with, opened, pick_photos_with,
-    reviews_requested, shared,
+    refuse_storage, reviews_requested, shared,
 };
 
 /// Opens an address in the browser, or in the app that has its scheme.

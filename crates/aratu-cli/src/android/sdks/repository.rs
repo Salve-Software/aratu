@@ -22,8 +22,9 @@ const GROUPS_OF_GOOGLE: [&str; 4] = [
     "com.google.android.",
     "com.google.firebase",
 ];
-const HOW_TO_ASK: &str = "--silent --fail --location --create-dirs --retry 2 --connect-timeout 20 --parallel --parallel-max 16";
-const WHAT_TO_TELL: &str = "%{http_code} %{url_effective} %{filename_effective}\n";
+// One that sends nothing for 30 seconds is asked again, and given up the third time.
+const HOW_TO_ASK: &str = "--silent --fail --location --create-dirs --retry 2 --connect-timeout 20 --speed-limit 1 --speed-time 30 --parallel --parallel-max 16";
+const WHAT_TO_TELL: &str = "%{exitcode} %{http_code} %{url_effective} %{filename_effective}\n";
 const NOT_THERE: [&str; 2] = ["403", "404"];
 const KOTLIN: &str = "org.jetbrains.kotlin";
 const KOTLIN_HAS_BOTH: &str = "1.8.0";
@@ -130,10 +131,10 @@ impl Repository {
         fs::remove_file(&asked)?;
         let told = told.context("cannot run `curl`, which brings the SDKs")?;
         for line in String::from_utf8_lossy(&told.stdout).lines() {
-            let (code, rest) = line.split_once(' ').unwrap_or((line, ""));
-            let (address, part) = rest.split_once(' ').unwrap_or((rest, ""));
-            let part = Path::new(part);
-            if code == "200" {
+            let mut words = line.splitn(4, ' ');
+            let mut next = || words.next().unwrap_or("");
+            let (exit, code, address, part) = (next(), next(), next(), Path::new(next()));
+            if exit == "0" && code == "200" {
                 fs::rename(part, part.with_extension(""))?;
             } else if !NOT_THERE.contains(&code) {
                 bail!("cannot get {address}: {}", trouble(code));
@@ -227,12 +228,17 @@ fn trouble(code: &str) -> String {
             "there is no answer. Without a network, an app has the SDKs that were there before"
                 .into()
         }
+        "200" => "only a part of it came. Try again".into(),
         code => format!("the answer is {code}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write as _};
+    use std::net::TcpListener;
+    use std::thread;
+
     use super::*;
     use crate::android::sdks::metadata::Dependency;
 
@@ -263,6 +269,33 @@ mod tests {
         );
         let file = needs[0].file.as_ref().expect("a file");
         assert_eq!(file, "push-1.0.aar");
+        fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_file_of_which_only_a_part_came_is_not_kept() {
+        let server = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}", server.local_addr().expect("its address"));
+        thread::spawn(move || {
+            for link in server.incoming() {
+                let mut link = link.expect("somebody who asks");
+                let mut asked = [0; 1_024];
+                let length = link.read(&mut asked).expect("a request");
+                let is_whole = asked[..length].starts_with(b"GET /whole");
+                let head = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n";
+                let body = if is_whole { "a module" } else { "a mo" };
+                let _ = link.write_all(format!("{head}{body}").as_bytes());
+            }
+        });
+        let folder = std::env::temp_dir().join(format!("aratu-parts-{}", std::process::id()));
+        let repository = Repository::new(folder.clone(), Vec::new());
+        let [whole, part] = ["whole.aar", "part.aar"].map(String::from);
+        repository.ask(&address, &[&whole]).expect("a file");
+        let kept = fs::read_to_string(repository.file(&whole)).expect("the file");
+        assert_eq!(kept, "a module");
+        let error = repository.ask(&address, &[&part]).expect_err("a part");
+        assert!(error.to_string().contains("only a part"), "{error}");
+        assert!(!repository.file(&part).exists());
         fs::remove_dir_all(folder).expect("the folder of this test");
     }
 

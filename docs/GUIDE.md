@@ -614,6 +614,7 @@ Java are named in `Cargo.toml`, and the tool puts them in the app: `aratu docs s
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | have a screen in an app that exists                | `given`, `answer`, and `aratu docs existing-app`     | `notes`        |
+| write a crate for other apps                       | `FirstAnswer`, `listen`, and `aratu docs libraries`  |                |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
 | animate an element that is changed by hand          | `Node::set_scale` and others, `animate`              |                |
 | make many copies of an element by hand              | `Template`                                           |                |

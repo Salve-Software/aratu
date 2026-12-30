@@ -10,8 +10,10 @@ published version, 0.1.0.
 - **`[package.metadata.aratu]`**, and the commands and options of the tool.
 - **`AratuDelegate`, `AratuActivity` and `AratuApplication`** of `dev.aratu`, in Java, and what they
   read in the manifest.
-- **What an app has kept on a phone.** `saved`, `storage`, `secret` and a database are read by the
+- **What an app has kept on a phone.** `saved`, `persisted`, `secret` and a database are read by the
   next version of the framework as they were left.
+
+A library for apps can count on the same: `aratu docs libraries`.
 
 The other crates (`aratu-ui`, `aratu-render` and so on) are there because `aratu` needs them. They
 change in any version, and so do the items marked `#[doc(hidden)]`.

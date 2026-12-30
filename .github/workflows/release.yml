@@ -83,6 +83,7 @@ jobs:
       !cancelled() && needs.version.outputs.next &&
       (needs.check.result == 'success' || needs.version.outputs.is_checked)
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       matrix:
         include:

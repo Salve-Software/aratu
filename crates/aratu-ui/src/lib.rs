@@ -15,6 +15,7 @@ mod date;
 mod editing;
 mod element;
 mod element_ref;
+mod first_answer;
 mod frame_time;
 mod headless;
 mod heights;
@@ -131,11 +132,12 @@ pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
+pub use first_answer::FirstAnswer;
 pub use frame_time::last_frame_time;
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::{
-    folder_of_test, has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard,
+    folder_of_test, has_slow_disk, launch_number, on_test_phone, set_test_clipboard,
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
 #[doc(hidden)]
@@ -212,7 +214,7 @@ pub use resume::on_active_again;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
-pub use root::{code_version, is_opening, reload};
+pub use root::{code_version, reload};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use selection::Selection;
@@ -226,10 +228,10 @@ pub use start::TabStart;
 pub use tabs::tabs;
 #[doc(hidden)]
 pub use tape::{
-    address_without_values, fact, fact_of_now, is_played, is_taped, note_files, note_folder,
-    note_panic, record_session_with, show_tool, text_without_secrets, without_secrets,
+    address_without_values, fact, fact_of_now, is_played, note_files, note_folder, note_panic,
+    record_session_with, show_tool, text_without_secrets, without_secrets,
 };
-pub use tape::{end_session, from_outside, record_session};
+pub use tape::{end_session, from_outside, is_taped, record_session};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 #[doc(hidden)]
@@ -237,7 +239,7 @@ pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 #[doc(hidden)]
-pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by};
+pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by, works_unseen};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};

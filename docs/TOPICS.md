@@ -196,7 +196,8 @@ What is spawned while a screen is described ends with the screen, and in an `eff
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again.
+`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
+a database does, `aratu docs libraries` has a thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
@@ -409,7 +410,7 @@ out by itself is not in the file and is another one each time: a random number, 
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
 Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
-one of the user. A thread of `std::thread` knows nothing of a test.
+one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs libraries` says what it needs.
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
@@ -517,6 +518,20 @@ or a `button`, has its padding.
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
+
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.

@@ -102,8 +102,8 @@ pub(crate) fn is_recording() -> bool {
     recording(|_| ()).is_some()
 }
 
-/// Returns whether a tape is made or played of what this thread does, also as it works for an app.
-#[doc(hidden)]
+/// Returns whether the app is recorded, or played again from a session. Do then one by one what is otherwise done
+/// together because it came at the same time, or it is not the same the next time.
 pub fn is_taped() -> bool {
     is_on() || at_work::is_asking()
 }

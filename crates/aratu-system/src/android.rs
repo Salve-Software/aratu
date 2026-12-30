@@ -107,34 +107,41 @@ fn call(method: &'static JNIStr, argument: &str) {
     });
 }
 
-pub(crate) fn read_secret(key: &str) -> Option<String> {
-    with_class(SECRET_STORE, |env, store, context| {
+pub(crate) fn read_secret(key: &str) -> Result<Option<String>, String> {
+    let told = with_class(SECRET_STORE, |env, store, context| {
         let key = env.new_string(key)?;
-        let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
+        let signature =
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)[Ljava/lang/String;");
         let arguments = [JValue::Object(context), JValue::Object(&key)];
-        let value = env.call_static_method(store, jni_str!("read"), signature, &arguments)?;
-        text_of(env, &value.l()?)
-    })
-    .flatten()
+        let told = env.call_static_method(store, jni_str!("read"), signature, &arguments)?;
+        let told = env.cast_local::<JObjectArray<JString>>(told.l()?)?;
+        let (value, problem) = (told.get_element(env, 0)?, told.get_element(env, 1)?);
+        Ok((text_of(env, &value)?, text_of(env, &problem)?))
+    });
+    let (value, problem) = told.ok_or("Java did not answer")?;
+    problem.map_or(Ok(value), Err)
 }
 
-pub(crate) fn write_secret(key: &str, value: Option<&str>) {
-    with_class(SECRET_STORE, |env, store, context| {
+pub(crate) fn write_secret(key: &str, value: Option<&str>) -> Result<(), String> {
+    let told = with_class(SECRET_STORE, |env, store, context| {
         let key = env.new_string(key)?;
         let value = match value {
             Some(value) => env.new_string(value)?.into(),
             None => JObject::null(),
         };
-        let signature =
-            jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V");
+        let signature = jni_sig!(
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+        );
         let arguments = [
             JValue::Object(context),
             JValue::Object(&key),
             JValue::Object(&value),
         ];
-        env.call_static_method(store, jni_str!("write"), signature, &arguments)?;
-        Ok(())
+        let told = env.call_static_method(store, jni_str!("write"), signature, &arguments)?;
+        text_of(env, &told.l()?)
     });
+    let problem = told.ok_or("Java did not answer")?;
+    problem.map_or(Ok(()), Err)
 }
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {

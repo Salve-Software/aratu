@@ -603,7 +603,8 @@ What is spawned while a screen is described ends with the screen, and in an `eff
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again.
+`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
+a database does, `aratu docs libraries` has a thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
@@ -648,6 +649,10 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `struct ReplySender`: Completes a `Reply`, from any thread.
 - `.send(value: T)`
 - `.is_awaited() -> bool`: Returns whether the `Reply` still exists.
+- `struct FirstAnswer`: The first answer of a thread of its own, as that of a database, for which the UI thread waits a moment. So it is there in the first frame, and no page says that there is nothing before that is known.
+- `FirstAnswer::new() -> Arc<Self>`: Makes one for the UI thread, which waits, and for the thread that answers, which gets a clone of the `Arc`.
+- `.offer(answer: T) -> Result<(), T>`: Gives the answer. It comes back if nobody waits for it any more, to be sent by the `Sender` of a `listen`.
+- `.wait(later: impl FnOnce(T)) -> Option<T>`: Returns the answer if it comes within a frame, or within 100 ms while the app opens. `later` sends it as if `offer` had given it back: a session that is played again needs that for an answer which was late.
 - `after(delay: Duration, run: impl FnOnce()) -> Timer`: Calls `run` after a delay, unless its scope ends first.
 - `struct Timer`: A handle to a scheduled call. Dropping it does not cancel the call.
 - `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.
@@ -982,7 +987,7 @@ out by itself is not in the file and is another one each time: a random number, 
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
 Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
-one of the user. A thread of `std::thread` knows nothing of a test.
+one of the user. A thread of `std::thread` knows nothing of a test: `aratu docs libraries` says what it needs.
 
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
@@ -994,6 +999,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
 - `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
+- `Headless::set_slow_disk(is_slow: bool)`: Has what a `FirstAnswer` waits for come after the first frame, as on a phone with a slow disk, in the apps that this thread opens from then on.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `.autofill(known: &[(Autofill, &str)])`: Has the phone fill in what it knows, in the field that has the focus and in those around it, as when its user takes what it offers: `app.autofill(&[(Autofill::Username, "ana"), (Autofill::Password, "tide-29")])`.
 - `.offered_password() -> Option<(String, String)>`: Returns the user name and the password that the phone last offered to save. It does as fields for both leave the screen with a text in them.
@@ -1082,6 +1088,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `record_session(file: impl Into<PathBuf>) -> io::Result<()>`: Writes what is done in the app to a file, for `aratu replay` and `Replay::open`. Call it before `run`, and only for a user who agrees: `aratu docs tests` says what is in the file, and what is not.
 - `end_session()`: Ends the file of `record_session` here, as before a screen with what nobody else may see. The app goes on.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
+- `is_taped() -> bool`: Returns whether the app is recorded, or played again from a session. Do then one by one what is otherwise done together because it came at the same time, or it is not the same the next time.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
@@ -1617,6 +1624,20 @@ or a `button`, has its padding.
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
@@ -1695,6 +1716,9 @@ for: `aratu docs sdks`.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `on_storage_error(handler: impl FnMut(&StorageError))`: Calls `handler` when the phone does not keep a `secret` or a `persisted` value, or does not give it back, until its scope ends. It is told once, until it works again. In `run`, it hears of the work of `on_refresh` too.
+- `struct StorageError { kind: StorageErrorKind, key: String, reason: String }`: Why the phone does not keep a value, or does not give it back. No part of the value is in it, so `error.to_string()` can go to a server.
+- `enum StorageErrorKind { SecretNotKept, SecretNotRead, ValueNotKept, ValueNotRead }`: What went wrong with a value that an app keeps on the phone.
 - `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
 - `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
@@ -1707,6 +1731,7 @@ for: `aratu docs sdks`.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
+- `refuse_storage(is_refused: bool)`: Has the phone of a headless app refuse to keep a `secret` and a `persisted` value, and to give them back, for tests, until it is called with `false`: as one with a full disk, or that was not unlocked since it started.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
