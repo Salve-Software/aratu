@@ -1687,7 +1687,7 @@ for: `aratu docs sdks`.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
-- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]`, beside the app and once that is `settled`, so that it opens as if it had none. In a test and on other systems there is none to load.
+- `async load_framework(name: &str) -> Result<()>`: Loads one of the `frameworks` of `[package.metadata.aratu.ios]` beside the app, once that is `settled`: one at a time, in the order in which they are asked for. In a test and on other systems there is none to load.
 - `async load_framework_now(name: &str) -> Result<()>`: Loads a framework at once, for what the user asks for before the app is at rest, such as a chat. Who waits for it with `load_framework` has it too, and goes on first. It may take a second: show that it is coming.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
