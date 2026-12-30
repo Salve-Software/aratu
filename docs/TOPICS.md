@@ -518,6 +518,20 @@ or a `button`, has its padding.
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+A phone may refuse to keep a value, as with a full disk. The signal has it all the same, so nobody sees it
+until the app opens again without it. `on_storage_error` hears of that, and of what the phone does not give back:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_storage_error(|error| report(error.to_string()));
+    aratu::run(Config::default(), app)
+}
+```
+
+There it hears of all, and in a screen it can tell the user that a draft is not saved: `error.kind` and
+`error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
+which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.

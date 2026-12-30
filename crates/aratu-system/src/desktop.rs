@@ -99,12 +99,16 @@ pub(crate) fn save_file(_path: &Path, sender: ReplySender<bool>) {
     sender.send(false);
 }
 
-pub(crate) fn read_secret(_key: &str) -> Option<String> {
-    None
+#[expect(clippy::unnecessary_wraps, reason = "a phone may not give it back")]
+pub(crate) fn read_secret(_key: &str) -> Result<Option<String>, String> {
+    Ok(None)
 }
 
-pub(crate) fn write_secret(key: &str, _value: Option<&str>) {
-    eprintln!("the secret {key} is lost when the app ends: this platform has no key store");
+pub(crate) fn write_secret(_key: &str, value: Option<&str>) -> Result<(), String> {
+    match value {
+        Some(_) => Err("this system has no key store for apps".into()),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn data_directory() -> PathBuf {
