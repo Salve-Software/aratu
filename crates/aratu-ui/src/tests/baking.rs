@@ -311,6 +311,27 @@ fn a_mover_that_left_is_not_moved_again() {
 }
 
 #[test]
+fn what_leaves_with_its_animation_lets_the_others_be_played() {
+    let (is_there, away) = (signal(true), signal(0.0_f32));
+    let card = || row().size(100.0, 40.0).background(RED);
+    let leaving = move || {
+        let turn = signal(0.0_f32);
+        repeat(turn, TAU, 1.0);
+        card().rotation(turn)
+    };
+    let stays = card().offset(move || [away.get(), 0.0]);
+    let page = column().fill().child(show(is_there, leaving)).child(stays);
+    let mut scene = Scene::new();
+    mount(&mut scene, page, 400.0, 800.0, 1.0);
+    animate(away, 200.0, 0.2);
+
+    is_there.set(false);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    assert_eq!(tracks(&scene).len(), 1);
+}
+
+#[test]
 fn a_screen_that_slid_away_by_itself_is_unmounted_at_the_end() {
     let nav = Stack::new(Rgba::WHITE);
     let mut scene = Scene::new();
