@@ -1677,7 +1677,7 @@ app for iPhones: `aratu docs sdks`.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
-- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
 - `open_files_with(is_shown: impl Fn(&str) -> bool)`: Decides by its name whether the phone of a headless app shows a file of `open_file`, for tests. Without it, it shows all.
 - `opened_files() -> Vec<PathBuf>`: Returns the files that a headless app opened by `open_file`, in order, for tests.
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.

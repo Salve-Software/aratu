@@ -23,7 +23,7 @@ unsafe extern "C" {
     static kSecAttrService: &'static NSString;
     static kSecAttrAccount: &'static NSString;
     static kSecAttrAccessible: &'static NSString;
-    static kSecAttrAccessibleAfterFirstUnlock: &'static NSString;
+    static kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: &'static NSString;
     static kSecValueData: &'static NSString;
     static kSecReturnData: &'static NSString;
 
@@ -72,18 +72,16 @@ pub(crate) fn write_secret(key: &str, value: Option<&str>) {
     let value = NSData::with_bytes(value.as_bytes());
     // SAFETY: the constants are immutable strings, and each has a value of the class it expects.
     let status = unsafe {
+        let account: (&NSString, &AnyObject) = (kSecAttrAccount, &key);
         let data: (&NSString, &AnyObject) = (kSecValueData, &value);
-        let added = SecItemAdd(
-            &attributes(&[
-                (kSecAttrAccount, &key),
-                (kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock),
-                data,
-            ]),
-            ptr::null_mut(),
+        let access: (&NSString, &AnyObject) = (
+            kSecAttrAccessible,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         );
+        let added = SecItemAdd(&attributes(&[account, access, data]), ptr::null_mut());
         if added == DUPLICATE_ITEM {
-            let changes = NSDictionary::from_slices(&[data.0], &[data.1]);
-            SecItemUpdate(&attributes(&[(kSecAttrAccount, &key)]), &changes)
+            let changes = NSDictionary::from_slices(&[access.0, data.0], &[access.1, data.1]);
+            SecItemUpdate(&attributes(&[account]), &changes)
         } else {
             added
         }

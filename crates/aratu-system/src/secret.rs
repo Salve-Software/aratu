@@ -33,8 +33,8 @@ thread_local! {
     static SECRETS: RefCell<Signals> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// A signal whose value is kept in the keychain or key store of the system, for tokens and
-/// passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+/// A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets
+/// to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
 pub fn secret(key: &str) -> Signal<Option<String>> {
     let place = (key.to_owned(), launch_number());
     if let Some(known) = SECRETS.with_borrow(|secrets| secrets.get(&place).copied()) {

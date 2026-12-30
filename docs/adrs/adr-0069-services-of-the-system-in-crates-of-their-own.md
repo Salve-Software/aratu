@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -39,7 +39,8 @@ activity remembers the first refusal.
 **Secrets are in the keychain, behind a signal.** `secret(key)` is a `Signal<Option<String>>`, and
 setting it to `None` deletes it. iOS keeps a keychain after the app is uninstalled, so the first run
 of an installation deletes what the last one left. On Android the values are ciphered with a key of
-the system's keystore and kept in a file.
+the system's keystore and kept in a file. A secret stays on its phone, since version 1.3 on an iPhone too:
+a backup does not bring it to another one, where its user signs in again.
 
 **Signing in is done by the browser of the system.** `sign_in(url, scheme)` shows the page in
 `ASWebAuthenticationSession` or in Chrome's Auth Tab, with the cookies of the user's browser, and
@@ -77,6 +78,8 @@ does not answer.
   libraries merged into that of the app, by priority.
 - [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), OAuth 2.0 for Native Apps: signing in belongs
   in the browser of the system, and not in a view of the app.
+- Apple, [`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly):
+  for what is needed while the app is out of sight, and does not go to another phone.
 
 ## References
 
