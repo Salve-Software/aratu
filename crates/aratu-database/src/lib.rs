@@ -22,7 +22,7 @@ use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{MayBeIgnored, Reply, is_taped, reply, work_guard};
+use aratu_ui::{Ignorable, MayBeIgnored, Reply, is_taped, listen, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -105,6 +105,15 @@ impl Database {
             let (sql, params) = statement();
             (sql.into(), params.into())
         })
+    }
+
+    /// Calls `handler` with the names of the tables that were written through this database, once for a burst of
+    /// writes, until its scope ends. A `live` query needs none of this.
+    pub fn on_change<R: Ignorable>(&self, mut handler: impl FnMut(&[String]) -> R + 'static) {
+        let listener = listen(move |tables: Vec<String>| {
+            handler(&tables);
+        });
+        self.send(move |worker| worker.add_listener(listener));
     }
 
     fn run<T: Send + 'static>(

@@ -6,7 +6,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Config, Headless, batch, column, signal, spawn, text};
+use aratu_ui::{Config, Headless, batch, column, show, signal, spawn, text};
 use serde::Deserialize;
 
 use super::*;
@@ -362,6 +362,41 @@ fn a_live_query_follows_its_statement_and_keeps_its_rows_until_then() {
 }
 
 #[test]
+fn who_listens_hears_which_tables_were_written() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let (hearing, is_listening) = (Rc::clone(&heard), signal(true));
+    let listener = database.clone();
+    let listen = move || {
+        let hearing = Rc::clone(&hearing);
+        listener.on_change(move |tables| hearing.borrow_mut().push(tables.join(" ")));
+        text("Listening")
+    };
+    app.reload(move || column().child(show(is_listening, listen)));
+    let mut hears = |sql: &str| {
+        let _refused = wait(&mut app, database.execute(sql, ())).err();
+        heard.take().join("; ")
+    };
+    assert_eq!(hears("INSERT INTO notes (title) VALUES ('Milk')"), "notes");
+    assert_eq!(
+        hears("UPDATE notes SET done = 1 WHERE id = 7"),
+        "",
+        "no such note"
+    );
+    assert_eq!(hears("INSERT INTO tags VALUES (1, 'food')"), "tags");
+    assert_eq!(hears("DELETE FROM notes"), "notes tags", "by a cascade");
+    assert_eq!(
+        hears("INSERT INTO tags VALUES (1, 'food')"),
+        "",
+        "there is no note"
+    );
+    assert_eq!(hears("CREATE TABLE boats (name TEXT)"), "sqlite_master");
+    is_listening.set(false);
+    assert_eq!(hears("INSERT INTO boats VALUES ('Aurora')"), "");
+}
+
+#[test]
 fn a_transaction_that_fails_changes_nothing() {
     let mut app = app();
     let database = Database::open("test", NOTES);
@@ -394,10 +429,14 @@ fn a_burst_of_changes_runs_a_live_query_once_or_little_more() {
     let mut app = app();
     let database = Database::open("test", NOTES);
     let count: Live<i64> = database.live("SELECT count(*) FROM notes", ());
-    let runs = signal(0);
+    let (runs, heard) = (signal(0), signal(0));
     aratu_ui::effect(move || {
         count.with(|_| ());
         runs.update(|runs| *runs += 1);
+    });
+    database.on_change(move |tables| {
+        assert_eq!(tables, ["notes"]);
+        heard.update(|heard| *heard += 1);
     });
     for number in 0..500 {
         database.execute(
@@ -408,6 +447,7 @@ fn a_burst_of_changes_runs_a_live_query_once_or_little_more() {
     app.settle();
     assert_eq!(count.get(), [500]);
     assert!(runs.get() < 100, "ran {} times", runs.get());
+    assert!((1..100).contains(&heard.get()), "{} times", heard.get());
 }
 
 #[test]

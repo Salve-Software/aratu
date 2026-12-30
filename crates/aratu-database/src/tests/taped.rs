@@ -17,7 +17,7 @@ const SIZE: [f32; 2] = [300.0, 500.0];
 fn app() -> Result<(), Error> {
     run(Config::default(), || {
         let notes = Database::open("taped.db", SCHEMA);
-        let (shows_done, count) = (signal(true), signal(0));
+        let (shows_done, count, writes) = (signal(true), signal(0), signal(0));
         let all: Live<(i64, String)> = notes.live_with(move || {
             if shows_done.get() {
                 ("SELECT id, title FROM notes ORDER BY id DESC", Vec::new())
@@ -25,6 +25,7 @@ fn app() -> Result<(), Error> {
                 ("SELECT id, title FROM notes WHERE is_done = ?1", vec![0])
             }
         });
+        notes.on_change(move |_| writes.update(|writes| *writes += 1));
         let (adding, finishing, clearing) = (notes.clone(), notes.clone(), notes.clone());
         let add = move || {
             let notes = adding.clone();
@@ -68,7 +69,8 @@ fn app() -> Result<(), Error> {
             .child(text("Show").on_tap(show).padding(10.0))
             .child(text("Clear").on_tap(clear).padding(10.0))
             .child(text(move || {
-                format!("{} rows, {}", all.with(Vec::len), count.get())
+                let (rows, count) = (all.with(Vec::len), count.get());
+                format!("{rows} rows, {count}, {} writes", writes.get())
             }))
             .child(rows.flex(1.0))
     })

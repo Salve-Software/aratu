@@ -607,6 +607,9 @@ let notes: Live<Note> = db.live_with(move || {
 
 Only words of the app go in the text of a statement. What a user typed is a parameter, always.
 
+`db.on_change(|tables| …)` hears which tables were written, for what is no list, such as a server that has to be
+told. `sqlite_master` is among them when a table itself was made or changed.
+
 ## notifications
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then

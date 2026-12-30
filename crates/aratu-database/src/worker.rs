@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use aratu_ui::WorkGuard;
+use aratu_ui::{Sender, WorkGuard};
 
 use crate::Error;
 use crate::store::Store;
@@ -56,6 +56,7 @@ impl LiveQuery {
 pub(crate) struct Worker {
     pub(crate) store: Result<Store, Error>,
     live: Vec<LiveQuery>,
+    listeners: Vec<Sender<Vec<String>>>,
     answers: Vec<Box<dyn FnOnce()>>,
     guards: Vec<WorkGuard>,
 }
@@ -73,6 +74,7 @@ impl Worker {
         Self {
             store,
             live: Vec::new(),
+            listeners: Vec::new(),
             answers: Vec::new(),
             guards: Vec::new(),
         }
@@ -109,6 +111,16 @@ impl Worker {
                 query.run(Ok(store));
             }
         }
+        if !changed.is_empty() {
+            self.listeners.retain(Sender::is_heard);
+            for listener in &self.listeners {
+                listener.send(changed.iter().cloned().collect());
+            }
+        }
+    }
+
+    pub(crate) fn add_listener(&mut self, listener: Sender<Vec<String>>) {
+        self.listeners.push(listener);
     }
 
     // After the live queries, so that who waits for a change finds them up to date.
