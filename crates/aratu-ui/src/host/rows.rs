@@ -11,7 +11,7 @@ use super::another_item::Renewed;
 use super::bindings::{Binding, RowSources};
 use super::dynamic::{DeferredWork, run_deferred};
 use super::keyed_rows::{ListChange, RowOrigin};
-use super::pinned::PinnedHeader;
+use super::pinned::{PinnedHeader, Sticky};
 use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
 use super::{Host, glide};
@@ -43,6 +43,7 @@ pub(super) struct Rows {
     pub(super) window: (usize, usize),
     pub(super) anchor: RowAnchor,
     pub(super) headers: Option<Rc<[usize]>>,
+    pub(super) sticky: Option<&'static Sticky>,
     pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
     pub(super) held: Option<Signal<usize>>,
@@ -62,7 +63,7 @@ pub(super) struct Row {
 pub(super) struct RowsNearSight {
     pub(super) first: usize,
     pub(super) last: usize,
-    topmost: Option<(usize, usize)>,
+    tops: [f64; 2],
 }
 
 struct RowPlacement {
@@ -167,7 +168,7 @@ impl Host {
     ) {
         let axis = self.panes[pane].way.axis;
         assert!(
-            axis == Axis::Vertical || !(spec.sticky && spec.headers.is_some()),
+            axis == Axis::Vertical || !(spec.sticky.is_some() && spec.headers.is_some()),
             "the headers of a list that is horizontal are not sticky"
         );
         if let Some(list) = spec.reordered {
@@ -207,7 +208,8 @@ impl Host {
             mounted: Vec::new(),
             window: (0, 0),
             anchor: RowAnchor::default(),
-            headers: spec.headers.filter(|_| spec.sticky),
+            sticky: spec.sticky.filter(|_| spec.headers.is_some()),
+            headers: spec.headers,
             pinned: Vec::new(),
             pinned_for: None,
             held: None,
@@ -239,7 +241,8 @@ impl Host {
         if let Some(rows) = &mut self.panes[pane].rows {
             (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
             rows.keep_items = spec.keep_items;
-            rows.headers = spec.headers.filter(|_| spec.sticky);
+            rows.sticky = spec.sticky.filter(|_| spec.headers.is_some());
+            rows.headers = spec.headers;
             rows.pinned_for = None;
         }
         if has_fixed_heights {
@@ -371,7 +374,10 @@ impl Host {
             return;
         };
         rows.trim = false;
-        let mut removed = rows.take_pinned_past(rows.heights.count());
+        let mut removed = match rows.sticky {
+            Some(sticky) => (sticky.take_past)(rows, rows.heights.count()),
+            None => Vec::new(),
+        };
         rows.mounted.retain(|row| {
             if row.shown_index < rows.heights.count() {
                 return true;
@@ -400,12 +406,10 @@ impl Host {
         let bar = f64::from(pane.way.content_insets[0]);
         let Range { start, end } = self.rows_within(index, 0.0)?;
         let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
-        let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
-        let topmost = || (at_top(least - above), at_top(most - above + bar));
         Some(RowsNearSight {
             first: start.saturating_sub(OVERSCAN_ROWS).min(last),
             last,
-            topmost: rows.headers.is_some().then(topmost),
+            tops: [least - above, most - above + bar],
         })
     }
 
@@ -445,7 +449,6 @@ impl Host {
             let Some(near) = self.rows_near_sight(index) else {
                 continue;
             };
-            let topmost = near.topmost;
             let Range {
                 start: first,
                 end: last,
@@ -457,12 +460,13 @@ impl Host {
             let rebase = (pane.way.scrolled - pane.way.base).abs() > MAX_LOCAL_OFFSET;
             let before = std::mem::replace(&mut rows.window, (first, last));
             let settled = (first, last) == before && !rebase;
+            let sticky = rows.sticky;
             if rebase {
                 pane.way.base = rows.heights.offset(first, rows.gap);
                 self.place_again(index);
             }
-            if let Some(topmost) = topmost {
-                self.update_pinned(index, topmost, wanted);
+            if let Some(sticky) = sticky {
+                (sticky.update)(self, index, near.tops, wanted);
             }
             if settled {
                 continue;
@@ -508,7 +512,7 @@ impl Host {
                         index: shows,
                         build: Rc::clone(&rows.build),
                         owner: pane.owner,
-                        pinned: false,
+                        sticky: None,
                         comes_with_the_list,
                     }),
                 }

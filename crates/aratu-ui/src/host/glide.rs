@@ -405,10 +405,9 @@ impl Host {
         glide: &Glide,
         mut steps: RangeInclusive<usize>,
     ) -> Option<usize> {
-        let rows = self.panes[glide.pane].rows.as_ref();
-        rows.filter(|rows| rows.headers.is_some())?;
+        let sticky = self.panes[glide.pane].rows.as_ref()?.sticky?;
         let course = glide.along(Axis::Vertical)?;
-        steps.find(|step| !self.has_header_at(glide.pane, course.shown_at(*step)))
+        steps.find(|step| !(sticky.has_copy_at)(self, glide.pane, course.shown_at(*step)))
     }
 
     fn has_rows_at(&self, index: usize, scrolled: f64) -> bool {

@@ -58,7 +58,7 @@ mod pane_order;
 mod panes;
 pub(crate) mod pictures;
 pub(crate) mod pinches;
-mod pinned;
+pub(crate) mod pinned;
 pub(crate) mod places;
 mod pull;
 pub(crate) mod quad_owners;

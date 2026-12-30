@@ -17,6 +17,7 @@ use crate::element_ref::ElementRef;
 use crate::headless::device::is_iphone;
 use crate::heights::Heights;
 use crate::host::edge_watch::{Edge, EdgeWatch};
+use crate::host::pinned::Sticky;
 use crate::{Insets, IntoItems};
 
 /// What dragging the content of a scroll element does to the soft keyboard.
@@ -133,7 +134,7 @@ pub(crate) struct RowSpec {
     pub(crate) keep_items: bool,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) headers: Option<Rc<[usize]>>,
-    pub(crate) sticky: bool,
+    pub(crate) sticky: Option<&'static Sticky>,
     pub(crate) anchor: Prop<Option<Anchor>>,
     pub(crate) reordered: Option<ElementRef>,
 }
@@ -274,7 +275,7 @@ pub(crate) fn virtualized<T: 'static>(
             keep_items: false,
             build: Rc::new(row),
             headers: None,
-            sticky: false,
+            sticky: None,
             anchor: Prop::Fixed(None),
             reordered: None,
         });
@@ -308,7 +309,9 @@ impl Element {
 
     /// Keeps the header of the current section at the top of a `section_list`.
     pub fn sticky_headers(self) -> Self {
-        self.with_rows("sticky_headers", |rows| rows.sticky = true)
+        self.with_rows("sticky_headers", |rows| {
+            rows.sticky = Some(&Sticky::OF_HEADERS);
+        })
     }
 
     /// Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and

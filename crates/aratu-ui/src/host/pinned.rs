@@ -7,9 +7,34 @@ use aratu_scene::Scene;
 use super::Host;
 use super::another_item::Renewed;
 use super::bindings::Binding;
+use super::coordinates::to_edge;
 use super::dynamic::DeferredWork;
 use super::rows::{Rows, give_length, make_absolute};
 use crate::element::{Element, column};
+
+type AddRow = fn(&mut Host, &mut Scene, usize, usize, Signal<usize>, usize, Scope) -> Vec<Binding>;
+
+// What a list does for headers that stay at its top. Only one that has some names it, so that an app
+// without them has none of it.
+pub(crate) struct Sticky {
+    pub(super) update: fn(&mut Host, usize, [f64; 2], &mut Vec<DeferredWork>),
+    pub(super) copy: fn(Element) -> Element,
+    pub(super) add: AddRow,
+    pub(super) take_past: fn(&mut Rows, usize) -> Vec<(usize, Scope)>,
+    pub(super) has_copy_at: fn(&Host, usize, f64) -> bool,
+    pub(super) hold: fn(&mut Host, usize, StickyRange, (f32, bool)),
+}
+
+impl Sticky {
+    pub(crate) const OF_HEADERS: Self = Self {
+        update: Host::update_pinned,
+        copy: pinned_copy,
+        add: Host::add_pinned,
+        take_past: Rows::take_pinned_past,
+        has_copy_at: Host::has_copy_at,
+        hold: Host::hold_copy,
+    };
+}
 
 pub(super) struct PinnedHeader {
     pub(super) node: usize,
@@ -21,19 +46,19 @@ pub(super) struct PinnedHeader {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct StickyRange {
-    list: usize,
+    pub(super) list: usize,
     top: f64,
     room: f64,
 }
 
-pub(super) fn pinned_copy(header: Element) -> Element {
+fn pinned_copy(header: Element) -> Element {
     let mut copy = column().child(header).offset([0.0, 0.0]);
     copy.floats = true;
     copy
 }
 
 impl Rows {
-    pub(super) fn take_pinned_past(&mut self, count: usize) -> Vec<(usize, Scope)> {
+    fn take_pinned_past(&mut self, count: usize) -> Vec<(usize, Scope)> {
         let past = |pin: &mut PinnedHeader| pin.shows >= count;
         let past = self.pinned.extract_if(.., past);
         past.map(|pin| (pin.node, pin.scope)).collect()
@@ -41,28 +66,36 @@ impl Rows {
 }
 
 impl Host {
-    pub(super) fn sticky_offset(&self, stick: StickyRange) -> Option<(f32, f32, f64)> {
+    pub(super) fn hold_back(&mut self, copy: usize, scale: f32, at_rest: bool) {
+        if let Some(stick) = self.panes[copy].stick
+            && let Some(rows) = &self.panes[stick.list].rows
+            && let Some(sticky) = rows.sticky
+        {
+            (sticky.hold)(self, copy, stick, (scale, at_rest));
+        }
+    }
+
+    fn hold_copy(&mut self, copy: usize, stick: StickyRange, (scale, at_rest): (f32, bool)) {
         let list = &self.panes[stick.list];
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
-            return None;
+            return;
         };
-        if list.way.axis != Axis::Vertical {
-            return None;
-        }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let pulled = list.overscroll();
         let top = list.way.scrolled + pulled - above + f64::from(list.way.content_insets[0]);
         let stuck = (top - stick.top).clamp(0.0, stick.room);
+        let gone = list.way.scrolled - list.way.base + pulled;
         let from = self.panes[list.parent].place.offset[1];
-        Some((
-            stuck as f32,
-            from,
-            stuck - (list.way.scrolled - list.way.base + pulled),
-        ))
+
+        let pane = &mut self.panes[copy];
+        let [_, down] = pane.moved_by(None).map(f64::from);
+        pane.place.offset[1] = from + to_edge(down + stuck - gone, scale, at_rest);
+        if pane.widen_stride([0.0, (down + stuck) as f32]) {
+            self.forget_spreads_around(copy);
+        }
     }
 
-    // Whether the header that stays at the top has its copy, once the list is scrolled so far.
-    pub(super) fn has_header_at(&self, pane: usize, scrolled: f64) -> bool {
+    fn has_copy_at(&self, pane: usize, scrolled: f64) -> bool {
         let way = &self.panes[pane].way;
         let (Some(rows), Some([above, _])) =
             (&self.panes[pane].rows, self.start_and_room_of_rows(pane))
@@ -77,12 +110,7 @@ impl Host {
         head.is_none_or(|head| rows.pinned.iter().any(|pin| pin.shows == head))
     }
 
-    pub(super) fn update_pinned(
-        &mut self,
-        pane: usize,
-        (first, last): (usize, usize),
-        wanted: &mut Vec<DeferredWork>,
-    ) {
+    fn update_pinned(&mut self, pane: usize, tops: [f64; 2], wanted: &mut Vec<DeferredWork>) {
         let owner = self.panes[pane].owner;
         let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let Some(rows) = &mut self.panes[pane].rows else {
@@ -91,6 +119,8 @@ impl Host {
         let Some(heads) = rows.headers.clone() else {
             return;
         };
+        let topmost = |top: f64| rows.heights.visible(top, top, rows.gap).0;
+        let [first, last] = tops.map(topmost);
         if rows.pinned_for.replace((first, last, base)) == Some((first, last, base)) {
             return;
         }
@@ -126,7 +156,7 @@ impl Host {
                     index: *head,
                     build: rows.build.clone(),
                     owner,
-                    pinned: true,
+                    sticky: rows.sticky,
                     comes_with_the_list: false,
                 }),
             }
@@ -182,7 +212,7 @@ impl Host {
         }
     }
 
-    pub(super) fn add_pinned(
+    fn add_pinned(
         &mut self,
         scene: &mut Scene,
         pane: usize,
