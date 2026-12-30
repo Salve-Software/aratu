@@ -77,7 +77,7 @@ impl Device {
             }
             Self::Android(device) => {
                 project.identifiers.check(Platform::Android)?;
-                android::development_toolchain(device.target()?, project)
+                android::toolchain(device.target()?)
             }
         }
     }

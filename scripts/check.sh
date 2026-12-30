@@ -12,12 +12,6 @@ sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 ndk="$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin 2>/dev/null | sort -V | tail -n 1)"
 export CC_aarch64_linux_android="$ndk/aarch64-linux-android30-clang"
 export AR_aarch64_linux_android="$ndk/llvm-ar"
-# The build script of SQLite compiles C. Nothing is linked, so the compiler for Android does for Linux.
-if [ "$(uname)" != Linux ]; then
-    export CC_x86_64_unknown_linux_gnu="$ndk/x86_64-linux-android30-clang"
-    export CFLAGS_x86_64_unknown_linux_gnu="--target=x86_64-linux-android30"
-    export AR_x86_64_unknown_linux_gnu="$ndk/llvm-ar"
-fi
 
 lint_for() {
     target="$1"
