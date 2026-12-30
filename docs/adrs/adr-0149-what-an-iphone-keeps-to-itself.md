@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -52,6 +52,10 @@ things of UIKit would show in some frames, both found on iOS 27.0 by where each 
   counts from the moment that a field with it has the focus, and one that is to go does not count and is not seen.
 - As a keyboard with a bar has left, the guide ends as high as the bar, and then as low as the safe area without a
   word. The button came to rest 10 points too high. By the same rule it does not count there.
+
+**A finger beside the button goes through the bar, since version 1.1.** iOS 26 made it clear but for the button, so
+what is under it is seen. A finger there got to the bar, and nothing happened. Before iOS 26 the bar is not clear,
+and keeps such a finger.
 
 An iPad has a return key beside the digits, and Android has one in all of its keyboards: there is no bar.
 

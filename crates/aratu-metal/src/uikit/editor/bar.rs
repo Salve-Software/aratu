@@ -3,23 +3,53 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::AnyObject;
-use objc2::{class, msg_send, sel};
+use objc2::runtime::{AnyObject, NSObject};
+use objc2::{
+    MainThreadMarker, MainThreadOnly, Message, class, define_class, extern_class, msg_send, sel,
+};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
 use super::super::view::AratuView;
-use super::super::{VIEW, hidden_keyboard};
+use super::super::{Responder, VIEW, View, hidden_keyboard};
 #[cfg(hosted)]
 use crate::host::turns::Kept;
+use crate::materials::system::has_glass;
 
 const IPHONE: isize = 0;
 const FLEXIBLE_SPACE: isize = 5;
 const LIKE_THE_RETURN_KEY: isize = 2;
 pub(super) const HEIGHT: CGFloat = 44.0;
 
+extern_class!(
+    #[unsafe(super(View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIToolbar"]
+    struct Toolbar;
+);
+
+define_class!(
+    // SAFETY: `UIToolbar` may be subclassed, and `KeyBar` has no `Drop`.
+    #[unsafe(super(Toolbar, View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AratuKeyBar"]
+    struct KeyBar;
+
+    impl KeyBar {
+        #[unsafe(method_id(hitTest:withEvent:))]
+        fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
+            // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
+            let hit: Option<Retained<View>> =
+                unsafe { msg_send![super(self), hitTest: point, withEvent: event] };
+            let bar: &View = self;
+            let is_clear = has_glass();
+            hit.filter(|hit| !(is_clear && std::ptr::eq(&raw const **hit, bar)))
+        }
+    }
+);
+
 struct Bar {
-    view: Retained<AnyObject>,
+    view: Retained<KeyBar>,
     button: Retained<AnyObject>,
     word: Cell<&'static str>,
 }
@@ -42,7 +72,8 @@ pub(super) fn with_button(word: &'static str) -> Option<Retained<AnyObject>> {
         let bar = bar.get_or_insert_with(|| Bar::new(&view, word));
         bar.say(word);
         bar.look_as(&view);
-        Some(bar.view.clone())
+        let view: &AnyObject = &bar.view;
+        Some(view.retain())
     })
 }
 
@@ -86,8 +117,8 @@ impl Bar {
                 origin: CGPoint::default(),
                 size: CGSize::new(bounds.size.width, HEIGHT),
             };
-            let bar: Allocated<AnyObject> = msg_send![class!(UIToolbar), alloc];
-            let bar: Retained<AnyObject> = msg_send![bar, initWithFrame: frame];
+            let bar = KeyBar::alloc(MainThreadMarker::from(view));
+            let bar: Retained<KeyBar> = msg_send![bar, initWithFrame: frame];
             let item = || -> Allocated<AnyObject> { msg_send![class!(UIBarButtonItem), alloc] };
             let nothing = Option::<&AnyObject>::None;
             let space: Retained<AnyObject> = msg_send![
