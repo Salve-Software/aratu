@@ -167,6 +167,10 @@ fn a_card_with_lines_put_in_by_hand_has_no_others() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_vendor = "apple"),
+    ignore = "it is about the fonts of an iPhone"
+)]
 fn a_row_to_swipe_or_to_hold_goes_to_the_edges_with_its_line() {
     let mut app = screen(|| {
         let swiped = swipeable(list_row("One").icon(SQUARE).subtitle("Text"));

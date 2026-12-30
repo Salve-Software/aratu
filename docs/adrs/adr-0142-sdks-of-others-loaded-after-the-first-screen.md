@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -53,6 +53,16 @@ apps always move. An app can wait for it too, with what it starts by itself.
 It is two seconds because of iOS: a second and a half after the start of each app it reads a setting on the main
 thread, and asks the loader for it.
 
+### At once when the user asks for it, since version 1.2
+
+Who taps "Chat" in the third second, or opens the app by a notification of the chat, cannot wait until the app
+stands still. `load_framework_now` begins at once. It ends all the waits for the same framework, and lets those
+go on first, in the order in which they came, so what sets the SDK up runs before what opens it. The others wait
+as before. Both are asynchronous, so the app can show that something is coming.
+
+An app has to say which one it means. A class of the SDK that is named too early still ends the app: a framework
+that loads itself at its first use would do so on the main thread, where nothing moves until it is there.
+
 ### Static libraries become one framework
 
 A static library can only be loaded late if it is a dynamic one. The linker makes it, from all the libraries in
@@ -100,6 +110,10 @@ about it.
   the same downloads. It would spare the unpacking, and is left for later.
 - **Loading as the app starts, on another thread.** The loader has one lock. What the first screen needs of it
   would wait for the SDK.
+- **Waiting for the first two seconds also in `load_framework_now`.** Nothing would stand still, and who opened
+  the app by a notification of the chat would wait two seconds longer for it.
+- **Reading the settings that iOS will ask for before loading.** `UIAccessibilityIsSpeakSelectionEnabled` reads
+  one of them. The pause went away in 2 of 3 starts, and none of it before the first screen, as there are more.
 
 ## Consequences
 
@@ -132,6 +146,17 @@ console. The medians of 4 starts of each, in turns:
 
 What asks the loader for something in that second and a half, as a page that opens, still waits there.
 
+**What cannot wait may hold the screen in the first two seconds.** The same app and SDK, with one part that waits
+in `load_framework` to set it up, and one that asks by `load_framework_now`. The medians of 4 starts of each:
+
+| Asked for | The SDK was there after | Longest pause |
+| --- | ---: | ---: |
+| Behind the logo, 0.9 s after the start | 1,492 ms | 1,442 ms |
+| On the first screen, after 1.5 s | 1,663 ms | 1,404 ms |
+| At rest, after 4 s | 2,011 ms | 12 ms |
+
+It was set up before it was opened in all 12. The pauses are the reads of settings by iOS, on the simulator.
+
 **No phone and no App Store took such an app yet.** The parts, their signatures and their entitlements were
 checked with a signature by nobody and profiles that were made for the test. On the simulator the system started
 an extension for notifications and a widget.
@@ -161,6 +186,9 @@ Storyboards and App Intents need more tools of Xcode, and are not built. Android
   sources.
 - [Tauri](https://v2.tauri.app/reference/config/) has a list of frameworks to go in the app, for the project of
   Xcode that it writes.
+- [React Native](https://reactnative.dev/blog/2024/10/23/the-new-architecture-is-here) loads a native module when
+  it is first needed and not as the app starts. That is the code of a module, on the thread that asks. Its
+  libraries are linked to the app, and are all loaded before its first line.
 - [`requestIdleCallback`](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback) of the web
   calls what can wait in the idle periods of a browser. Its `timeout` is why `settled` has an end.
 - [`InteractionManager`](https://reactnative.dev/docs/0.80/interactionmanager) of React Native waits for animations

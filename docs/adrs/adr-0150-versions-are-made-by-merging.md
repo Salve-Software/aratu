@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -20,8 +20,9 @@ There was a policy of versions (`docs/VERSIONS.md`) and no version. An app could
 
 ## Decision
 
-**A merge into `main` makes a version, and one into `develop` a beta of the next.** A beta is
-`0.2.0-beta.3`, the third try of what will be `0.2.0`. To bring that out is to merge `develop` into `main`.
+**A merge into `main` makes a version.** A beta is `0.2.0-beta.3`, the third try of what will be `0.2.0`. Until version
+1.1 of this decision each merge into `develop` made one, and `develop` was merged into `main`. Now both come from a
+branch that gathers a version ([ADR-0166](adr-0166-checks-by-what-a-change-reaches.md)).
 
 **The commits say which number goes up.** They follow Conventional Commits already. While there is no 1.0, a
 `!` raises the second number, and a `feat`, `fix` or `perf` the third, as cargo means them. Docs, tests and code

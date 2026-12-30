@@ -272,7 +272,13 @@ impl Host {
             };
             let before = *changed.view.get_or_insert(now);
             let removed = std::mem::take(&mut changed.removed);
-            let start = self.panes[pane].way.travel.least;
+            let list = &self.panes[pane];
+            let is_held_by_end = list.end.is_some() && !list.way.travel.is_any();
+            let start = if is_held_by_end {
+                f64::NEG_INFINITY
+            } else {
+                list.way.travel.least
+            };
             let to = self.anchored_offset(pane, before).max(start);
             if to != now.scrolled {
                 self.panes[pane].shift_scroll(to - now.scrolled);

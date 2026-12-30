@@ -75,7 +75,7 @@ pub use directories::{cache_directory, data_directory, local_directory};
 #[doc(hidden)]
 pub use files::{ask_for_file, ask_for_files};
 pub use files::{pick_file, pick_files, save_file};
-pub use framework::load_framework;
+pub use framework::{load_framework, load_framework_now};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::{key_window, present};

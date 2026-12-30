@@ -134,6 +134,17 @@ class Versions(unittest.TestCase):
         self.git("merge", "--quiet", "--message", "Merge main", "main")
         self.assertEqual(self.next("--beta"), "0.1.2-beta.1")
 
+    def test_a_branch_has_the_name_of_what_is_in_it(self):
+        self.commit("feat: draw a box")
+        self.release()
+        self.assertIn("no version to bring out", self.ask("branch").stderr)
+        self.commit("fix: draw it once")
+        self.assertEqual(self.ask("branch").stdout.strip(), "release/v0.1.1")
+        self.assertEqual(self.ask("branch", "release/v0.1.1").returncode, 0)
+        self.commit("feat!: name the box")
+        asked = self.ask("branch", "release/v0.1.1")
+        self.assertEqual((asked.returncode, "a branch release/v0.2.0" in asked.stderr), (1, True))
+
     def test_a_change_that_breaks_apps_has_to_say_so(self):
         self.commit("feat: draw a box")
         self.release()
