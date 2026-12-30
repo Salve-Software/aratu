@@ -1616,6 +1616,10 @@ app for iPhones: `aratu docs sdks`.
 - `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
+- `sound_session::set_played(is_played: bool) -> bool`: Lets the app be heard in place of other apps, or gives that back. Returns whether it is heard.
+- `sound_session::is_played() -> bool`
+- `sound_session::be_heard_beside_others()`: Lets short sounds be heard with the music of other apps, if nothing else was chosen yet.
+- `sound_session::forget()`: Begins anew after the system's server of sound did, which has forgotten all.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 
@@ -2167,6 +2171,8 @@ loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `p
 be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
 app. Linux and Windows play nothing yet.
 
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it, and what it records.
+- `end_call()`: Ends the call of a headless app, for tests: what was heard goes on.
 - `enum MediaButton { Play, Pause, Toggle, Next, Previous, Forward, Back, SeekTo(Duration) }`: A button outside of the app, on the lock screen, on headphones or in a car.
 - `struct NowPlaying`: What the lock screen, headphones and a car show of what plays.
 - `NowPlaying::new(title: impl Into<String>)`
@@ -2205,8 +2211,6 @@ app. Linux and Windows play nothing yet.
 - `.volume(volume: f32)`: Returns the sound as loud as this beside what else is heard, from 0 to 1.
 - `.play()`: Plays it, also while it is still heard from the last time.
 - `enum MediaSource { Url(Arc<str>), File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: What a player or a sound plays: an address, a file, or bytes that are in the app. A text with `://` in it is an address, and another one the path of a file.
-- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
-- `end_call()`: Ends the call of a headless app, for tests: what stopped for it goes on.
 - `load_with(answer: impl Fn(&MediaSource) -> Result<Duration, Error>)`: Answers for what the players of a headless app load, for tests: returns how long it is, or why it does not play. Without it everything is a minute long.
 - `now_playing() -> Option<NowPlaying>`: Returns what the lock screen shows of a headless app, for tests.
 - `played() -> Vec<MediaSource>`: Returns what a headless app has played so far, in the order in which each began, for tests.

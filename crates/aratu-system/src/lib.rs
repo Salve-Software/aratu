@@ -40,6 +40,10 @@ mod photo_picker;
 #[cfg(target_vendor = "apple")]
 mod photos;
 mod secret;
+mod sound;
+#[cfg(target_os = "ios")]
+#[doc(hidden)]
+pub mod sound_session;
 mod test_files;
 mod test_phone;
 
@@ -78,6 +82,11 @@ pub use permission::{Permission, open_settings};
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
+#[doc(hidden)]
+pub use sound::{
+    Microphone, SoundNews, begin_call, end_call, is_in_call, set_microphone, tell_players_with,
+    tell_recorder_with,
+};
 pub use test_files::{pick_files_with, save_files_with, saved_files, saved_photos};
 #[doc(hidden)]
 pub use test_phone::copy_photo;

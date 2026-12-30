@@ -38,15 +38,14 @@ pub mod of_system {
     pub use crate::source::{Place, write_once};
 }
 
+pub use aratu_system::{begin_call, end_call};
 pub use controls::{MediaButton, NowPlaying};
 pub use event::Error;
 pub use playback::PlayerState;
 pub use player::Player;
 pub use sound::Sound;
 pub use source::MediaSource;
-pub use test_phone::{
-    Playing, begin_call, end_call, load_with, now_playing, played, playing, press, pull_headphones,
-};
+pub use test_phone::{Playing, load_with, now_playing, played, playing, press, pull_headphones};
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;
 pub use video::{Video, video};

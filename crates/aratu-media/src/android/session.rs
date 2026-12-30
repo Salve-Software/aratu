@@ -1,13 +1,12 @@
 //! The focus of sound, as Android calls it, and the headphones that are pulled out.
 
 use aratu_android::NativeClass;
-use std::sync::{Mutex, PoisonError};
 
 use jni::objects::{JClass, JValue};
 use jni::sys::jint;
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::session::{News, TellNews};
+use crate::session::{News, tell};
 
 // In the order of their numbers in `Session`.
 const NEWS: [News; 4] = [
@@ -19,10 +18,8 @@ const NEWS: [News; 4] = [
 const NATIVES: [NativeMethod; 1] = [native_method! { static fn told(news: jint) }];
 
 static SESSION: NativeClass = NativeClass::new(jni_str!("dev.aratu.media.Session"), || &NATIVES);
-static TELL: Mutex<Option<TellNews>> = Mutex::new(None);
 
-pub(crate) fn ask(tell: TellNews) {
-    *TELL.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+pub(crate) fn ask() {
     call(jni_str!("ask"));
 }
 
@@ -44,9 +41,7 @@ fn call(method: &jni::strings::JNIStr) {
 )]
 fn told<'local>(_env: &mut Env<'local>, _class: JClass<'local>, news: jint) -> errors::Result<()> {
     let news = usize::try_from(news).ok();
-    let news = news.and_then(|number| NEWS.get(number));
-    let tell = TELL.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some((news, tell)) = news.zip(tell) {
+    if let Some(news) = news.and_then(|number| NEWS.get(number)) {
         tell(*news);
     }
     Ok(())

@@ -32,9 +32,9 @@ use time::MediaTime;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod session {
-    use crate::session::{News, TellNews};
+    use crate::session::{News, tell};
 
-    pub(crate) fn ask(tell: TellNews) {
+    pub(crate) fn ask() {
         tell(News::Granted);
     }
 
