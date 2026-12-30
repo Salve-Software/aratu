@@ -55,7 +55,7 @@ CORE = [
     ("images", "Images in memory and their files, and pictures of elements, in `aratu::images`", "Image images.rs"),
     ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),
     ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
-    ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick"),
+    ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick last_frame_time"),
     ("around", "An app in Swift, Java or Kotlin that shows this one as a screen of its own", "given answer"),
 ]
 COMPONENTS = [

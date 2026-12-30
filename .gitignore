@@ -3,6 +3,7 @@
 __pycache__/
 .DS_Store
 *.png
+!/assets/**/*.png
 !docs/**/*.png
 !bench/assets/**/*.png
 !examples/*/images/*.png

@@ -26,6 +26,11 @@ languages = ["en"]
 identifier = "{identifier}"
 icon = "icon.svg"
 
+# What a phone shows until the app has drawn something. It is the color of `Config`, in `src/lib.rs`.
+[package.metadata.aratu.launch]
+background = "#ffbd3a"
+dark-background = "#560d12"
+
 [package.metadata.aratu.android]
 # To ask servers. The user is not asked for it.
 permissions = ["android.permission.INTERNET"]

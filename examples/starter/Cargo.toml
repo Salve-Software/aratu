@@ -1,6 +1,6 @@
 [package]
 name = "starter"
-description = "What `aratu new` makes: a screen with a count that is kept, and its tests."
+description = "What `aratu new` makes: a screen that shows what a frame takes, and its tests."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,10 @@ name = "Starter"
 languages = ["en"]
 identifier = "dev.aratu.starter"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[package.metadata.aratu.launch]
+background = "#ffbd3a"
+dark-background = "#560d12"
 
 [[bin]]
 name = "starter"

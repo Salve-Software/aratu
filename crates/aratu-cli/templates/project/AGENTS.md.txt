@@ -23,6 +23,9 @@ build the framework, and that is done when you begin to write.
 
 - `src/lib.rs`: `run` opens the app, and `app` describes what is in it. Give each screen a file,
   which begins with `use aratu::prelude::*;`.
+- `src/welcome.rs` and its folder: the screen that a new app opens with, which has nothing of this one. Call
+  your first screen in `app`, in its place. Then delete them, the two colors in `run`, and
+  `[package.metadata.aratu.launch]` in `Cargo.toml`: the app has the colors of the theme from then on.
 - `src/tests.rs`: the app used without a window.
 - `Cargo.toml`: the name, the languages, the identifier and the icon of the app, and the features of
   `aratu`. `components` and `system` are on. `database`, `notifications`, `camera`, `auth` and `web`

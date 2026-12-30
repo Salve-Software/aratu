@@ -31,8 +31,12 @@ cd shopping
 aratu run
 ```
 
-A window opens with a small app. Change a text in `src/lib.rs` and save: the running app takes the
-new code in less than a second. `aratu run ios android` runs it on both phones at the same time.
+A window opens with a claw that snaps, and under it is how much of a frame that takes. Change a text in
+`src/welcome.rs` and save: the running app takes the new code in less than a second. `aratu run ios
+android` runs it on both phones at the same time.
+
+That screen is there to be replaced: call your own in `app`, in `src/lib.rs`, and delete `src/welcome.rs`
+and its folder.
 
 If the new code does not build, the app goes on with the old one and shows the errors. To know what
 something on the screen is, type `i` and Enter in the terminal and tap it: the app tells its size,

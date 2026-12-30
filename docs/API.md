@@ -1351,6 +1351,7 @@ image = "assets/logo.svg"
 - `struct FrameSample { at: Instant, acquire: Duration, update: Duration, upload: Duration, encode: Duration, present: Duration, bytes_uploaded: u64, buffer_writes: u32, draw_calls: u32 }`: The timings of a frame and what it sent to the GPU.
 - `.work() -> Duration`: Returns the CPU time of the frame, without the wait for vsync.
 - `struct Tick { frame: u64, time: Duration, delta: Duration, previous: Option<FrameSample> }`
+- `last_frame_time() -> Option<Duration>`: Returns the CPU time of the last frame, without the wait for vsync. There is none in the first frame, nor in a test.
 
 ## around: An app in Swift, Java or Kotlin that shows this one as a screen of its own
 
