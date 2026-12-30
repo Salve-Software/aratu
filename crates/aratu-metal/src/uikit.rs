@@ -35,7 +35,7 @@ use objc2::{msg_send, runtime::AnyObject};
 use crate::host::turns::AppId;
 #[cfg(hosted)]
 use crate::host::turns::Kept;
-use crate::host::with_host;
+use crate::host::{after_host, with_host};
 #[cfg(hosted)]
 use hosted::{app_of, controller_of};
 use view::AratuView;
@@ -115,6 +115,14 @@ fn controller_of(view: &AratuView) -> Option<Retained<AnyObject>> {
         let window: Option<Retained<AnyObject>> = msg_send![view, window];
         window.and_then(|window| msg_send![&*window, rootViewController])
     }
+}
+
+pub(crate) fn glass_left() {
+    after_host(|| {
+        if let Some(view) = VIEW.with_borrow(Clone::clone) {
+            view.cancel_touches_on_glass_that_left();
+        }
+    });
 }
 
 /// Follows the keyboard and calls the host's `refreshed`, for a clock.

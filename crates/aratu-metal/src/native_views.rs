@@ -289,6 +289,12 @@ impl Mount {
         self.material.as_ref()?.group()
     }
 
+    #[cfg(target_os = "ios")]
+    fn is_touched(&self) -> bool {
+        let material = self.material.as_ref();
+        material.is_some_and(MaterialView::is_interactive)
+    }
+
     fn cut_corners(&self, layer: &Layer, scale: f32, main: MainThreadMarker) {
         self.corners.borrow_mut().follow(layer, scale, |innermost| {
             let window = system::plain_view(main);
@@ -430,7 +436,13 @@ impl SceneView {
             Some(mount) => self.mounts.borrow_mut().insert(number, mount),
             None => self.mounts.borrow_mut().remove(&number),
         };
+        #[cfg(target_os = "ios")]
+        let was_touched = before.as_ref().is_some_and(Mount::is_touched);
         drop(before);
+        #[cfg(target_os = "ios")]
+        if was_touched {
+            crate::uikit::glass_left();
+        }
         self.drop_empty_groups();
     }
 

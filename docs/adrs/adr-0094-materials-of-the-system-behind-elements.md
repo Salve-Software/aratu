@@ -33,6 +33,8 @@ ways:
   `Material::GLASS.interactive()` is the one that a finger is on: the glass of iOS 26 lights up and grows
   only under a touch that is its own. It passes each of them on to the app, as a view that does nothing with
   a touch does, so the element hears what it heard before. Glass that moves is left out, as a native view is.
+  UIKit gives a touch to the view that it began on until it ends. If that glass leaves the window under a finger,
+  nothing is around it to pass the end on to, so the app is told that the touch was cancelled.
 - It rounds its own corners. A layer that cuts would cut the light along the edge of the glass and
   its shadow too.
 - A change of the tint, or from a blur to another, changes the view that is there. Only from a blur

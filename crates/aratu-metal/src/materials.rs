@@ -74,6 +74,11 @@ impl MaterialView {
         shown.group.filter(|_| is_glass(shown.kind))
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn is_interactive(&self) -> bool {
+        self.shown.get().is_interactive
+    }
+
     pub(crate) fn try_show(&self, material: Material) -> bool {
         let before = self.shown.get();
         if is_glass(before.kind) != is_glass(material.kind) {
