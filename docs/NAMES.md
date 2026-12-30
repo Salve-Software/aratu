@@ -51,6 +51,8 @@ own is for what there is not.
 | `refreshable` | refreshable, pull to refresh | PullToRefreshBox, SwipeRefresh, pullRefresh | RefreshIndicator | RefreshControl, onRefresh | | |
 | `swipeable` | swipeActions, onDelete | SwipeToDismissBox, SwipeToDismiss | Dismissible, Slidable | Swipeable, swipe to delete | | |
 | `reorderable` | onMove, EditButton | | ReorderableListView | DraggableFlatList | drag and drop, draggable | It is for a `list` with `keys`, and not for a `scroll` with `each`. |
+| `Board` | reorderContainer, UICollectionViewDropDelegate | dragAndDropSource | LongPressDraggable, appflowy_board | | kanban, dnd-kit, SortableContext, DragDropContext | Its lists are `reorderable_on` it, and a row goes from one to another. |
+| `drop_zone` | dropDestination, onDrop | dragAndDropTarget | DragTarget | | droppable, drop target, ondrop | It takes the rows of a `Board`, and nothing from other apps. |
 | `stack` | NavigationStack, NavigationView, NavigationSplitView, navigationDestination | NavHost, NavController, rememberNavController, composable route | Navigator, MaterialPageRoute, GoRouter, MaterialApp | NavigationContainer, createNativeStackNavigator, createStackNavigator, useNavigation, expo-router | router, Routes | A screen is a value of an enum, and not an element. The app has one `Stack`, which it hands to its screens. |
 | `push` | NavigationLink, NavigationPath.append | navigate, navController.navigate | Navigator.push, context.push, pushNamed | navigation.navigate, navigation.push, router.push, Link | a, href, history.pushState | |
 | `go_back` | dismiss, presentationMode, popToRoot | popBackStack, navigateUp | Navigator.pop, maybePop | goBack, navigation.goBack, popToTop | history.back | The bar of a `page` has a button that does it. |

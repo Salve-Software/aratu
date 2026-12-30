@@ -155,6 +155,8 @@ The goals beyond the phases:
 - [x] Actions beside a row that is swiped, also by name for screen readers, and rows that close as
   they leave (ADR-0027, ADR-0042)
 - [x] Rows put in order by holding and dragging them, or by a handle (ADR-0086)
+- [x] Rows that go from one list to another, as the cards of a board do, and zones that take them (ADR-0162)
+- [ ] Grids, of which only the cells near sight are there, and cells put in order by hand
 - [x] Drags that a list shares with what is around it, as a sheet that rests at several heights
   (ADR-0087)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
