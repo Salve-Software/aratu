@@ -595,6 +595,18 @@ A query is a signal, which follows what is written through the same database:
 says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
 moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
 
+The parameters may be a closure, `move || (search.get(),)`, and `live_with` has the statement in it too, for an
+order or a filter that the user chooses. The list stays the same one:
+
+```rust
+let notes: Live<Note> = db.live_with(move || {
+    let order = if by_title.get() { "title" } else { "id DESC" };
+    (format!("SELECT id, title FROM notes ORDER BY {order}"), ())
+});
+```
+
+Only words of the app go in the text of a statement. What a user typed is a parameter, always.
+
 ## notifications
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then

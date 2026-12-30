@@ -18,9 +18,13 @@ fn app() -> Result<(), Error> {
     run(Config::default(), || {
         let notes = Database::open("taped.db", SCHEMA);
         let (shows_done, count) = (signal(true), signal(0));
-        let least = move || (i64::from(!shows_done.get()),);
-        let sql = "SELECT id, title FROM notes WHERE is_done <= 1 - ?1 ORDER BY id DESC";
-        let all = notes.live::<(i64, String), _>(sql, least);
+        let all: Live<(i64, String)> = notes.live_with(move || {
+            if shows_done.get() {
+                ("SELECT id, title FROM notes ORDER BY id DESC", Vec::new())
+            } else {
+                ("SELECT id, title FROM notes WHERE is_done = ?1", vec![0])
+            }
+        });
         let (adding, finishing, clearing) = (notes.clone(), notes.clone(), notes.clone());
         let add = move || {
             let notes = adding.clone();

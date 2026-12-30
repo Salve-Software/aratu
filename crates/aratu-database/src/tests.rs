@@ -6,7 +6,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Config, Headless, column, signal, spawn, text};
+use aratu_ui::{Config, Headless, batch, column, signal, spawn, text};
 use serde::Deserialize;
 
 use super::*;
@@ -313,6 +313,52 @@ fn a_live_query_follows_its_parameters() {
     search.set("rea".into());
     app.settle();
     assert_eq!(titles.get(), ["Bread"]);
+}
+
+#[test]
+fn a_live_query_follows_its_statement_and_keeps_its_rows_until_then() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let insert = "INSERT INTO notes (title) VALUES ('Milk'), ('Bread'), ('Salt')";
+    wait(&mut app, database.execute(insert, ())).expect("three notes");
+    let (order, search) = (signal("id"), signal(None::<String>));
+    let titles: Live<String> = database.live_with(move || {
+        let (filter, params) = match search.get() {
+            Some(search) => ("WHERE title LIKE ?1 || '%'", vec![search]),
+            None => ("", Vec::new()),
+        };
+        let order = order.get();
+        (
+            format!("SELECT title FROM notes {filter} ORDER BY {order}"),
+            params,
+        )
+    });
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let showing = Rc::clone(&shown);
+    aratu_ui::effect(move || showing.borrow_mut().push(titles.with(|all| all.join(" "))));
+
+    order.set("title");
+    app.settle();
+    search.set(Some("M".into()));
+    app.settle();
+    order.set("id");
+    app.settle();
+    order.set("no_column");
+    app.settle();
+    assert!(titles.error().is_some());
+    batch(|| (order.set("id DESC"), search.set(None)));
+    app.settle();
+    assert_eq!(titles.error(), None);
+    let expected = [
+        "Milk Bread Salt",
+        "Bread Milk Salt",
+        "Milk",
+        "Salt Bread Milk",
+    ];
+    assert_eq!(*shown.borrow(), expected, "and nothing for the same rows");
+    database.execute("DELETE FROM notes WHERE title = 'Bread'", ());
+    app.settle();
+    assert_eq!(titles.get(), ["Salt", "Milk"]);
 }
 
 #[test]

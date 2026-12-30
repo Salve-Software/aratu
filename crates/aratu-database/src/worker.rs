@@ -18,12 +18,14 @@ pub(crate) struct Job {
     pub(crate) is_alone: bool,
 }
 
-type Run = Box<dyn FnMut(Result<&mut Store, Error>) + Send>;
+pub(crate) type HashOfRowsSent = Option<u64>;
+type Run = Box<dyn FnMut(Result<&mut Store, Error>, &mut HashOfRowsSent) + Send>;
 
 pub(crate) struct LiveQuery {
     id: u64,
     sql: Arc<str>,
     tables: BTreeSet<String>,
+    sent: HashOfRowsSent,
     run: Run,
 }
 
@@ -31,14 +33,19 @@ impl LiveQuery {
     pub(crate) fn new(
         id: u64,
         sql: Arc<str>,
-        run: impl FnMut(Result<&mut Store, Error>) + Send + 'static,
+        run: impl FnMut(Result<&mut Store, Error>, &mut HashOfRowsSent) + Send + 'static,
     ) -> Self {
         Self {
             id,
             sql,
             tables: BTreeSet::new(),
+            sent: None,
             run: Box::new(run),
         }
+    }
+
+    fn run(&mut self, store: Result<&mut Store, Error>) {
+        (self.run)(store, &mut self.sent);
     }
 
     fn follow_tables(&mut self, store: &mut Store) {
@@ -99,7 +106,7 @@ impl Worker {
                 query.follow_tables(store);
             }
             if is_new_schema || !query.tables.is_disjoint(&changed) {
-                (query.run)(Ok(store));
+                query.run(Ok(store));
             }
         }
     }
@@ -114,14 +121,17 @@ impl Worker {
     }
 
     pub(crate) fn set_live(&mut self, mut query: LiveQuery) {
-        self.remove_live(query.id);
+        let before = self.live.iter().position(|known| known.id == query.id);
+        if let Some(before) = before {
+            query.sent = self.live.remove(before).sent;
+        }
         match &mut self.store {
             Ok(store) => {
                 query.follow_tables(store);
-                (query.run)(Ok(store));
+                query.run(Ok(store));
                 self.live.push(query);
             }
-            Err(error) => (query.run)(Err(error.clone())),
+            Err(error) => query.run(Err(error.clone())),
         }
     }
 

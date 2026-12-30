@@ -16,6 +16,7 @@ use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::task::{Context, Poll};
 use std::thread;
@@ -88,7 +89,22 @@ impl Database {
         sql: &str,
         params: impl LiveParams<Kind>,
     ) -> Live<T> {
-        live::live(self, sql, params.into_closure())
+        let (sql, params) = (Arc::<str>::from(sql), params.into_closure());
+        live::live(self, move || (Arc::clone(&sql), params()))
+    }
+
+    /// Returns the rows as `live` does, for a statement that changes too, as by the order that the user chose. The
+    /// closure reads signals, and returns it with its parameters. The rows stay until the new ones are there.
+    pub fn live_with<T, Sql, P>(&self, statement: impl Fn() -> (Sql, P) + 'static) -> Live<T>
+    where
+        T: DeserializeOwned + Send + 'static,
+        Sql: Into<Arc<str>>,
+        P: Into<Params>,
+    {
+        live::live(self, move || {
+            let (sql, params) = statement();
+            (sql.into(), params.into())
+        })
     }
 
     fn run<T: Send + 'static>(
