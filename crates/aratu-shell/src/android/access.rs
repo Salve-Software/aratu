@@ -7,7 +7,7 @@ use aratu_android::{AccessItem, AccessRole};
 use super::Runner;
 use crate::access_ids::AccessIds;
 use crate::tab_bars::{Told, sides_around, with_tab_bars};
-use crate::{Access, AccessAction, App, Role};
+use crate::{Access, AccessAction, AccessScroll, App, Role};
 
 const ID_OF_FIRST_BAR: i32 = -2;
 
@@ -24,13 +24,21 @@ fn to_bar(tabs: &[Access], id: i32, parent: Option<usize>, scale: f32) -> Access
         frame: sides_around(tabs).map(|side| in_pixels(side.into(), scale)),
         scroll: [0; 2],
         selection: [0; 2],
-        row_count: Some(tabs.len() as i32),
-        row_index: None,
+        table: Some([1, tabs.len() as i32]),
+        cell: None,
         label: String::new(),
         value: String::new(),
         role_name: "",
         actions: Vec::new(),
     }
+}
+
+fn table_of(list: &AccessScroll) -> Option<[i32; 2]> {
+    Some([list.rows? as i32, list.columns as i32])
+}
+
+fn cell_of(access: &Access) -> Option<[i32; 2]> {
+    Some([access.index? as i32, access.column.unwrap_or(0) as i32])
 }
 
 fn to_item(access: &Access, id: i32, parent: Option<usize>, scale: f32) -> AccessItem {
@@ -57,10 +65,8 @@ fn to_item(access: &Access, id: i32, parent: Option<usize>, scale: f32) -> Acces
             [scroll.scrolled, scroll.extent].map(pixels)
         }),
         selection: selection.map_or([0, 0], |ends| ends.map(|offset| offset as i32)),
-        row_count: scroll
-            .and_then(|scroll| scroll.rows)
-            .map(|rows| rows as i32),
-        row_index: access.index.map(|index| index as i32),
+        table: scroll.and_then(table_of),
+        cell: None,
         label: if access.hint.is_empty() {
             access.label.clone()
         } else {
@@ -82,9 +88,11 @@ fn to_items(elements: &[Access], ids: &[i32], scale: f32) -> Vec<AccessItem> {
         }
         Told::Element(access) => {
             let mut item = to_item(access, ids.next()?, parent, scale);
-            if access.role == Role::Tab {
-                item.row_index = parent.map(|bar| (at - bar - 1) as i32);
-            }
+            item.cell = if access.role == Role::Tab {
+                parent.map(|bar| [0, (at - bar - 1) as i32])
+            } else {
+                cell_of(access)
+            };
             Some(item)
         }
     });

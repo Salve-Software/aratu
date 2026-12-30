@@ -291,6 +291,7 @@ pub struct Access {
     pub state: AccessState,
     pub actions: Vec<String>,
     pub index: Option<u32>,
+    pub column: Option<u32>,
 }
 
 /// The state of an accessibility element.
@@ -311,7 +312,7 @@ pub struct AccessField {
 }
 
 /// The scroll position and range of an accessibility element, in points. One that is mirrored begins at
-/// the right.
+/// the right. A list has `rows` and a grid `columns`, which the `index` and `column` of an element are of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessScroll {
     pub horizontal: bool,
@@ -320,6 +321,7 @@ pub struct AccessScroll {
     pub extent: f64,
     pub can_be_pulled: bool,
     pub rows: Option<u32>,
+    pub columns: u32,
 }
 
 impl AccessScroll {

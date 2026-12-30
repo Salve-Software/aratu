@@ -191,3 +191,24 @@ fn headers_take_whole_lines_of_a_grid_and_stay_at_the_top_of_it() {
     let last = frame(&app, "Item 2004").expect("the last one");
     assert_eq!(last, [102.0, 400.0 - ITEM, 96.0, ITEM]);
 }
+
+#[test]
+fn a_screen_reader_is_told_the_line_and_the_column_of_each_cell() {
+    let (entries, position) = (signal(sections(&[4, 100])), signal(0.0));
+    let grid = move || shown(entries, position).columns(3);
+    let mut app = Headless::new(300.0, 400.0, 1.0, grid);
+    app.settle();
+    let read = app.elements();
+    let table = read.iter().find_map(|read| read.scroll);
+    let table = table.map(|list| (list.rows, list.columns));
+    assert_eq!(table, Some((Some(1 + 2 + 1 + 34), 3)));
+    let cell = |label: &str| {
+        let read = read.iter().find(|read| read.label == label);
+        read.map(|read| (read.index, read.column))
+    };
+    assert_eq!(cell("Section 0"), Some((Some(0), None)));
+    assert_eq!(cell("Item 2"), Some((Some(1), Some(2))));
+    assert_eq!(cell("Item 3"), Some((Some(2), Some(0))));
+    assert_eq!(cell("Section 1"), Some((Some(3), None)));
+    assert_eq!(cell("Item 1001"), Some((Some(4), Some(1))));
+}

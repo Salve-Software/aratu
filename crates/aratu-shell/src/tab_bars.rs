@@ -73,6 +73,7 @@ mod tests {
             state: AccessState::default(),
             actions: Vec::new(),
             index: None,
+            column: None,
         }
     }
 

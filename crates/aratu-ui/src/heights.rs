@@ -138,6 +138,10 @@ impl Heights {
         }
     }
 
+    pub(crate) fn count_lines(&self) -> usize {
+        self.lines.count()
+    }
+
     pub(crate) fn line_of(&self, index: usize) -> usize {
         match &self.cells {
             None => index,
