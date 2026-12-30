@@ -74,6 +74,11 @@ impl MaterialView {
         shown.group.filter(|_| is_glass(shown.kind))
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn is_interactive(&self) -> bool {
+        self.shown.get().is_interactive
+    }
+
     pub(crate) fn try_show(&self, material: Material) -> bool {
         let before = self.shown.get();
         if is_glass(before.kind) != is_glass(material.kind) {
@@ -169,10 +174,11 @@ pub(crate) mod system {
         };
         let style = isize::from(material.kind == MaterialKind::ClearGlass);
         let tint = material.tint.map(color);
-        // SAFETY: the class was found, and has both messages, and the view is a `UIVisualEffectView`.
+        // SAFETY: the class was found, and has the messages, and the view is a `UIVisualEffectView`.
         unsafe {
             let effect: Retained<AnyObject> = msg_send![class, effectWithStyle: style];
             let _: () = msg_send![&*effect, setTintColor: tint.as_deref()];
+            let _: () = msg_send![&*effect, setInteractive: material.is_interactive];
             let _: () = msg_send![view, setEffect: &*effect];
         }
     }

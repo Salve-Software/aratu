@@ -539,6 +539,12 @@ pub trait App {
         None
     }
 
+    /// Returns the glass at a point that answers to a finger, and the point in its coordinates.
+    fn glass_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        let _ = (scene, x, y);
+        None
+    }
+
     /// Returns the area where each native view receives touches.
     fn native_view_hit_areas(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         let _ = scene;

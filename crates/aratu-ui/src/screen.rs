@@ -273,6 +273,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         native_views::native_view_at(scene, x, y)
     }
 
+    fn glass_at(&mut self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
+        native_views::glass_at(scene, x, y)
+    }
+
     fn native_view_hit_areas(&mut self, scene: &Scene) -> Vec<(u32, HitArea)> {
         native_views::native_view_hit_areas(scene)
     }

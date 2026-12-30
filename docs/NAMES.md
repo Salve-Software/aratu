@@ -119,7 +119,7 @@ own is for what there is not.
 | `shadow` | shadow | elevation, shadowElevation, tonalElevation | BoxShadow, elevation, Material | elevation, shadowColor, shadowOpacity, shadowRadius | box-shadow, drop-shadow | |
 | `opacity` | | alpha, Modifier.alpha | Opacity, AnimatedOpacity, FadeTransition | | opacity | |
 | `clip` | clipped | clipToBounds | ClipRect, clipBehavior | overflow: hidden | overflow, overflow: hidden | |
-| `material` | .ultraThinMaterial, glassEffect, GlassEffectContainer, UIGlassContainerEffect, UIVisualEffectView, blur | Modifier.blur | BackdropFilter, ImageFilter.blur | BlurView | backdrop-filter, filter: blur, blur | It is what the system has behind its bars, and only Apple's has one: elsewhere the `background` shows. What is in an element cannot be blurred. |
+| `material` | .ultraThinMaterial, glassEffect, interactive, isInteractive, GlassEffectContainer, UIGlassContainerEffect, UIVisualEffectView, blur | Modifier.blur | BackdropFilter, ImageFilter.blur | BlurView | backdrop-filter, filter: blur, blur | It is what the system has behind its bars, and only Apple's has one: elsewhere the `background` shows. What is in an element cannot be blurred. |
 | `button` | Button, buttonStyle | Button, TextButton, OutlinedButton, FilledTonalButton | ElevatedButton, TextButton, FilledButton, CupertinoButton | Button | button, type=submit, btn | Its own properties come first. For those of an element, `Element::from(button("Save")).width(200.0)`. |
 | `icon_button` | | IconButton, IconToggleButton | IconButton | | | |
 | `round_button` | buttonBorderShape | FloatingActionButton, FAB, FilledIconButton | FloatingActionButton | | | It is `absolute` at the corner of what it is over. |

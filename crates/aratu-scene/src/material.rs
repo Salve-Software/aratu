@@ -43,6 +43,7 @@ pub struct Material {
     pub kind: MaterialKind,
     pub tint: Option<Rgba>,
     pub group: Option<GlassGroup>,
+    pub is_interactive: bool,
 }
 
 impl Material {
@@ -62,6 +63,7 @@ impl Material {
             kind,
             tint: None,
             group: None,
+            is_interactive: false,
         }
     }
 
@@ -77,6 +79,14 @@ impl Material {
     pub const fn group(self, group: GlassGroup) -> Self {
         Self {
             group: Some(group),
+            ..self
+        }
+    }
+
+    /// Lets glass light up and grow under a finger, for buttons and other controls. Only iOS has it.
+    pub const fn interactive(self) -> Self {
+        Self {
+            is_interactive: true,
             ..self
         }
     }

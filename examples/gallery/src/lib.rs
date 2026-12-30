@@ -143,7 +143,7 @@ fn viewer(nav: Stack<Screen>, number: usize, picture: ImageSource) -> Element {
         .radius(BUTTON_SIDE / 2.0)
         .center()
         .background(BAR_COLOR)
-        .material(glass)
+        .material(glass.interactive())
         .accessibility_label("Back")
         .on_tap(move || {
             nav.pop();
