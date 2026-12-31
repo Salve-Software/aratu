@@ -7,7 +7,7 @@ use aratu_scene::Rect;
 use rustc_hash::FxHashSet;
 
 use super::Host;
-use super::environment::current_letters;
+use super::environment::{bottom_bar, current_letters};
 use super::mirror::mirrored_in;
 use super::nodes::NodeRef;
 use super::travel::start_and_length;
@@ -88,6 +88,9 @@ impl Host {
         }
         let wanted = std::mem::take(&mut self.fields.revealing);
         let is_rising = wanted == Reveal::FieldOverRisingKeyboard;
+        if self.fields.focused.is_none() {
+            return self.reveal_native_field(is_rising);
+        }
         let has_grown = |(around, height): (NodeRef, f32)| {
             self.is_alive(around) && self.nodes.frames[around.node].h > height
         };
@@ -117,6 +120,16 @@ impl Host {
                 self.reveal_over_keyboard(self.pane_of(node), part, is_rising);
             }
         }
+    }
+
+    fn reveal_native_field(&mut self, is_rising: bool) {
+        let is_shown = self.fields.keyboard_height > bottom_bar();
+        let Some((node, field)) = self.native_field().filter(|_| is_shown) else {
+            return;
+        };
+        let room = self.room_around(node).map_or(field.h, |(_, room)| room);
+        let shown = Rect::new(field.x, field.y, field.w, field.h.min(room));
+        self.reveal_over_keyboard(self.pane_of(node), shown, is_rising);
     }
 
     // The line that is written in, with the end of its field, its label and its error if they are near.

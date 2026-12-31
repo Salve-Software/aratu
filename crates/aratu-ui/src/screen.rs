@@ -241,6 +241,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Fill { field, text } => text_input::fill_in(field, &text),
             Input::FocusField(field) => text_input::focus(field),
             Input::FocusLost => text_input::leave_field(),
+            Input::NativeField { view, frame } => native_views::write_in(view, frame),
             Input::MenuClosed => text_input::close_menu(),
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
