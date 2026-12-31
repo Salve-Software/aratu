@@ -395,7 +395,7 @@ impl App {
 
 #[test]
 fn an_app_used_at_random_looks_as_if_drawn_whole() {
-    for seed in 1..=6 {
+    for seed in (1..=7).chain([271]) {
         let mut random = Random(seed);
         let radius_of_list = [0.0, 18.0][seed as usize / 2 % 2];
         let mut app = App::new(radius_of_list, seed.is_multiple_of(3));
