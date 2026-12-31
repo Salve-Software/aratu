@@ -1,5 +1,6 @@
 package dev.aratu;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.os.Build;
 import android.window.BackEvent;
@@ -11,6 +12,7 @@ import android.window.OnBackInvokedDispatcher;
  * A callback for the back gesture, from Android 13 on. While it is disabled, the system shows its
  * own preview of leaving the app.
  */
+@TargetApi(Build.VERSION_CODES.TIRAMISU)
 final class BackGesture {
     private final OnBackInvokedDispatcher dispatcher;
     private final OnBackInvokedCallback callback;
@@ -49,6 +51,7 @@ final class BackGesture {
         enabled = enable;
     }
 
+    @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private static final class KeyboardCallback implements OnBackAnimationCallback {
         private final Native app;
         private final InsetsController insets;
@@ -82,6 +85,7 @@ final class BackGesture {
         }
     }
 
+    @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private static final class PreviewCallback implements OnBackAnimationCallback {
         private final Native app;
 
