@@ -48,7 +48,7 @@ fn leads(at: At, is_taken: bool) -> At {
 }
 
 fn call(cpu: &mut Cpu, at: At) -> At {
-    bridge::leave(cpu, at.op().number);
+    bridge::leave(cpu, at, at.op().number);
     at.next()
 }
 
@@ -73,12 +73,12 @@ fn call_register(cpu: &mut Cpu, at: At) -> At {
         cpu.set(LINK, at.next().address());
         return function;
     }
-    bridge::leave(cpu, to);
+    bridge::leave(cpu, at, to);
     at.next()
 }
 
 fn jump_away(cpu: &mut Cpu, at: At) -> At {
-    go_to(cpu, at.op().number)
+    go_to(cpu, at, at.op().number)
 }
 
 fn jump_to_function(_: &mut Cpu, at: At) -> At {
@@ -95,16 +95,16 @@ fn jump_to_register(cpu: &mut Cpu, at: At) -> At {
     if place < count {
         start.away(place)
     } else {
-        go_to(cpu, to)
+        go_to(cpu, at, to)
     }
 }
 
-fn go_to(cpu: &mut Cpu, to: u64) -> At {
+fn go_to(cpu: &mut Cpu, at: At, to: u64) -> At {
     if let Some(function) = bridge::function_behind(to) {
         return function;
     }
     let back = cpu.x(LINK);
-    bridge::leave(cpu, to);
+    bridge::leave(cpu, at, to);
     go_back(cpu, back)
 }
 

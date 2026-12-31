@@ -8,6 +8,14 @@ pub(crate) mod room {
     pub(crate) struct Room;
 }
 
+pub(crate) mod calls {
+    use crate::program::WayBack;
+
+    pub(crate) fn ways_back(_: usize) -> Vec<WayBack> {
+        Vec::new()
+    }
+}
+
 pub(crate) fn entry_of(_: &'static Slot) -> Option<u64> {
     None
 }
@@ -16,7 +24,7 @@ pub(crate) fn function_behind(_: u64) -> Option<At> {
     None
 }
 
-pub(crate) fn leave(_: &mut Cpu, _: u64) {
+pub(crate) fn leave(_: &mut Cpu, _: At, _: u64) {
     unreachable!("a program begins only on its own processor")
 }
 

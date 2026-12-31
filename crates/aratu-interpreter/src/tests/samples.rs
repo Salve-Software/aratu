@@ -43,6 +43,18 @@ pub(super) fn texts(seed: u64) -> u64 {
 }
 
 #[inline(never)]
+fn with_a_harbor(name: u64, tell: fn(u64) -> u64) -> u64 {
+    let harbor = [name, name + 1];
+    tell(harbor[(name % 2) as usize]) + harbor[0]
+}
+
+#[inline(never)]
+pub(super) fn through_a_harbor(name: u64, tell: fn(u64) -> u64) -> u64 {
+    let first = with_a_harbor(name, tell);
+    first ^ with_a_harbor(first, tell)
+}
+
+#[inline(never)]
 pub(super) fn maps(seed: u64) -> u64 {
     let mut known: Seeded<u64, Vec<u32>> = Seeded::default();
     let mut ordered = BTreeMap::new();

@@ -21,6 +21,7 @@ pub(crate) struct Cpu {
     own_stack: u64,
     room: *const Room,
     pub(crate) end: [u64; 2],
+    pub(crate) left: u64,
     pub(crate) watched: Watched,
 }
 
@@ -68,6 +69,7 @@ impl Cpu {
             own_stack: 0,
             room,
             end: [0; 2],
+            left: 0,
             watched: Watched::default(),
         }
     }
