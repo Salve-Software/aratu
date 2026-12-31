@@ -11,6 +11,8 @@ publish.workspace = true
 [features]
 # Makes a patch from two builds, which only a tool does.
 make = ["dep:memchr", "dep:object", "ed25519-compact/random"]
+# Makes one of all functions of a program, for tests of the interpreter.
+of-all = ["make", "aratu-interpreter/many-entries"]
 
 [dependencies]
 aratu-interpreter.workspace = true

@@ -10,7 +10,7 @@ use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
 use crate::bridge::room::count_of_segments;
 use crate::op::Word;
-use crate::program::{Function, Functions, Place, Program, Reference, Way};
+use crate::program::{Function, Functions, Piece, Place, Program, Reference, Way};
 
 const SEEDS: [u64; 4] = [1, 0x9e37_79b9_7f4a_7c15, u64::MAX, 0x0123_4567_89ab_cdef];
 const DEPTH: u64 = 3_000;
@@ -58,14 +58,23 @@ fn leads_to(word: Word, at: u64) -> Option<u64> {
     is_direct.then(|| at.wrapping_add_signed(4 * word.signed(25, 0)))
 }
 
+// What the program has says itself where it leads, but for calls of what is copied too.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum From {
+    Elsewhere,
+    TheProgram,
+}
+
 struct Copied {
+    from: From,
     numbers: BTreeMap<u64, u32>,
     order: Vec<u64>,
 }
 
 impl Copied {
-    fn from(first: u64) -> Self {
+    fn new(first: u64, from: From) -> Self {
         let mut this = Self {
+            from,
             numbers: BTreeMap::new(),
             order: Vec::new(),
         };
@@ -86,6 +95,7 @@ impl Copied {
     fn add(&mut self, start: u64) {
         let is_known = |function: &u64| {
             let alone = Copied {
+                from: self.from,
                 numbers: BTreeMap::new(),
                 order: vec![*function],
             };
@@ -121,6 +131,10 @@ impl Copied {
                 (Way::Whole, to)
             };
             let function = self.numbers.get(&to).filter(|_| way == Way::Whole);
+            let is_said = way == Way::Page || word.bits(31, 26) == 0b10_0101;
+            if self.from == From::TheProgram && is_said && function.is_none() {
+                return None;
+            }
             Some(Reference {
                 word: index as u32,
                 way,
@@ -138,8 +152,14 @@ impl Functions for Copied {
 
     fn read(&self, number: usize) -> Function<'_> {
         let start = self.order[number];
+        let (first, rest) = words(start).split_at(words(start).len() / 2);
+        let piece = |words, at| Piece {
+            words,
+            at: (self.from == From::TheProgram).then_some(at),
+        };
+        let after = start + 4 * first.len() as u64;
         Function {
-            words: words(start),
+            pieces: vec![piece(first, start), piece(rest, after)],
             references: self.references(start),
         }
     }
@@ -154,16 +174,18 @@ impl Copied {
     }
 }
 
-fn as_data(sample: fn(u64) -> u64) -> fn(u64) -> u64 {
-    let entry = Copied::from(sample as *const () as u64).entry();
+fn as_data(sample: fn(u64) -> u64, from: From) -> fn(u64) -> u64 {
+    let entry = Copied::new(sample as *const () as u64, from).entry();
     // SAFETY: the entry is called as the sample is.
     unsafe { std::mem::transmute::<u64, fn(u64) -> u64>(entry) }
 }
 
 fn assert_same(sample: fn(u64) -> u64) {
-    let as_data = as_data(sample);
-    for seed in SEEDS {
-        assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
+    for from in [From::Elsewhere, From::TheProgram] {
+        let as_data = as_data(sample, from);
+        for seed in SEEDS {
+            assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
+        }
     }
 }
 
@@ -220,7 +242,7 @@ fn what_a_thread_does_as_it_ends_can_be_data_too() {
         static AT_THE_END: AtTheEnd = const { AtTheEnd(Cell::new(None)) };
     }
 
-    let recursion = as_data(samples::recursion);
+    let recursion = as_data(samples::recursion, From::TheProgram);
     for seed in 0..200 {
         recursion(seed);
     }
@@ -248,7 +270,8 @@ fn the_program_and_the_functions_call_each_other_as_deep_as_they_like() {
         samples::through_another(left, all_native)
     }
 
-    let entry = Copied::from(samples::through_another as *const () as u64).entry();
+    let through_another = samples::through_another as *const () as u64;
+    let entry = Copied::new(through_another, From::Elsewhere).entry();
     // SAFETY: the entry is called as the sample is.
     let as_data = unsafe { std::mem::transmute::<u64, fn(u64, Sample) -> u64>(entry) };
     BACK.set(as_data).expect("the first time");

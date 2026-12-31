@@ -177,6 +177,11 @@ impl<'a> Program<'a> {
         })
     }
 
+    pub(super) fn word(&self, at: u64) -> Option<u32> {
+        let bytes = self.bytes(at, size_of::<u32>())?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
+    }
+
     pub(super) fn has(&self, at: u64, content: &[u8], but: &[u64]) -> bool {
         let there = self.bytes(at, content.len());
         there.is_some_and(|there| {

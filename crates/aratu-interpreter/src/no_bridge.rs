@@ -4,8 +4,6 @@ use crate::cpu::Cpu;
 use crate::op::At;
 use crate::program::Slot;
 
-pub(crate) const ENTRIES: usize = 0;
-
 pub(crate) mod room {
     pub(crate) struct Room;
 }

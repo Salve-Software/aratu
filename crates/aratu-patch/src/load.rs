@@ -4,7 +4,7 @@ use std::alloc::{Layout, alloc_zeroed, handle_alloc_error};
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::{fmt, ptr, slice};
 
-use aratu_interpreter::{self as interpreter, Place, Program};
+use aratu_interpreter::{self as interpreter, Piece, Place, Program};
 
 use crate::build::build_of;
 use crate::patch::{Data, Function, OfSystem, Patch, Reference, Root, To, Words};
@@ -161,15 +161,18 @@ impl interpreter::Functions for Code {
             way: reference.way,
             to: self.addresses.place_of(reference.to),
         };
+        let piece = |piece| match piece {
+            &Words::OfProgram { start, count } => {
+                let at = self.addresses.program + start;
+                // SAFETY: the program that the patch is for has these instructions there.
+                let words = unsafe { slice::from_raw_parts(at as *const u32, count as usize) };
+                let at = Some(at);
+                Piece { words, at }
+            }
+            Words::Own(words) => Piece { words, at: None },
+        };
         interpreter::Function {
-            words: match &function.words {
-                Words::Own(words) => words,
-                Words::OfProgram { start, count } => {
-                    let start = (self.addresses.program + start) as *const u32;
-                    // SAFETY: the program that the patch is for has this function there.
-                    unsafe { slice::from_raw_parts(start, *count as usize) }
-                }
-            },
+            pieces: function.pieces.iter().map(piece).collect(),
             references: function.references.iter().map(refers).collect(),
         }
     }

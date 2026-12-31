@@ -8,6 +8,7 @@ pub(crate) struct Here {
     pub(crate) start: u64,
     pub(crate) index: usize,
     pub(crate) count: usize,
+    pub(crate) at: Option<u64>,
     pub(crate) leads_away: bool,
 }
 

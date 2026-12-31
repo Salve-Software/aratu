@@ -1,11 +1,32 @@
 //! What a linker keeps although nothing is seen to lead to it, as it puts parts of a section one after another. A program
 //! that has other ones than the store would not find them.
 
-use super::Impossible;
 use super::atoms::{Atom, Target};
 use super::pack::Between;
+use super::{Entrances, Impossible};
 
 impl Between<'_, '_> {
+    pub(super) fn refuse_other_entrances(&self) -> Result<(), Impossible> {
+        let Entrances { roots, stay } = self.entrances;
+        let is_known = |name: &&str| roots.contains(name) || stay.contains(name);
+        let atoms = self.after.all.iter().enumerate();
+        for (_, atom) in atoms.filter(|(number, _)| self.compared.is_changed(*number)) {
+            if atom.is_for_system {
+                return Err(Impossible(format!(
+                    "{} changed, or what it leads to, and the system reads it before the app begins",
+                    atom.told()
+                )));
+            }
+            let given = atom.names.iter().find(|name| self.now.gives(name));
+            if let Some(name) = given.filter(|_| !atom.names.iter().any(is_known)) {
+                return Err(Impossible(format!(
+                    "{name} changed, or what it leads to, and it is called from outside of the app"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn refuse_what_nobody_leads_to(&self) -> Result<(), Impossible> {
         let atoms = &self.after.all;
         let mut is_reached = vec![false; atoms.len()];

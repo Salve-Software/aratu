@@ -189,11 +189,14 @@ pub(crate) fn to_function(word: Word, function: &'static Slot) -> Op {
 }
 
 fn direct(word: Word, here: Here) -> Option<Op> {
+    let (is_call, away) = (word.has(31), word.signed(25, 0));
     if here.leads_away {
         return Some(to_address(word, 0));
     }
-    let run = if word.has(31) { call_inside } else { jump };
-    inside(run, word.signed(25, 0), here)
+    if let Some(at) = here.at.filter(|_| is_call) {
+        return Some(to_address(word, at.wrapping_add_signed(4 * away)));
+    }
+    inside(if is_call { call_inside } else { jump }, away, here)
 }
 
 fn inside(run: Run, away: i64, here: Here) -> Option<Op> {

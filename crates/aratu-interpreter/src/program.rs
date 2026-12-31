@@ -18,15 +18,24 @@ pub trait Functions: Send + Sync {
     fn read(&self, number: usize) -> Function<'_>;
 }
 
-/// A function as the compiler made it: its instructions, and what some of them refer to instead of what they say.
+/// A function as the compiler made it: its instructions in pieces, and what some of them refer to instead of what they
+/// say.
 #[derive(Clone, Debug)]
 pub struct Function<'a> {
-    pub words: &'a [u32],
+    pub pieces: Vec<Piece<'a>>,
     pub references: Vec<Reference>,
 }
 
-/// What the instruction with this number refers to. Those of a function are in the order of their numbers, and it
-/// leaves for nothing without one.
+/// Instructions that are one after another. If the program has them, `at` is where, and a call or the page of an address
+/// is what it is there.
+#[derive(Clone, Copy, Debug)]
+pub struct Piece<'a> {
+    pub words: &'a [u32],
+    pub at: Option<u64>,
+}
+
+/// What the instruction with this number refers to. Those of a function are in the order of their numbers, and all else
+/// that leaves it needs one.
 #[derive(Clone, Copy, Debug)]
 pub struct Reference {
     pub word: u32,
@@ -95,12 +104,16 @@ impl std::error::Error for Refused {}
 
 impl Program {
     /// How many of its functions the program itself can call.
-    pub const MOST_ENTRIES: usize = bridge::ENTRIES;
+    pub const MOST_ENTRIES: usize = if cfg!(feature = "many-entries") {
+        65_536
+    } else {
+        4_096
+    };
 
     /// Returns the first instruction that the interpreter does not know, if there is one.
     pub fn check(functions: &dyn Functions) -> Result<(), Refused> {
         for number in 0..functions.count() {
-            each(&functions.read(number), number, 0, |_, _| Ok(()))?;
+            each(&functions.read(number), number, 0, |_, _, _| Ok(()))?;
         }
         Ok(())
     }
@@ -156,17 +169,13 @@ impl Slot {
             return At::from_address(known as u64);
         }
         let function = self.of.functions.read(self.number);
-        let mut ops: Vec<Op> = Vec::with_capacity(function.words.len());
+        let mut ops: Vec<Op> = Vec::with_capacity(function.count());
         let start = ops.as_ptr() as u64;
-        let read = each(&function, self.number, start, |op, reference| {
-            let op = match reference {
-                Some(reference) => {
-                    let word = Word(function.words[reference.word as usize]);
-                    self.refer(op, word, reference)?
-                }
+        let read = each(&function, self.number, start, |op, word, reference| {
+            ops.push(match reference {
+                Some(reference) => self.refer(op, word, reference)?,
                 None => op,
-            };
-            ops.push(op);
+            });
             Ok(())
         });
         read.expect("functions that were checked");
@@ -209,26 +218,41 @@ pub(crate) fn run(cpu: &mut Cpu, first: At) {
     }
 }
 
+impl Function<'_> {
+    fn count(&self) -> usize {
+        self.pieces.iter().map(|piece| piece.words.len()).sum()
+    }
+
+    fn words(&self) -> impl Iterator<Item = (Word, Option<u64>)> {
+        self.pieces.iter().flat_map(|piece| {
+            let places = (0..).map(|index| Some(piece.at? + 4 * index));
+            piece.words.iter().map(|word| Word(*word)).zip(places)
+        })
+    }
+}
+
 fn each<'a>(
     function: &'a Function<'_>,
     number: usize,
     start: u64,
-    mut take: impl FnMut(Op, Option<&'a Reference>) -> Result<(), Refused>,
+    mut take: impl FnMut(Op, Word, Option<&'a Reference>) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
+    let count = function.count();
     let mut references = function.references.iter().peekable();
-    for (index, word) in function.words.iter().enumerate() {
+    for (index, (word, at)) in function.words().enumerate() {
         let reference = references.next_if(|reference| reference.word as usize == index);
         let here = Here {
             start,
             index,
-            count: function.words.len(),
+            count,
+            at,
             leads_away: reference.is_some(),
         };
-        let op = decode(Word(*word), here).ok_or(Refused::Instruction {
+        let op = decode(word, here).ok_or(Refused::Instruction {
             function: number,
             word: index,
         })?;
-        take(op, reference)?;
+        take(op, word, reference)?;
     }
     match references.next() {
         None => Ok(()),

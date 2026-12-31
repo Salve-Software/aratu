@@ -79,7 +79,7 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   the value that it is given and what it answers. Several of them can be open at once on iOS.
 - **Widgets.** What the app shows on the home screen of a phone, described in Rust as its screens are, with links
   to its parts.
-- **Updates without a store.** What changed in the code of an app, also in Aratu itself, as a few KB that phones
+- **Updates without a store.** What changed in the code of an app, also in Aratu itself, as 1 to 9 KB that phones
   fetch from any address. An interpreter runs those functions alone, and the rest stays as the store gave it out. A
   part of the phones has them first, and an app that breaks goes back by itself.
 - **SDKs and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An SDK is

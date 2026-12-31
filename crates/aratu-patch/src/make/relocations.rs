@@ -86,6 +86,20 @@ pub(super) fn sort_of(relocation: &Relocation) -> Option<Sort> {
 }
 
 impl Sort {
+    pub(super) fn number(self) -> u32 {
+        match self {
+            Self::Whole => 1,
+            Self::Page => 2,
+            Self::InPage => 3,
+            Self::PageOfPlace => 4,
+            Self::InPageOfPlace => 5,
+            Self::Pointer => 6,
+            Self::Apart => 7,
+            Self::Unknown => 8,
+            Self::OfThread(part) => 9 + part as u32,
+        }
+    }
+
     // The part of an instruction that is no address. What the linker may write anew as a whole is none.
     pub(super) fn kept_by_linker(self) -> u32 {
         match self {
