@@ -165,7 +165,33 @@ final class InsetsController {
     private int bottomBarInset() {
         WindowInsets all = window.getDecorView().getRootWindowInsets();
         return all == null ? 0 : barsAsIfShown(all).bottom;
+    private void slideWithSystem() {
+        boolean isOfView = !KeyboardOfView.IS_NEEDED
+                && window.getCurrentFocus() instanceof NativeViewSurface;
+        if (!isOfView || lastSent == null || control != null || !animations.isEmpty()) {
+            return;
+        }
+        int from = keyboardIn(lastSent);
+        int to = keyboardIn(insets);
+        if (from != to) {
+            lastSent = insets;
+            systemSlide = new SystemSlide(from, to);
+        }
     }
+
+    private int keyboardIn(Insets insets) {
+        return insets.bottom > bottomBarInset() ? insets.bottom : 0;
+    }
+
+    private void tellNativeField() {
+        View focused = window.getCurrentFocus();
+        if (focused instanceof NativeViewSurface) {
+            ((NativeViewSurface) focused).tellField();
+        }
+    }
+
+    }
+        tellNativeField();
 
     private long refreshPeriodNanos() {
         Display display = activity.getDisplay();
@@ -189,6 +215,7 @@ final class InsetsController {
                 ? ((NativeViewSurface) focused).keyboardController()
                 : window.getInsetsController();
         if (bars != null && visible) {
+        tellNativeField();
             bars.show(WindowInsets.Type.ime());
         } else if (bars != null) {
             bars.hide(WindowInsets.Type.ime());

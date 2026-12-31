@@ -98,7 +98,7 @@ final class NativeViews {
     }
 
     void add(int number, long serial, View view, int colorUnder) {
-        NativeViewHost host = new NativeViewHost(this, serial, view);
+        NativeViewHost host = new NativeViewHost(this, number, serial, view);
         host.setSurroundings(colorUnder, 0);
         closeAfterItsLastFrame(hosts.put(number, host));
         place(placements);

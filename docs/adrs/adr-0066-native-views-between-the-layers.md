@@ -2,8 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.4 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
-2026-12-31: the keyboard on Android 11)
+**Version:** 1.5 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
+2026-12-31: the keyboard on Android 11, and a field that is low on the screen)
 
 ---
 
@@ -56,6 +56,20 @@ Android a native view gets the focus if it takes it in touch mode, and only at t
 While a field of the app is edited, touches are passed on by the app: the system would give the
 focus to any window that is touched. The keyboard obeys only the window that asked for it, so the
 back key hides that of a native view through the view.
+
+**A field of a view comes over the keyboard as one of the app does** (version 1.5). One that was low on the
+screen was written in behind the keyboard, for the page did not know that anybody writes. Now the shell tells
+the app the number of the view, and where in it the field is, right before the keyboard comes
+(`Input::NativeField`). On iOS that is the first responder in the view, and on Android the view that has the
+focus. Of a page of the web it is all of the view, as nobody else knows its fields. A view that is taller than
+the room over the keyboard shows its start, and the page in it goes to its own field.
+
+**The system moves the keyboard of a view on Android, and tells nobody where it is.** The window of the activity
+hears at once how much is covered in the end, and the content jumped there while the keyboard was still on its
+way. The source of Android has the times of this slide: 275 ms to come and 340 to go, with one curve. So the
+content is moved by those (version 1.5). It is a guess of when the slide begins, by a frame or two, and a phone
+whose maker chose other times shows it. The keyboard of the app's own fields is moved by the app, and is not
+guessed ([ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md)).
 
 **On Android 11 the surface of a view stands in for it** (version 1.4). The window of a view gets the
 focus of the system since Android 12. Before that the surface keeps it, in the window of the activity, and
@@ -129,6 +143,9 @@ Android 11 to 14 use other paths in the code, and were not tested: the emulator 
   surface behind the window, which gets a hole that shows it.
 - [Platform views](https://docs.flutter.dev/platform-integration/android/platform-views) in Flutter:
   its ways to do the same. One of them is an alternative above.
+- [`DisplayImeController`][ime] of Android's SystemUI: the times and the curve with which it slides the keyboard.
+
+[ime]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/libs/WindowManager/Shell/src/com/android/wm/shell/common/DisplayImeController.java
 
 ## References
 
