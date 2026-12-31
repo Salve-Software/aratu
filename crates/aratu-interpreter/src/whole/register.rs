@@ -1,6 +1,7 @@
 //! Instructions on registers alone.
 
-use crate::cpu::{Cpu, Flags, flags_of_logic, read_from, sum, written_to};
+use crate::bridge::sum;
+use crate::cpu::{Cpu, Flags, read_from, written_to};
 use crate::op::{Op, Run, Word, straight};
 
 fn add<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
@@ -17,31 +18,37 @@ fn compare<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     cpu.flags = flags;
 }
 
+#[inline]
+fn add_to<const IS_WIDE: bool, const HAS_FLAGS: bool>(
+    cpu: &mut Cpu,
+    op: &Op,
+    with: u64,
+    carry: bool,
+) {
+    let value = cpu.x(op.n);
+    if HAS_FLAGS {
+        let (value, flags) = sum::<IS_WIDE>(value, with, carry);
+        cpu.set(op.d, value);
+        cpu.flags = flags;
+    } else {
+        let value = value.wrapping_add(with).wrapping_add(carry.into());
+        cpu.put::<IS_WIDE>(op.d, value);
+    }
+}
+
 fn add_shifted<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
     let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, op.number != 0);
-    cpu.set(op.d, value);
-    if HAS_FLAGS {
-        cpu.flags = flags;
-    }
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, op.number != 0);
 }
 
 fn add_extended<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
     let with = extended(cpu.x(op.m), op.kind) << op.shift ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, op.number != 0);
-    cpu.set(op.d, value);
-    if HAS_FLAGS {
-        cpu.flags = flags;
-    }
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, op.number != 0);
 }
 
 fn add_with_carry<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
     let with = cpu.x(op.m) ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, cpu.flags.has_carry());
-    cpu.set(op.d, value);
-    if HAS_FLAGS {
-        cpu.flags = flags;
-    }
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, cpu.flags.has_carry());
 }
 
 fn copy<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
@@ -57,7 +64,7 @@ fn and_with_flags<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
     let value = cpu.x(op.n) & with;
     cpu.put::<IS_WIDE>(op.d, value);
-    cpu.flags = flags_of_logic::<IS_WIDE>(cpu_width::<IS_WIDE>(value));
+    cpu.flags = sum::<IS_WIDE>(value, 0, false).1;
 }
 
 fn or<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {

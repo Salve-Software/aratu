@@ -1,7 +1,8 @@
 //! Instructions on a register and a number that is in them.
 
 use super::bits;
-use crate::cpu::{Cpu, flags_of_logic, read_from, sum, written_to};
+use crate::bridge::sum;
+use crate::cpu::{Cpu, read_from, written_to};
 use crate::decode::Here;
 use crate::op::{Op, Word, straight};
 
@@ -30,7 +31,7 @@ fn and(cpu: &mut Cpu, op: &Op) {
 fn and_with_flags<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     let value = cpu.x(op.n) & op.number;
     cpu.set(op.d, value);
-    cpu.flags = flags_of_logic::<IS_WIDE>(value);
+    cpu.flags = sum::<IS_WIDE>(value, 0, false).1;
 }
 
 fn or<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {

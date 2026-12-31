@@ -9,7 +9,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use crate::cpu::{Cpu, LINK, STACK};
+use crate::cpu::{Cpu, Flags, LINK, STACK};
 use crate::op::At;
 use crate::program::{self, Program, Slot};
 use room::{Before, Room};
@@ -75,6 +75,28 @@ pub(crate) fn thread_pointer(is_to_read: bool) -> u64 {
         }
     }
     pointer
+}
+
+// A difference is the sum with all bits of `b` turned, and a carry.
+#[inline]
+pub(crate) fn sum<const IS_WIDE: bool>(a: u64, b: u64, carry: bool) -> (u64, Flags) {
+    let (sum, flags): (u64, u64);
+    macro_rules! add {
+        ($instruction:literal) => {
+            asm!("cmp {carry}, #1", $instruction, "mrs {flags}, nzcv", a = in(reg) a, b = in(reg) b,
+                carry = in(reg) u64::from(carry), sum = lateout(reg) sum, flags = lateout(reg) flags,
+                options(pure, nomem, nostack))
+        };
+    }
+    // SAFETY: it only adds numbers, and reads what the processor says of that.
+    unsafe {
+        if IS_WIDE {
+            add!("adcs {sum}, {a}, {b}");
+        } else {
+            add!("adcs {sum:w}, {a:w}, {b:w}");
+        }
+    }
+    (sum, Flags(flags))
 }
 
 fn first_entry() -> u64 {
