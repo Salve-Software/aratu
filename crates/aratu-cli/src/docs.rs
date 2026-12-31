@@ -81,7 +81,10 @@ pub(crate) fn print(words: &[String]) -> Result<()> {
 // Who asks for several names wants to know how each is called, and has read the rest.
 fn said_of(words: &[String], topics: &[Topic]) -> Result<String> {
     let (mut text, mut unknown) = (String::new(), Vec::new());
-    for word in words {
+    for (at, word) in words.iter().enumerate() {
+        if words[..at].iter().any(|told| search::is_same(told, word)) {
+            continue;
+        }
         let mut all = topics.iter();
         let topic = all.find(|topic| topic.word == word.to_lowercase());
         let found = match topic {
@@ -281,6 +284,8 @@ mod tests {
         assert_eq!(lines.last(), Some(&"nothing about \"zzz\""));
         assert!(!told.contains("relaunch"), "{told}");
         assert!(said(&["persisted"]).unwrap().contains("relaunch"));
+        let twice = said(&["stack", "badge", "Stack"]).expect("two of them");
+        assert_eq!(twice.matches("`struct Stack`").count(), 1, "{twice}");
         assert!(said(&["zzz", "yyy"]).is_err());
     }
 
