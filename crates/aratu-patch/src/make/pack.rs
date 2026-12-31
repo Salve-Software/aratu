@@ -11,7 +11,7 @@ use super::program::{Place, Program};
 use super::region::Region;
 use super::relocations::Sort;
 use super::{Entrances, Impossible, Made};
-use crate::{Data, Function, OfSystem, OfThread, Patch, Root, To, Way};
+use crate::{Data, Function, OfSystem, OfThread, Patch, Root, To, Way, Words};
 
 const POINTER: u64 = 8;
 const INSTRUCTION: u64 = 4;
@@ -29,6 +29,7 @@ pub(super) struct Between<'a, 'b> {
 
 pub(super) fn pack(between: &Between<'_, '_>) -> Result<Made, Impossible> {
     between.refuse_other_entrances()?;
+    between.refuse_what_nobody_leads_to()?;
     let mut packer = Packer::new(between);
     let mut roots = Vec::new();
     for name in between.entrances.roots {
@@ -65,6 +66,22 @@ impl Between<'_, '_> {
         }
         Ok(())
     }
+}
+
+// These come back twice, or take what they work on from a register of whoever calls them.
+fn is_called_in_its_own_way(name: &str) -> bool {
+    const JUMPS: [&str; 7] = [
+        "setjmp",
+        "sigsetjmp",
+        "longjmp",
+        "siglongjmp",
+        "getcontext",
+        "setcontext",
+        "swapcontext",
+    ];
+    const OF_A_REGISTER: [&str; 2] = ["objc_retain_x", "objc_release_x"];
+    let is_a_jump = JUMPS.contains(&name.trim_start_matches('_'));
+    is_a_jump || OF_A_REGISTER.iter().any(|start| name.starts_with(start))
 }
 
 struct Packer<'a, 'b> {
@@ -149,7 +166,33 @@ impl<'a, 'b> Packer<'a, 'b> {
             references.push(crate::Reference { word, way, to });
         }
         references.sort_by_key(|reference| reference.word);
+        let words = self.words_of_program(atom).unwrap_or(Words::Own(words));
         Ok(Function { words, references })
+    }
+
+    // Most functions of a patch are as they were, and only lead to others. The linker may have written some of their
+    // instructions another way.
+    fn words_of_program(&self, atom: &Atom<'_>) -> Option<Words> {
+        let Between { before, store, .. } = self.between;
+        let name = atom.name()?;
+        let old = &before.all[*before.named.get(name)?];
+        let start = store.place_of(name)?.single()?;
+        let own = &*atom.content;
+        let there = store.bytes(start, own.len())?;
+        let mut references = atom.references.iter().peekable();
+        let is_same = |(at, (own, there)): (usize, (&[u8; 4], &[u8; 4]))| {
+            let of_word = |reference: &&Reference<'_>| reference.at == at as u64 * INSTRUCTION;
+            let reference = references.next_if(|reference| of_word(reference));
+            let kept = reference.map_or(u32::MAX, |reference| reference.sort.kept_by_linker());
+            let [own, there] = [own, there].map(|word| u32::from_le_bytes(*word) & kept);
+            own == there
+        };
+        let words = own.as_chunks().0.iter().zip(there.as_chunks().0);
+        let is_there = old.content == atom.content && words.enumerate().all(is_same);
+        is_there.then_some(Words::OfProgram {
+            start,
+            count: (own.len() / 4) as u32,
+        })
     }
 
     fn follow_data(&mut self, number: usize) -> Result<(), Impossible> {
@@ -224,6 +267,13 @@ impl<'a, 'b> Packer<'a, 'b> {
         if name == HEADER_ON_APPLE {
             return Ok(To::Program(away as u64));
         }
+        if let (Some(bound), Some(new)) = (store.bound(name), now.bound(name)) {
+            let place = To::Program(bound.place.wrapping_add_signed(away));
+            let is_same = bound.size == new.size;
+            return is_same.then_some(place).ok_or_else(|| {
+                Impossible(format!("the linker has collected other parts for {name}"))
+            });
+        }
         match store.place_of(name) {
             Some(Place::At(place)) => return Ok(To::Program(place.wrapping_add_signed(away))),
             Some(Place::Many) => return Err(named_twice(name)),
@@ -235,8 +285,14 @@ impl<'a, 'b> Packer<'a, 'b> {
             )));
         }
         let own = name.strip_prefix('_').filter(|_| store.is_apple);
+        let own = own.unwrap_or(name);
+        if !now.takes(name) || is_called_in_its_own_way(own) {
+            return Err(Impossible(format!(
+                "{name} is called, which only code of the processor can do"
+            )));
+        }
         let one = OfSystem {
-            name: own.unwrap_or(name).to_owned(),
+            name: own.to_owned(),
             may_be_missing,
         };
         let known = self.of_system.iter().position(|other| *other == one);
@@ -247,7 +303,7 @@ impl<'a, 'b> Packer<'a, 'b> {
         Ok(To::System(number as u32))
     }
 
-    // Any copy of a constant is as good, so it is looked for by what is in it.
+    // Any copy of a constant without a name is as good, so it is looked for by what is in it.
     fn place_in_store(&self, number: usize) -> Result<Option<u64>, Impossible> {
         let Between {
             before,
@@ -266,9 +322,10 @@ impl<'a, 'b> Packer<'a, 'b> {
                 let pointers: Vec<u64> = atom.references.iter().map(|one| one.at).collect();
                 let has_it = |place: &u64| store.has(*place, &atom.content, &pointers);
                 let mut places = places.filter_map(|(_, place)| place.single());
+                let is_any_as_good = pointers.is_empty() && !atom.is_one_of_its_own();
                 let find = || store.find(&atom.content, atom.own_alignment());
                 let place = places.find(has_it);
-                Ok(place.or_else(|| pointers.is_empty().then(find)?))
+                Ok(place.or_else(|| is_any_as_good.then(find)?))
             }
             _ => match places.next() {
                 Some((name, Place::Many)) => Err(named_twice(name)),
@@ -371,33 +428,19 @@ impl<'a, 'b> Packer<'a, 'b> {
     }
 
     fn refuse_what_cannot_run(&self, roots: &[Root]) -> Result<(), Impossible> {
-        let place_of = |to: To| match to {
-            To::Function(number) => interpreter::Place::Function(number),
-            To::Program(_) | To::Data(_) | To::System(_) => interpreter::Place::Address(0),
-        };
-        let refers = |reference: &crate::Reference| interpreter::Reference {
-            word: reference.word,
-            way: reference.way,
-            to: place_of(reference.to),
-        };
-        for (number, function) in self.functions.iter().enumerate() {
-            let references: Vec<_> = function.references.iter().map(refers).collect();
-            let words = &function.words;
-            let function = interpreter::Function {
-                words,
-                references: &references,
+        let checked = Checked::new(self.between.store, &self.functions);
+        if let Err(refused) = Interpreted::check(&checked) {
+            let (Refused::Instruction { function, word } | Refused::Reference { function, word }) =
+                refused
+            else {
+                return Err(too_much(self.functions.len()));
             };
-            if let Err(refused) = Interpreted::check(&[function]) {
-                let told = self.atom(self.order[number]).told();
-                let word = match refused {
-                    Refused::Instruction { word, .. } | Refused::Reference { word, .. } => word,
-                    Refused::TooMany => 0,
-                };
-                let instruction = words.get(word).copied().unwrap_or_default();
-                return Err(Impossible(format!(
-                    "{told} cannot be data for its instruction {word}, {instruction:08x}"
-                )));
-            }
+            let told = self.atom(self.order[function]).told();
+            let instruction = checked.words[function].get(word).copied();
+            return Err(Impossible(format!(
+                "{told} cannot be data for its instruction {word}, {:08x}",
+                instruction.unwrap_or_default()
+            )));
         }
         let of_data = self.data.pointers.iter().chain(&self.of_threads.pointers);
         let called = of_data.map(|(_, to)| *to);
@@ -415,14 +458,62 @@ impl<'a, 'b> Packer<'a, 'b> {
             .filter(|to| matches!(to, To::Function(_)))
             .count();
         if count > Interpreted::MOST_ENTRIES {
-            let told = "too much changed for a patch";
-            return Err(Impossible(format!(
-                "{told}: {} functions",
-                self.functions.len()
-            )));
+            return Err(too_much(self.functions.len()));
         }
         Ok(())
     }
+}
+
+// The functions of a patch as an app will read them, but for the addresses.
+struct Checked<'a> {
+    functions: &'a [Function],
+    words: Vec<Vec<u32>>,
+}
+
+impl<'a> Checked<'a> {
+    fn new(store: &Program<'_>, functions: &'a [Function]) -> Self {
+        let words = functions.iter().map(|function| match &function.words {
+            Words::Own(words) => words.clone(),
+            Words::OfProgram { start, count } => {
+                let bytes = store.bytes(*start, *count as usize * 4);
+                let words = bytes.unwrap_or_default().as_chunks().0.iter().copied();
+                words.map(u32::from_le_bytes).collect()
+            }
+        });
+        Self {
+            functions,
+            words: words.collect(),
+        }
+    }
+}
+
+impl interpreter::Functions for Checked<'_> {
+    fn count(&self) -> usize {
+        self.functions.len()
+    }
+
+    fn read(&self, number: usize) -> interpreter::Function<'_> {
+        let refers = |reference: &crate::Reference| interpreter::Reference {
+            word: reference.word,
+            way: reference.way,
+            to: match reference.to {
+                To::Function(number) => interpreter::Place::Function(number),
+                To::Program(_) | To::Data(_) | To::System(_) => interpreter::Place::Address(0),
+            },
+        };
+        interpreter::Function {
+            words: &self.words[number],
+            references: self.functions[number]
+                .references
+                .iter()
+                .map(refers)
+                .collect(),
+        }
+    }
+}
+
+fn too_much(count: usize) -> Impossible {
+    Impossible(format!("too much changed for a patch: {count} functions"))
 }
 
 fn unknown_way(atom: &Atom<'_>) -> Impossible {

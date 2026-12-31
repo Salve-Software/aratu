@@ -35,7 +35,7 @@ pub(super) fn read<'a>(files: &[&'a [u8]]) -> Result<Atoms<'a>, Impossible> {
         atoms.named.remove(name);
     }
     atoms.find_names();
-    atoms.split_nameless();
+    atoms.split_tables();
     Ok(atoms)
 }
 
@@ -65,7 +65,8 @@ impl<'a> Reader<'a> {
             };
             let of_section = symbols.remove(&section.index()).unwrap_or_default();
             let first = self.atoms.all.len();
-            let starts = starts_in(&section, of_section)?;
+            let may_have_tables = kind == Kind::Constant && may_have_tables(section.name()?);
+            let starts = starts_in(&section, &of_section)?;
             places.insert(section.index(), (starts.clone(), first));
             let content = section.data()?;
             let ends = starts.iter().skip(1).copied().chain([section.size()]);
@@ -76,6 +77,7 @@ impl<'a> Reader<'a> {
                     kind,
                     section: section.name()?,
                     is_for_system,
+                    has_tables: may_have_tables && !of_section.contains(&start),
                     content: Cow::Borrowed(&content[part(start)..part(end)]),
                     size: end - start,
                     alignment: section.align().max(1),
@@ -273,7 +275,14 @@ fn kind_of(section: &Section<'_, '_>) -> Result<Option<(Kind, bool)>, Impossible
     Ok(Some((kind, is_for_system)))
 }
 
-fn starts_in(section: &Section<'_, '_>, symbols: Vec<u64>) -> Result<Vec<u64>, Impossible> {
+// On Linux each constant has a section, and so have the tables of a function, with its name.
+fn may_have_tables(section: &str) -> bool {
+    const OTHERS: [&str; 3] = [".rodata..L", ".rodata.cst", ".rodata.str"];
+    let is_of_function = section.starts_with(".rodata.");
+    section == "__const" || is_of_function && !OTHERS.iter().any(|start| section.starts_with(start))
+}
+
+fn starts_in(section: &Section<'_, '_>, symbols: &[u64]) -> Result<Vec<u64>, Impossible> {
     let name = section.name()?;
     let size = match section.flags() {
         SectionFlags::MachO { flags, .. } => match flags.typ() {

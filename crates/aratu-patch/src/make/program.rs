@@ -16,6 +16,7 @@ pub(super) struct Program<'a> {
     pub(super) is_apple: bool,
     pub(super) libraries: Vec<&'a [u8]>,
     exports: HashSet<&'a [u8]>,
+    imports: HashSet<&'a [u8]>,
     start: u64,
     places: HashMap<&'a str, Place>,
     of_threads: HashMap<&'a str, u64>,
@@ -38,9 +39,15 @@ impl Place {
 }
 
 struct Section<'a> {
+    name: String,
     start: u64,
     content: &'a [u8],
     is_constant: bool,
+}
+
+pub(super) struct Bound {
+    pub(super) place: u64,
+    pub(super) size: u64,
 }
 
 impl<'a> Program<'a> {
@@ -56,6 +63,9 @@ impl<'a> Program<'a> {
             .filter(|segment| !is_apple || segment.name().is_ok_and(|name| name == Some("__TEXT")))
             .map(|segment| segment.address())
             .min();
+        let given = file.dynamic_symbols().filter(ObjectSymbol::is_definition);
+        let taken = file.symbols().chain(file.dynamic_symbols());
+        let taken = taken.filter(ObjectSymbol::is_undefined);
         let mut this = Self {
             build: build
                 .ok_or_else(|| Impossible("the program has no number of its build".into()))?,
@@ -64,9 +74,10 @@ impl<'a> Program<'a> {
                 .import_libraries()?
                 .map(|library| Ok::<_, object::Error>(library?.name()))
                 .collect::<Result<_, _>>()?,
-            exports: file
-                .dynamic_symbols()
-                .filter(ObjectSymbol::is_definition)
+            exports: given
+                .filter_map(|symbol| symbol.name_bytes().ok())
+                .collect(),
+            imports: taken
                 .filter_map(|symbol| symbol.name_bytes().ok())
                 .collect(),
             start: start.unwrap_or_default(),
@@ -99,7 +110,10 @@ impl<'a> Program<'a> {
             );
             let content = section.data().unwrap_or_default();
             if !content.is_empty() && section.address() >= this.start {
+                let name = section.name()?;
+                let segment = section.segment_name()?;
                 this.sections.push(Section {
+                    name: segment.map_or(name.into(), |segment| format!("{segment}${name}")),
                     start: section.address() - this.start,
                     content,
                     is_constant,
@@ -138,13 +152,33 @@ impl<'a> Program<'a> {
         self.exports.contains(name.as_bytes())
     }
 
-    pub(super) fn has(&self, at: u64, content: &[u8], but: &[u64]) -> bool {
-        let there = self.sections.iter().find_map(|section| {
+    pub(super) fn takes(&self, name: &str) -> bool {
+        self.imports.contains(name.as_bytes())
+    }
+
+    pub(super) fn bound(&self, name: &str) -> Option<Bound> {
+        const FIRST: [&str; 2] = ["__start_", "section$start$"];
+        const END: [&str; 2] = ["__stop_", "section$end$"];
+        let of = |starts: [&str; 2]| starts.iter().find_map(|start| name.strip_prefix(start));
+        let (first, end) = (of(FIRST), of(END));
+        let mut sections = self.sections.iter();
+        let section = sections.find(|section| Some(&*section.name) == first.or(end))?;
+        let size = section.content.len() as u64;
+        Some(Bound {
+            place: section.start + if end.is_some() { size } else { 0 },
+            size,
+        })
+    }
+
+    pub(super) fn bytes(&self, at: u64, length: usize) -> Option<&'a [u8]> {
+        self.sections.iter().find_map(|section| {
             let first = at.checked_sub(section.start)? as usize;
-            section
-                .content
-                .get(first..first.checked_add(content.len())?)
-        });
+            section.content.get(first..first.checked_add(length)?)
+        })
+    }
+
+    pub(super) fn has(&self, at: u64, content: &[u8], but: &[u64]) -> bool {
+        let there = self.bytes(at, content.len());
         there.is_some_and(|there| {
             let is_pointer = |at: usize| {
                 but.iter()

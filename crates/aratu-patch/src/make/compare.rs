@@ -115,8 +115,8 @@ enum Identity<'a> {
     Alone(usize, usize),
 }
 
-// Two variables are not the same one because they begin alike, so these do have names. A number after one is only good
-// among the same variables.
+// Two variables are not the same one because they begin alike, nor are two constants that have names: somebody can ask
+// where they are. A number after a name is only good among the same ones.
 struct Variables<'a> {
     names: [HashMap<&'a str, Vec<&'a str>>; 2],
 }
@@ -125,7 +125,7 @@ impl<'a> Variables<'a> {
     fn of(builds: [&Atoms<'a>; 2]) -> Self {
         let names = builds.map(|atoms| {
             let mut names: HashMap<_, Vec<_>> = HashMap::new();
-            let variables = atoms.all.iter().filter(|atom| has_a_size(atom));
+            let variables = atoms.all.iter().filter(|atom| atom.is_one_of_its_own());
             for name in variables.filter_map(Atom::name) {
                 names.entry(without_number(name)).or_default().push(name);
             }
@@ -138,7 +138,7 @@ impl<'a> Variables<'a> {
     }
 
     fn identity_of(&self, atom: &Atom<'a>, place: (usize, usize)) -> Option<Identity<'a>> {
-        if !has_a_size(atom) {
+        if !atom.is_one_of_its_own() {
             return None;
         }
         let known = |name: &'a str| {
@@ -162,6 +162,12 @@ fn without_number(name: &str) -> &str {
 
 fn has_a_size(atom: &Atom<'_>) -> bool {
     !matches!(atom.kind, Kind::Code | Kind::Constant)
+}
+
+impl Atom<'_> {
+    pub(super) fn is_one_of_its_own(&self) -> bool {
+        has_a_size(self) || self.kind == Kind::Constant && self.name().is_some()
+    }
 }
 
 fn without_what_fills_it<'b>(atom: &'b Atom<'_>) -> &'b [u8] {

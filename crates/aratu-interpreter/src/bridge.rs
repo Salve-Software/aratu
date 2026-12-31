@@ -5,20 +5,20 @@ pub(crate) mod room;
 use std::arch::{asm, naked_asm};
 use std::collections::BTreeMap;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::cpu::{Cpu, LINK, STACK};
 use crate::op::At;
-use crate::program;
+use crate::program::{self, Slot};
 
 pub(crate) const ENTRIES: usize = 4096;
 const ENTRY: u64 = 8;
 const FRAME: u8 = 29;
 const ENTERED: u8 = 17;
 
-static FUNCTIONS: [AtomicU64; ENTRIES] = [const { AtomicU64::new(0) }; ENTRIES];
-static TAKEN: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+static FUNCTIONS: [AtomicPtr<Slot>; ENTRIES] = [const { AtomicPtr::new(ptr::null_mut()) }; ENTRIES];
+static TAKEN: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 #[repr(C)]
 struct Given {
@@ -34,20 +34,26 @@ struct Call {
     room_before: [u64; 2],
 }
 
-pub(crate) fn entry_of(function: u64) -> Option<u64> {
+pub(crate) fn entry_of(function: &'static Slot) -> Option<u64> {
     let mut taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let next = taken.len() as u64;
-    let number = *taken.entry(function).or_insert(next);
-    let slot = FUNCTIONS.get(number as usize)?;
-    slot.store(function, Ordering::Release);
-    Some(first_entry() + number * ENTRY)
+    let next = taken.len();
+    let number = *taken.entry(ptr::from_ref(function).addr()).or_insert(next);
+    let place = FUNCTIONS.get(number)?;
+    place.store(ptr::from_ref(function).cast_mut(), Ordering::Release);
+    Some(first_entry() + number as u64 * ENTRY)
 }
 
 #[inline]
 pub(crate) fn function_behind(address: u64) -> Option<At> {
     let away = address.wrapping_sub(first_entry());
-    let slot = FUNCTIONS.get((away / ENTRY) as usize)?;
-    Some(At::from_address(slot.load(Ordering::Acquire)))
+    Some(slot((away / ENTRY) as usize)?.first())
+}
+
+#[inline]
+fn slot(entry: usize) -> Option<&'static Slot> {
+    let slot = FUNCTIONS.get(entry)?.load(Ordering::Acquire);
+    // SAFETY: `entry_of` keeps nothing but functions there, which are never gone.
+    unsafe { slot.as_ref() }
 }
 
 pub(crate) fn leave(cpu: &mut Cpu, to: u64) {
@@ -106,8 +112,11 @@ unsafe extern "C" fn run(call: *mut Call) {
     // SAFETY: `begin` made it for this call alone.
     let call = unsafe { &mut *call };
     let number = (call.cpu.x(ENTERED) - first_entry()) / ENTRY;
-    let first = FUNCTIONS[number as usize].load(Ordering::Acquire);
-    program::run(&mut call.cpu, At::from_address(first));
+    let slot = slot(number as usize);
+    let first = slot
+        .expect("only entries that were given are called")
+        .first();
+    program::run(&mut call.cpu, first);
     // SAFETY: the room is that of this thread.
     unsafe { &*room::of_this_thread() }.give_back(call.room_before);
 }
@@ -137,6 +146,7 @@ unsafe extern "C" fn call_program(cpu: *mut Cpu, to: u64) {
         "ldr x8, [x19, #64]",
         "ldr x29, [x19, #232]",
         "mov sp, x9",
+        "ldr x9, [x19, #72]",
         "blr x16",
         "stp x0, x1, [x19]",
         "stp x2, x3, [x19, #16]",

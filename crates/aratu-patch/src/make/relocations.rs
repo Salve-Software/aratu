@@ -85,8 +85,19 @@ pub(super) fn sort_of(relocation: &Relocation) -> Option<Sort> {
     Some(sort)
 }
 
+impl Sort {
+    // The part of an instruction that is no address. What the linker may write anew as a whole is none.
+    pub(super) fn kept_by_linker(self) -> u32 {
+        match self {
+            Self::Whole => 0xfc00_0000,
+            Self::Page | Self::PageOfPlace => 0x9f00_001f,
+            Self::InPage | Self::InPageOfPlace => 0xffc0_03ff,
+            _ => u32::MAX,
+        }
+    }
+}
+
 impl Part {
-    // A linker writes others in the place of those that ask for a value of any library.
     pub(super) fn written_into(self, word: u32, away: u64) -> u32 {
         const MOVE_HIGH: u32 = 0xd2a0_0000;
         const MOVE_LOW: u32 = 0xf280_0000;

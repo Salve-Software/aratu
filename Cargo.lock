@@ -166,6 +166,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -251,6 +252,7 @@ dependencies = [
  "anyhow",
  "aratu-dev",
  "aratu-image",
+ "aratu-patch",
  "cargo_metadata",
  "clap",
  "notify",
@@ -312,6 +314,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -708,6 +711,17 @@ dependencies = [
  "serde_json",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "aratu-updates"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-net",
+ "aratu-patch",
+ "aratu-ui",
+ "jni",
+ "serde",
 ]
 
 [[package]]
@@ -3386,6 +3400,14 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "updates"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu",
+ "support",
+]
 
 [[package]]
 name = "utf8parse"

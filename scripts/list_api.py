@@ -73,6 +73,7 @@ FEATURES = [
     ("push", "Notifications that a server sends"),
     ("refresh", "What the app does while nobody sees it"),
     ("widgets", "What the app shows on the home screen of a phone"),
+    ("updates", "What changed in the code of the app, without a store"),
     ("camera", "Photos and a live preview"),
     ("codes", "QR codes and bar codes, shown and read"),
     ("location", "Where the phone is, and how far one place is from another"),

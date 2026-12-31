@@ -22,7 +22,8 @@ name what they refer to.
 
 **A part is the same if it does the same, and so does all that it leads to.** Its instructions and its data are equal,
 and it refers to parts that are the same. Names do not count, since a compiler numbers what it makes, and does it anew
-each time. Only variables are known by their names: two of them are not one because they begin alike.
+each time. Only variables and constants that somebody named are known by them: two of these are not one because they
+are alike, as code can ask where they are.
 
 **All that leads to a part that changed comes along**, up to where the app is entered. So a function of the program
 never calls one of the patch by itself, nothing has to be redirected, and no variable is there twice: whoever could
@@ -37,13 +38,16 @@ put variables next to each other to reach them by one address. One more function
 for Android this costs 136 bytes.
 
 **Everything else is that of the program**: functions and variables by the address that the linker gave them, and
-constants wherever the program has the same bytes.
+constants wherever the program has the same bytes. A function that only leads to others is in the patch without its
+instructions, as the program has those too.
 
 **A patch is always for the build in the store**, and never for the patch before. A phone that missed three of them
 takes one. The number that a linker gives to each build is in the patch, and another build refuses it.
 
 **What cannot be right is refused as it is made**, with the name of the function: one that the system or a library
-calls by itself, an instruction that the interpreter does not know, a library that the program does not have.
+calls by itself, an instruction that the interpreter does not know, a library that the program does not have. So is a
+new part that nothing is seen to lead to. A linker can put all parts of a section one after another, and code finds
+them there without a name.
 
 **A patch is signed**, and an app looks at the signature each time that it takes it in, not only as it arrives. So is
 the list that says which patches there are. It has a time, for nobody to show an app an older one.
@@ -66,8 +70,9 @@ the list that says which patches there are. It has a time, for nobody to show an
 Measured with the example `mail`, and with a sample that the tests build:
 
 - Two builds are compared in 50 ms.
-- Another text changes 1 of 1,487 functions of the sample, and 2 are in the patch, which has 5 KB. A small correction
-  in `mail` changes 5 of 3,627, and 16 are in it: 30 KB packed. One in `aratu-ui` changes 31, with 133 in it: 227 KB.
+- Another text changes 1 of 1,487 functions of the sample, and 2 are in the patch, which has 5 KB. In `mail` for
+  Android, another text or one more button changes 1 of 6,296, and 9 are in the patch: 35 KB packed. A correction in
+  `aratu-ui` changes 35, with 148 in it: 179 KB.
 - The sample with other functions, types, tables, closures, variables, values of threads and parts of the standard
   library that it never had shows the same with a patch as when it is built anew, on a Mac and on Android 17.
 - It needs a build with all crates as one (`lto = "fat"`, one unit), as `aratu new` sets it, and the same compiler as

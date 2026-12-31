@@ -63,8 +63,9 @@ Measured on an M4 with the example `mail`, built as for a store, with all of its
 - With the correction in `aratu-ui` as data, a frame of a list that is dragged takes 0.02 ms longer.
 - A function as data takes 7 to 33 times as long as on the processor, about 1.2 ns for each instruction. A loop over all
   pixels of an image should not come this way.
-- An operation has 24 bytes, so 100 KB of code take 600 KB of memory.
-- An app without it has nothing of it. One that has it gets larger by about 100 KB.
+- An operation has 24 bytes, so 100 KB of code take 600 KB of memory once all of it has run. A function is only read as
+  it is called for the first time.
+- An app without it has nothing of it. The interpreter takes 118 KB of one that has it.
 
 What cannot come this way: Java, Swift, permissions, and libraries that are not in the app. An app has to end at a
 panic, as it does by the settings of a new project: nothing unwinds through the interpreter.

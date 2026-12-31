@@ -45,6 +45,8 @@ use aratu_system as _;
 #[cfg(feature = "transfers")]
 use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
+#[cfg(feature = "updates")]
+use aratu_updates as _;
 #[cfg(feature = "web")]
 use aratu_web as _;
 #[cfg(feature = "widgets")]

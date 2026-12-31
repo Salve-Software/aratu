@@ -5,8 +5,10 @@ mod compare;
 mod objects;
 mod pack;
 mod program;
+mod reach;
 mod region;
 mod relocations;
+mod tables;
 
 use std::fmt;
 

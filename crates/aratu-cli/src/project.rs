@@ -18,7 +18,7 @@ use crate::launch::{self, Launch};
 use crate::output::warn;
 use crate::web_links::{self, WebLink};
 use crate::widgets::{self, Widget};
-use crate::{Platform, background_audio, push, refresh, rough_location};
+use crate::{Platform, background_audio, push, refresh, rough_location, updates};
 
 const FRAMEWORK: &str = "aratu";
 const OF_TOOL: &str = env!("CARGO_PKG_VERSION");
@@ -40,6 +40,7 @@ struct Settings {
     background_audio: bool,
     location: LocationAccuracy,
     widgets: Vec<widgets::Settings>,
+    updates: Option<updates::Settings>,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -202,6 +203,8 @@ pub(crate) struct Project {
     pub(crate) sites_with_passwords: BTreeSet<String>,
     pub(crate) opens: BTreeSet<String>,
     pub(crate) widgets: Vec<Widget>,
+    pub(crate) updates: Option<updates::Settings>,
+    pub(crate) is_a_library_too: bool,
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
@@ -250,6 +253,8 @@ impl Project {
             sites_with_passwords: web_links::sites_of_passwords(settings.passwords.clone())?,
             opens: BTreeSet::new(),
             widgets: Vec::new(),
+            updates: settings.updates,
+            is_a_library_too: app.targets.iter().any(Target::is_cdylib),
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
@@ -595,6 +600,8 @@ pub(crate) mod tests {
             sites_with_passwords: BTreeSet::new(),
             opens: BTreeSet::new(),
             widgets: Vec::new(),
+            updates: None,
+            is_a_library_too: false,
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
