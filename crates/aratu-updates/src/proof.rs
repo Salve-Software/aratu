@@ -5,7 +5,7 @@
 use std::env;
 use std::panic;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, Once, PoisonError};
+use std::sync::{Mutex, PoisonError};
 #[cfg(all(target_os = "android", feature = "entry"))]
 use std::thread;
 use std::time::Duration;
@@ -46,6 +46,13 @@ impl Proof {
         Self::of_this_start(disk, start)
     }
 
+    pub(crate) fn begin_again(disk: &Disk, start: &'static AtomicU64) -> Option<Self> {
+        let number = disk.change(|state| state.begin(true)).ok()??;
+        let how = RUNS_AN_UPDATE | COUNTS | u64::from(number);
+        start.store(how, Ordering::Relaxed);
+        Self::of_this_start(disk, start)
+    }
+
     pub(crate) fn of_this_start(disk: &Disk, start: &'static AtomicU64) -> Option<Self> {
         Some(Self {
             disk: disk.clone(),
@@ -64,8 +71,7 @@ impl Proof {
             self.says_nothing();
             return;
         }
-        static HOOK: Once = Once::new();
-        HOOK.call_once(|| self.go_back_after_a_panic());
+        go_back_after_a_panic(self.disk.clone(), self.start);
         if !is_only_got_ready() {
             self.counts();
         }
@@ -110,7 +116,8 @@ impl Proof {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let how = self.start.load(Ordering::Relaxed);
-        if how & (COUNTS | WENT_WELL) == to || how & WENT_WELL != 0 {
+        let runs_no_more = number_in(how) != Some(self.number);
+        if runs_no_more || how & (COUNTS | WENT_WELL) == to || how & WENT_WELL != 0 {
             return;
         }
         self.start.fetch_and(!COUNTS, Ordering::Relaxed);
@@ -118,16 +125,6 @@ impl Proof {
         if let Err(error) = keep(&self.disk) {
             eprintln!("aratu: how the update runs is not kept: {error}");
         }
-    }
-
-    fn go_back_after_a_panic(&'static self) {
-        let before = panic::take_hook();
-        panic::set_hook(Box::new(move |told| {
-            if self.start.load(Ordering::Relaxed) & WENT_WELL == 0 {
-                self.broke();
-            }
-            before(told);
-        }));
     }
 
     fn broke(&self) {
@@ -161,6 +158,17 @@ impl Proof {
             .name("aratu-updates".into())
             .spawn(wait);
     }
+}
+
+fn go_back_after_a_panic(disk: Disk, start: &'static AtomicU64) {
+    let before = panic::take_hook();
+    panic::set_hook(Box::new(move |told| {
+        let proof = Proof::of_this_start(&disk, start);
+        if let Some(proof) = proof.filter(|_| start.load(Ordering::Relaxed) & WENT_WELL == 0) {
+            proof.broke();
+        }
+        before(told);
+    }));
 }
 
 // An iPhone begins an app ahead of time, up to where its interface would start, and may end it without showing it.

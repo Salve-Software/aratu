@@ -2,11 +2,12 @@
 
 use std::error::Error;
 use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 
 use aratu_patch::{Loaded, Patch, build_of};
 
 use crate::about::About;
-use crate::began::{how, note_program, note_update, program};
+use crate::began::{NEEDED_A_START, how, note_program, note_update, number_in, program};
 use crate::disk::Disk;
 use crate::proof::Proof;
 
@@ -14,7 +15,6 @@ pub(crate) struct Started {
     pub(crate) about: About,
     pub(crate) build: &'static [u8],
     pub(crate) disk: Disk,
-    pub(crate) proof: Option<Proof>,
 }
 
 pub(crate) fn started() -> Option<&'static Started> {
@@ -22,23 +22,18 @@ pub(crate) fn started() -> Option<&'static Started> {
     STARTED.get_or_init(Started::of_this_process).as_ref()
 }
 
-impl Started {
-    pub(crate) fn running(&self) -> Option<u32> {
-        self.proof.as_ref().map(Proof::number)
-    }
+pub(crate) fn running() -> Option<u32> {
+    number_in(how().load(Ordering::Relaxed))
+}
 
+impl Started {
     fn of_this_process() -> Option<Self> {
         let program = program()?;
         let about = About::of_this_app()?;
         // SAFETY: `begin` was told that the program is there.
         let build = unsafe { build_of(program) }?;
         let disk = Disk::of(about.app, build)?;
-        Some(Self {
-            proof: Proof::of_this_start(&disk, how()),
-            about,
-            build,
-            disk,
-        })
+        Some(Self { about, build, disk })
     }
 }
 
@@ -62,6 +57,9 @@ pub unsafe fn begin(program: *const u8) -> Option<&'static Loaded> {
             return None;
         }
     };
+    if patch.needs_a_start {
+        how().fetch_or(NEEDED_A_START, Ordering::Relaxed);
+    }
     // SAFETY: as above, nothing has run, and only who makes the app can sign a patch.
     match unsafe { patch.load(program) } {
         Ok(loaded) => {
@@ -96,7 +94,7 @@ fn tell(text: &str) {
     eprintln!("aratu: {text}");
 }
 
-fn read(about: &About, disk: &Disk, number: u32) -> Result<Patch, Box<dyn Error>> {
+pub(crate) fn read(about: &About, disk: &Disk, number: u32) -> Result<Patch, Box<dyn Error>> {
     let signed = disk.read_patch(number)?;
     let patch = Patch::from_bytes(about.key.open(&signed)?)?;
     if patch.number != number {

@@ -102,6 +102,7 @@ macro_rules! main {
     ($run:expr) => {
         $crate::app_entry!($run);
         $crate::reload_entry!($run);
+        $crate::update_entry!($run);
     };
 }
 
@@ -187,6 +188,30 @@ macro_rules! widgets {
 #[cfg(not(feature = "dynamic"))]
 #[macro_export]
 macro_rules! reload_entry {
+    ($run:expr) => {};
+}
+
+#[doc(hidden)]
+#[cfg(feature = "updates")]
+#[macro_export]
+macro_rules! update_entry {
+    ($run:expr) => {
+        #[allow(
+            unsafe_code,
+            reason = "an app that is open enters an update by this name"
+        )]
+        #[unsafe(no_mangle)]
+        fn aratu_run() -> ::std::result::Result<(), ::std::string::String> {
+            let run = $run;
+            run().map(|_| ()).map_err(|error| error.to_string())
+        }
+    };
+}
+
+#[doc(hidden)]
+#[cfg(not(feature = "updates"))]
+#[macro_export]
+macro_rules! update_entry {
     ($run:expr) => {};
 }
 

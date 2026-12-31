@@ -6,9 +6,11 @@ use crate::start::begin;
 #[cfg(target_vendor = "apple")]
 mod apple {
     use std::ffi::{c_char, c_int};
+    use std::hint::black_box;
 
     use super::begin;
 
+    type Run = fn() -> Result<(), String>;
     type Main = unsafe extern "C" fn(c_int, *const *const c_char) -> c_int;
 
     unsafe extern "C" {
@@ -17,9 +19,18 @@ mod apple {
         fn main(count: c_int, arguments: *const *const c_char) -> c_int;
     }
 
+    unsafe extern "Rust" {
+        safe fn aratu_run() -> Result<(), String>;
+    }
+
+    fn keep_in_the_program(run: Run) {
+        black_box(run);
+    }
+
     // `aratu build` has the linker tell the system to begin here instead of in `main`.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn aratu_main(count: c_int, arguments: *const *const c_char) -> c_int {
+        keep_in_the_program(aratu_run);
         // SAFETY: the header is that of this program, which begins with this function.
         let updated = unsafe { begin(&raw const PROGRAM) };
         let entry = updated.and_then(|updated| updated.entry("_main"));
@@ -33,15 +44,12 @@ mod apple {
 #[cfg(target_os = "android")]
 mod android {
     use std::ffi::c_void;
-    use std::ptr;
 
-    use aratu_patch::Loaded;
-    use jni::errors::Result;
-    use jni::strings::JNIString;
+    use jni::JavaVM;
     use jni::sys::{JNI_VERSION_1_6, jint};
-    use jni::{Env, JavaVM, NativeMethod};
 
     use super::begin;
+    use crate::natives::Classes;
 
     unsafe extern "C" {
         #[link_name = "__ehdr_start"]
@@ -54,27 +62,10 @@ mod android {
         if let Some(updated) = unsafe { begin(&raw const PROGRAM) } {
             // SAFETY: the system gives its machine to a library that it loads.
             let vm = unsafe { JavaVM::from_raw(vm) };
-            let taken = vm.attach_current_thread(|env| take_the_place(env, updated));
+            let taken = vm
+                .attach_current_thread(|env| Classes::OfWhoLoadsTheLibrary.enter_all(env, updated));
             taken.expect("the methods of an update are those of the app");
         }
         JNI_VERSION_1_6
-    }
-
-    // Java would find the functions of the app by their names.
-    fn take_the_place(env: &mut Env, updated: &Loaded) -> Result<()> {
-        for (name, entry) in updated.entries() {
-            let words: Vec<JNIString> = name.split(' ').map(JNIString::from).collect();
-            let [class, method, signature] = &*words else {
-                continue;
-            };
-            let class = env.find_class(class)?;
-            let function = ptr::without_provenance_mut(entry as usize);
-            // SAFETY: the tool read the signature from the class, and the function is a new version of the one for it.
-            unsafe {
-                let method = NativeMethod::from_raw_parts(method, signature, function);
-                env.register_native_methods(&class, &[method])?;
-            }
-        }
-        Ok(())
     }
 }

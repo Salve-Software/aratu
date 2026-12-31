@@ -2035,6 +2035,7 @@ the code that changed runs slower than the rest: a loop over all pixels of a pho
 - `enum Error { NotForThisApp, Network(aratu_ui::net::Error), NotSigned, Disk(String) }`: Why the app does not know whether there is something new. `Clone + Eq + Display + Serialize`
 - `running() -> Option<u32>`: Returns the number of the update that the app runs with. It is `None` for the app as the store gave it out.
 - `waiting() -> Option<u32>`: Returns the number of the update that the app has from its next start, once it is there. Reactive.
+- `apply_now() -> bool`: Has the app begin again now with the update that waits, on the screen that it shows. Returns whether it does: one that changes more than the app itself, such as Aratu, waits for the next start.
 - `async look() -> Result<Option<u32>, Error>`: Looks for an update now. An app does so by itself after it opened, and when somebody comes back to it.
 - `take_early(is_early: bool)`: Has this phone take an update before others do, also one that is given to nobody yet, with `--share 0`. It is for who tries them first, and stays until it is `false`.
 - `arrive(number: u32)`: Has an update wait for the next start of a headless app, for tests.
