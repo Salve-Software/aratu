@@ -1,5 +1,10 @@
 //! Signals whose values are kept in a file.
 
+#[cfg(debug_assertions)]
+mod form;
+#[cfg(debug_assertions)]
+mod told;
+
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,6 +32,8 @@ struct Entry {
     signal: Box<dyn Any>,
     to_json: Box<dyn Fn() -> serde_json::Result<Value>>,
     is_changed: bool,
+    #[cfg(debug_assertions)]
+    read: told::Read,
 }
 
 type Key = (String, u32);
@@ -75,8 +82,15 @@ where
         return signal;
     }
     let value = find(key).and_then(|json| read(key, json));
+    let value = value.unwrap_or(initial);
+    #[cfg(debug_assertions)]
+    if told::is_asked()
+        && let Ok(json) = serde_json::to_value(&value)
+    {
+        told::note(key, &json, read_again::<T>);
+    }
     unowned(|| {
-        let signal = signal(value.unwrap_or(initial));
+        let signal = signal(value);
         let is_first = with_store(|store| store.add(key, signal));
         if is_first {
             write_when_hidden();
@@ -120,6 +134,12 @@ fn read<T: DeserializeOwned>(key: &str, json: Value) -> Option<T> {
     };
     with_store(set_aside);
     None
+}
+
+#[cfg(debug_assertions)]
+fn read_again<T: DeserializeOwned>(json: &Value) -> Result<(), String> {
+    let read = T::deserialize(json).map(drop);
+    read.map_err(|error| error.to_string())
 }
 
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
@@ -207,13 +227,18 @@ impl Store {
         self.file.values().all.get(key).cloned()
     }
 
-    fn add<T: Serialize + 'static>(&mut self, key: &str, signal: Signal<T>) -> bool {
+    fn add<T>(&mut self, key: &str, signal: Signal<T>) -> bool
+    where
+        T: Serialize + DeserializeOwned + 'static,
+    {
         let is_first = self.entries.is_empty();
         let to_json = |value: &T| serde_json::to_value(value);
         let entry = Entry {
             signal: Box::new(signal),
             to_json: Box::new(move || signal.with_untracked(to_json)),
             is_changed: false,
+            #[cfg(debug_assertions)]
+            read: read_again::<T>,
         };
         self.entries.insert((key.to_owned(), code_version()), entry);
         is_first
@@ -231,6 +256,8 @@ impl Store {
             if std::mem::take(&mut entry.is_changed) {
                 match (entry.to_json)() {
                     Ok(value) => {
+                        #[cfg(debug_assertions)]
+                        told::note(key, &value, entry.read);
                         let mut values = self.file.values();
                         values.all.insert(key.clone(), value);
                         values.not_on_disk.insert(key.clone());
