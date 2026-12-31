@@ -14,7 +14,9 @@ import java.util.function.BooleanSupplier;
 public final class PageApartTest extends BrowserTest {
     // The web view has written what a page keeps by then, and not yet which stores there are.
     private static final long KEPT_AFTER_MILLIS = 7_000;
-    private static final int OLD_WEB_VIEW = 83;
+    // Android 11 came with 83 and Android 12 with 91. Phones get newer ones from the store.
+    private static final int LAST_TO_TAKE_HEADERS_ALONG = 83;
+    private static final int FIRST_WITH_PRIVATE_PAGES = 133;
     private static final String STOPPED = "Stopped before ";
     private static final String REFUSED = "The server answered with error 404";
 
@@ -31,7 +33,7 @@ public final class PageApartTest extends BrowserTest {
             testPlaceInPage();
             testRequests();
             testLeftApp();
-            if (hasOldWebView()) {
+            if (webViewVersion() < FIRST_WITH_PRIVATE_PAGES) {
                 testTooOldForPrivacy();
                 return;
             }
@@ -98,8 +100,9 @@ public final class PageApartTest extends BrowserTest {
         check("a header is sent", isAsked("GET /fog", "dnt: 1"));
         visit(server.harbor() + "/leave");
         waitForText("This is /there");
+        boolean goesAlong = webViewVersion() <= LAST_TO_TAKE_HEADERS_ALONG;
         check("a header is for the site that is asked", isAsked("GET /leave", "dnt: 1")
-                && (hasOldWebView() || !isAsked("GET /there", "dnt: 1")));
+                && (goesAlong || !isAsked("GET /there", "dnt: 1")));
         visit(server.harbor());
         waitForText("Known as nobody");
         waitUntil("the error is gone", () -> findText(REFUSED) == null);
@@ -110,10 +113,9 @@ public final class PageApartTest extends BrowserTest {
         waitUntil("all of a short page is seen", () -> findText("Scroll to the end") == null);
     }
 
-    // As an emulator with Android 11 has. It takes headers along, and a phone gets a newer one from the store.
-    private static boolean hasOldWebView() {
+    private static int webViewVersion() {
         String version = WebView.getCurrentWebViewPackage().versionName;
-        return Integer.parseInt(version.substring(0, version.indexOf('.'))) <= OLD_WEB_VIEW;
+        return Integer.parseInt(version.substring(0, version.indexOf('.')));
     }
 
     private void testLeftApp() {
