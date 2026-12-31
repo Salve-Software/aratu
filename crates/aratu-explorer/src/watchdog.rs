@@ -7,9 +7,10 @@ use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind, set_hook, take_h
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 use std::time::{Duration, Instant};
 
+use aratu_ui::is_of_app;
+
 use crate::finding::Place;
 use crate::report::Report;
-use crate::screen::is_of_app;
 use crate::session::Way;
 
 const LONGEST_STEP: Duration = Duration::from_secs(10);

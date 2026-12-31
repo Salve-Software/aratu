@@ -128,6 +128,8 @@ pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, React
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
 pub use element::signposts::{Color, ColorScheme, color_scheme};
+#[doc(hidden)]
+pub use element::source::is_of_app;
 pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};

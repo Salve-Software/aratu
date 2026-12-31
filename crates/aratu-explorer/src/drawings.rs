@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use aratu_ui::Gesture;
+use aratu_ui::{Gesture, is_of_app};
 
 use crate::finding::{Finding, Rule};
 use crate::phone::Phone;
 use crate::report::{Found, Proof};
-use crate::screen::{Screen, is_of_app, quoted};
+use crate::screen::{Screen, quoted};
 use crate::session::Way;
 use crate::shape::{Line, line_of};
 

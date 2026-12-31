@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::panic::Location;
 
 use aratu_ui::{
-    Access, Gesture, Headless, Insets, Inspected, PanAxis, Rect, Role, inspect_screen,
+    Access, Gesture, Headless, Insets, Inspected, PanAxis, Rect, Role, inspect_screen, is_of_app,
     is_over_another_screen, prefers_reduced_motion, system_bars, text_scale, touched_at, untrack,
     window_safe_area, window_size,
 };
@@ -77,16 +77,6 @@ fn drags(gesture: Gesture, is_across: bool, is_window: bool) -> bool {
         Gesture::Pan(PanAxis::Vertical | PanAxis::Up | PanAxis::Down) => !is_across && !is_window,
         _ => false,
     }
-}
-
-fn is_of_framework(file: &str) -> bool {
-    let mut folders = file.split(['/', '\\']);
-    folders.any(|folder| folder.starts_with("aratu-")) && folders.next() == Some("src")
-}
-
-pub(crate) fn is_of_app(file: &str) -> bool {
-    let is_of_library = ["/rustc/", "/.cargo/registry/", "/library/"];
-    !is_of_library.iter().any(|folder| file.contains(folder)) && !is_of_framework(file)
 }
 
 fn ends_of(elements: &[Inspected]) -> Vec<usize> {
