@@ -22,6 +22,7 @@ aratu-ui.workspace = true
 serde = { workspace = true, features = ["derive"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
 jni.workspace = true
 
 [lints]

@@ -14,8 +14,11 @@ use aratu_ui::{
     Headless, Signal, after, ask_outside, now, on_resume, reading, signal_per_app, spawn, unowned,
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
-use crate::start::{Started, started};
+use crate::again::begin_again;
+use crate::start::{Started, running, started};
 
 const AFTER_OPENING: Duration = Duration::from_secs(5);
 const BETWEEN_LOOKS: Duration = Duration::from_mins(30);
@@ -23,6 +26,13 @@ const NOTHING_THERE: [u16; 3] = [403, 404, 410];
 
 thread_local! {
     static WAITING: Signal<Option<u32>> = signal_per_app(|| None);
+    static LOOKS: Signal<bool> = signal_per_app(|| false);
+}
+
+#[derive(Serialize, Deserialize)]
+struct Found {
+    waiting: Option<u32>,
+    is_urgent: bool,
 }
 
 #[cfg_attr(debug_assertions, track_caller)]
@@ -30,11 +40,20 @@ pub(crate) fn waiting() -> Option<u32> {
     reading(|| WAITING.with(|waiting| waiting.get()))
 }
 
+pub(crate) fn waiting_untracked() -> Option<u32> {
+    WAITING.with(|waiting| waiting.get_untracked())
+}
+
 pub(crate) fn set_waiting(number: Option<u32>) {
     WAITING.with(|waiting| waiting.set(number));
 }
 
+// An app that begins again goes on with the looks that it has.
 pub(crate) fn look_from_now_on() {
+    if LOOKS.with(|looks| looks.get_untracked()) {
+        return;
+    }
+    LOOKS.with(|looks| looks.set(true));
     let look_by_itself = || {
         spawn(async {
             if let Err(error) = look().await {
@@ -63,18 +82,22 @@ pub(crate) async fn look() -> Result<Option<u32>, Error> {
         let thread = thread::Builder::new().name("aratu-updates".into());
         let _ = thread.spawn(move || sender.send(look_now()));
     });
-    let waiting = found.await.unwrap_or(Err(Error::NotForThisApp))?;
+    let Found { waiting, is_urgent } = found.await.unwrap_or(Err(Error::NotForThisApp))?;
     set_waiting(waiting);
+    if is_urgent {
+        begin_again()?;
+    }
     Ok(waiting)
 }
 
-fn look_now() -> Result<Option<u32>, Error> {
+fn look_now() -> Result<Found, Error> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let started = started().ok_or(Error::NotForThisApp)?;
     let installed = started.disk.state().and_then(|state| state.installed);
-    let best = match fetch_list(started)? {
-        Some(list) => started.choose(&list)?,
+    let list = fetch_list(started)?;
+    let best = match &list {
+        Some(list) => started.choose(list)?,
         None => installed,
     };
     if best != installed {
@@ -84,9 +107,13 @@ fn look_now() -> Result<Option<u32>, Error> {
         }
         started.disk.change(|state| state.install(best))?;
     }
-    let running = started.running();
+    let running = running();
     started.disk.tidy(&[best, running]);
-    Ok(best.filter(|number| Some(*number) != running))
+    let waiting = best.filter(|number| Some(*number) != running);
+    let is_urgent = waiting
+        .zip(list)
+        .is_some_and(|(next, list)| list.is_urgent(running, next));
+    Ok(Found { waiting, is_urgent })
 }
 
 fn fetch_list(started: &Started) -> Result<Option<List>, Error> {

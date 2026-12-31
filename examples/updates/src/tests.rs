@@ -1,6 +1,6 @@
 use aratu::{Headless, updates};
 
-use super::app;
+use super::{SAID, TAKES_THE_NEXT, app};
 
 fn open() -> Headless {
     Headless::new(390.0, 844.0, 2.0, app)
@@ -22,13 +22,19 @@ fn it_says_with_which_update_it_runs() {
 }
 
 #[test]
-fn one_that_arrives_is_there_from_the_next_start() {
+fn one_that_arrives_is_there_from_the_next_start_or_at_once() {
     let mut app = open();
     assert!(app.find("Nothing newer is there.").is_some());
     updates::arrive(4);
     app.settle();
-    let told = "Update 4 is there from the next start on.";
-    assert!(app.find(told).is_some());
+    if SAID != TAKES_THE_NEXT {
+        let told = "Update 4 is there from the next start on, or now.";
+        assert!(app.find(told).is_some());
+        app.tap("Take it now");
+        app.settle();
+    }
+    assert!(app.find("Nothing newer is there.").is_some());
+    assert_eq!(updates::running(), Some(4));
 }
 
 #[test]

@@ -107,7 +107,10 @@ fn write_project(folder: &Path) {
         own.display()
     );
     let linker = folder.join("linker.sh");
-    let mut flags = vec![format!("llvm-args={}", FOR_LLVM[0])];
+    let mut flags = vec![
+        format!("llvm-args={}", FOR_LLVM[0]),
+        "symbol-mangling-version=v0".into(),
+    ];
     if !is_for_apple() {
         flags.push("link-arg=-Wl,--build-id".into());
     }

@@ -1,8 +1,8 @@
 //! Runs the tests of an app before phones get it. They also tell in which form the app keeps its values there.
 
-use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::{fs, io};
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -37,12 +37,19 @@ pub(super) fn run(project: &Project, kept_before: &[Value]) -> Result<Option<Tri
             serde_json::to_vec(told)?,
         )?;
     }
-    let mut cargo = Command::new("cargo");
-    cargo.args(["test", "--package", &project.package]);
+    let mut cargo = tests_of(&project.package);
     cargo.env(TO, &now).env(BEFORE, &before);
     let done = cargo.status().context("cannot run `cargo test`")?;
     let trial = done.success().then(|| read(&now));
     trial.transpose()
+}
+
+// All that a build prints is the path of its result.
+fn tests_of(package: &str) -> Command {
+    let mut cargo = Command::new("cargo");
+    cargo.args(["test", "--package", package]);
+    cargo.stdout(io::stderr());
+    cargo
 }
 
 fn read(folder: &Path) -> Result<Trial> {

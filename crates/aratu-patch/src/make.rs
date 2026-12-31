@@ -6,6 +6,7 @@ mod atoms;
 mod check;
 mod code;
 mod compare;
+mod crates;
 mod lead;
 mod linked;
 mod objects;
@@ -47,6 +48,11 @@ pub struct Entrances<'a> {
     pub stay: &'a [&'a str],
     /// The variables by which the program tells something to the patch. The new build has to have the same.
     pub shared: &'a [&'a str],
+    /// The crates of the app itself. One that is open has used their variables, and the new build may understand what is
+    /// in them in another way, so they have to begin anew for it.
+    pub own: &'a [&'a str],
+    /// Whether a patch that an open app can take is worth more functions.
+    pub is_for_open_apps: bool,
 }
 
 /// A patch, and the names of the functions in it by their numbers.
@@ -115,14 +121,35 @@ pub fn make(
     entrances: Entrances<'_>,
 ) -> Result<Made, Impossible> {
     look_between(store, now, entrances, |between| {
-        between.refuse_other_entrances()?;
-        between.refuse_what_nobody_leads_to()?;
-        let made = pack::pack(between)?;
-        Ok(Made {
-            proven: proof::prove(between, &made.patch)?,
-            ..made
-        })
+        let mut made = made_of(between)?;
+        if !between.after.have_names_with_crates(entrances.own) {
+            made.patch.needs_a_start = true;
+            return Ok(made);
+        }
+        if !made.patch.needs_a_start {
+            return Ok(made);
+        }
+        let compared = compare::compare([between.before, between.after], entrances.own);
+        let anew = made_of(&pack::Between {
+            compared: &compared,
+            ..*between
+        });
+        let is_worth_it = |anew: &Made| {
+            let is_as_small = anew.functions.len() <= made.functions.len();
+            !anew.patch.needs_a_start && (is_as_small || entrances.is_for_open_apps)
+        };
+        Ok(anew.ok().filter(is_worth_it).unwrap_or(made))
     })
+}
+
+fn made_of(between: &pack::Between<'_, '_>) -> Result<Made, Impossible> {
+    between.refuse_other_entrances()?;
+    between.refuse_what_nobody_leads_to()?;
+    let mut made = pack::pack(between)?;
+    let proven = proof::prove(between, &made.patch)?;
+    made.proven = proven.parts;
+    made.patch.needs_a_start = proven.needs_a_start && !made.patch.roots.is_empty();
+    Ok(made)
 }
 
 fn look_between<R>(
@@ -136,7 +163,7 @@ fn look_between<R>(
     find(&pack::Between {
         before: &before,
         after: &after,
-        compared: &compare::compare(&before, &after),
+        compared: &compare::compare([&before, &after], &[]),
         store: &program::Program::read(store.program)?,
         now: &program::Program::read(now.program)?,
         entrances,
@@ -151,7 +178,7 @@ pub(crate) fn with_proofs(
     find: impl FnOnce(&dyn Fn(&Patch) -> Result<usize, Impossible>),
 ) {
     let done = look_between(store, now, entrances, |between| {
-        find(&|patch| proof::prove(between, patch));
+        find(&|patch| Ok(proof::prove(between, patch)?.parts));
         Ok(())
     });
     done.expect("two builds");

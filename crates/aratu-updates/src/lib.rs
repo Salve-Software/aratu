@@ -1,16 +1,19 @@
-//! What changed in an app since a store gave it out. The app looks for it at an address, has it from its next start,
-//! and goes back to what the store gave out if it breaks. There is nothing to call: `updates` in `Cargo.toml` is enough.
+//! What changed in an app since a store gave it out. The app looks for it at an address, has it from its next start or
+//! at once, and goes back to what the store gave out if it breaks. `updates` in `Cargo.toml` is enough for that.
 #![expect(
     unsafe_code,
     reason = "the system enters the app here, and an update has its addresses"
 )]
 
 mod about;
+mod again;
 mod began;
 mod disk;
 #[cfg(feature = "entry")]
 mod entry;
 mod look;
+#[cfg(all(target_os = "android", feature = "entry"))]
+mod natives;
 mod proof;
 mod start;
 mod state;
@@ -22,10 +25,11 @@ pub use aratu_patch::Called;
 use aratu_ui::{Headless, fact, is_played, is_unseen, on_test_phone};
 #[doc(hidden)]
 pub use began::Running;
+use proof::Proof;
 use serde::{Deserialize, Serialize};
 #[doc(hidden)]
 pub use start::begin;
-use start::{Started, started};
+use start::started;
 
 /// Why the app does not know whether there is something new.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,14 +77,31 @@ pub fn running() -> Option<u32> {
     if Headless::is_asked() {
         return on_test_phone(|phone: &mut OnTestPhone| phone.running);
     }
-    let running = || started().and_then(Started::running);
-    fact(|| "the update of the app".into(), running)
+    fact(|| "the update of the app".into(), start::running)
 }
 
 /// Returns the number of the update that the app has from its next start, once it is there. Reactive.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn waiting() -> Option<u32> {
     look::waiting()
+}
+
+/// Has the app begin again now with the update that waits, on the screen that it shows. Returns whether it does: one that
+/// changes more than the app itself, such as Aratu, waits for the next start.
+pub fn apply_now() -> bool {
+    if Headless::is_asked() {
+        let number = look::waiting_untracked();
+        look::set_waiting(None);
+        return number.is_some_and(|number| {
+            run_with(Some(number));
+            true
+        });
+    }
+    let applies = || again::begin_again().map_err(|error| eprintln!("aratu: {error}"));
+    fact(
+        || "it begins again with an update".into(),
+        || applies() == Ok(true),
+    )
 }
 
 /// Looks for an update now. An app does so by itself after it opened, and when somebody comes back to it.
@@ -115,9 +136,11 @@ pub fn prepare() {
     if Headless::is_asked() || !fact(|| "it takes updates".into(), || started().is_some()) {
         return;
     }
-    let proof = started().and_then(|started| started.proof.as_ref());
+    let of_this_start =
+        |started: &start::Started| Proof::of_this_start(&started.disk, began::how());
+    let proof = started().and_then(of_this_start);
     if let Some(proof) = proof.filter(|_| !is_played()) {
-        proof.follow();
+        Box::leak(Box::new(proof)).follow();
     }
     if !is_unseen() {
         look::look_from_now_on();

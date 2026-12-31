@@ -11,6 +11,7 @@ impl Between<'_, '_> {
             roots,
             stay,
             shared,
+            ..
         } = self.entrances;
         let is_known = |name: &&str| roots.contains(name) || stay.contains(name);
         let atoms = self.after.all.iter().enumerate();

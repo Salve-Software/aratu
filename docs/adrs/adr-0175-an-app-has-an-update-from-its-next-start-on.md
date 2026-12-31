@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -19,8 +19,9 @@ files.
 `Cargo.toml`. `aratu build` keeps what a later build is compared with. `aratu patch` makes the update, which is two
 files for the address.
 
-**An update is there from the next start on**, before the first function of the app runs. The app never changes while
+**An update is there from the next start on**, before the first function of the app runs. The app does not change while
 somebody is using it, nothing of the old version is left in memory, and no part of an app has to be written for it.
+What is urgent can come sooner (ADR-0176, version 1.3).
 
 **An app looks for one by itself**, 5 seconds after it opened, and when somebody comes back to it after half an hour.
 It asks for a small list that has the number of its build in its name. An address without one says that there is
@@ -62,8 +63,8 @@ have a test show what an app says about them.
 
 ## Alternatives Considered
 
-- **Taking an update in as somebody comes back to the app**, or at once. The app would have to start again under their
-  hands, and an iPhone lets no app do that.
+- **Taking each update in as somebody comes back to the app**, or at once. The app would begin again under their hands
+  for a text that can wait.
 - **Asking the app whether it runs well**, by a function that it has to call. Whoever forgets it has each update go
   back.
 - **Only a server of ours**, as the others have. It would know more, as how many apps took an update. It would also have
@@ -121,5 +122,6 @@ with iOS 27.0. No phone was tried.
 ## References
 
 - [ADR-0171](adr-0171-what-broke-an-app-is-told-to-its-next-start.md), which also counts 5 seconds after an app opened
+- [ADR-0176](adr-0176-an-app-that-is-open-takes-what-is-urgent.md), for what cannot wait for a start
 - `crates/aratu-updates/src/start.rs`, `crates/aratu-updates/src/proof.rs`, `crates/aratu-updates/src/look.rs`,
   `crates/aratu-updates/test.sh`

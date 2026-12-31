@@ -4,6 +4,8 @@ mod builds;
 
 use std::cell::Cell;
 use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -17,6 +19,8 @@ fn entrances() -> Entrances<'static> {
         roots: &*ROOTS,
         stay: &["_main", "main", "_start", "_start_c"],
         shared: &[],
+        own: &["sample", "pier"],
+        is_for_open_apps: false,
     }
 }
 
@@ -30,14 +34,22 @@ fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
 }
 
 fn told_by(program: &Linked, patch: Option<&Patch>) -> [String; 2] {
-    static PATCHES: AtomicU32 = AtomicU32::new(0);
     let mut run = command_for(&program.file);
     if let Some(patch) = patch {
-        let number = PATCHES.fetch_add(1, Ordering::Relaxed);
-        let file = program.file.with_extension(format!("{number}.patch"));
-        fs::write(&file, patch.to_bytes()).expect("a file for the patch");
-        run.arg(file);
+        run.arg(file_of(program, patch));
     }
+    told_as_it_ran(run)
+}
+
+fn file_of(program: &Linked, patch: &Patch) -> PathBuf {
+    static PATCHES: AtomicU32 = AtomicU32::new(0);
+    let number = PATCHES.fetch_add(1, Ordering::Relaxed);
+    let file = program.file.with_extension(format!("{number}.patch"));
+    fs::write(&file, patch.to_bytes()).expect("a file for the patch");
+    file
+}
+
+fn told_as_it_ran(mut run: Command) -> [String; 2] {
     let done = run.output().expect("the program");
     let [shown, told] =
         [done.stdout, done.stderr].map(|told| String::from_utf8(told).expect("texts"));
@@ -52,6 +64,32 @@ fn a_program_with_a_patch_does_as_the_new_one() {
     let expected = shown_by(now, None);
     assert_ne!(shown_by(store, None), expected);
     assert_eq!(shown_by(store, Some(&made.patch)), expected);
+}
+
+#[test]
+fn a_program_that_runs_goes_on_as_the_new_one_from_its_start() {
+    let [store, now, with_a_text, _] = builds();
+    for next in [now, with_a_text, now] {
+        let small = patch_from(store, next).expect("a patch");
+        let open = Entrances {
+            is_for_open_apps: true,
+            ..entrances()
+        };
+        let made = make(&store.build(), &next.build(), open).expect("a patch");
+        let patch = made.patch;
+        assert!(small.patch.needs_a_start);
+        assert_eq!(patch.needs_a_start, cfg!(not(target_vendor = "apple")));
+        if patch.needs_a_start {
+            continue;
+        }
+        assert!(small.functions.len() < made.functions.len());
+        let mut run = command_for(&store.file);
+        run.arg(file_of(store, &patch)).arg("while it runs");
+        let [shown, _] = told_as_it_ran(run);
+        let (before, after) = shown.split_once("and now\n").expect("both");
+        assert_eq!(before, shown_by(store, None));
+        assert_eq!(after, shown_by(next, None));
+    }
 }
 
 #[test]

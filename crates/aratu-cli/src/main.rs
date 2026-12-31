@@ -126,6 +126,8 @@ enum Command {
         share: u32,
         #[arg(long, help = "Make it without running the tests of the app first")]
         no_tests: bool,
+        #[arg(long, help = "Have apps that are open begin again with it at once")]
+        urgent: bool,
     },
     #[command(about = "Has a key for the updates of the app, and says who takes which of them")]
     Updates {
@@ -367,11 +369,13 @@ fn execute(command: Command) -> Result<()> {
             asked,
             share,
             no_tests,
+            urgent,
         } => {
             let project = Project::load(asked.package.as_deref())?;
             let given = updates::patch::Given {
                 share,
                 is_tested: !no_tests,
+                is_urgent: urgent,
             };
             updates::patch::make_update(&project, &asked.asked(platform), given)
         }

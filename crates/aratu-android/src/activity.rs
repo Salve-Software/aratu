@@ -51,7 +51,7 @@ pub(crate) fn attached<T>(
 pub fn load_class<'local>(
     env: &mut Env<'local>,
     activity: &JObject,
-    name: &'static JNIStr,
+    name: &JNIStr,
 ) -> jni::errors::Result<JClass<'local>> {
     LoaderContext::FromObject(activity).load_class(env, name, true)
 }

@@ -9,6 +9,8 @@ pub use aratu_interpreter::Way;
 pub struct Patch {
     /// A later one has a larger number.
     pub number: u32,
+    /// Whether it only fits a program that has done nothing yet, and not one that runs.
+    pub needs_a_start: bool,
     /// What the linker calls that build.
     pub build: Vec<u8>,
     /// What it calls the one with the changes, which nobody gets. Its symbols have the names of these functions.
@@ -26,6 +28,8 @@ pub struct Patch {
 pub struct Root {
     pub name: String,
     pub function: u32,
+    /// Where the program has the one whose place it takes. It is 0 if that is not known.
+    pub place: u64,
 }
 
 /// A function that changed, or that leads to one: its instructions in pieces, and what some of them refer to.

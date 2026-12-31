@@ -725,6 +725,7 @@ dependencies = [
 name = "aratu-updates"
 version = "0.0.0-dev"
 dependencies = [
+ "aratu-android",
  "aratu-net",
  "aratu-patch",
  "aratu-ui",

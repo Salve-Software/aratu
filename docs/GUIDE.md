@@ -512,8 +512,8 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 An app hears of its own crashes at the next start, with `on_crash`: `aratu docs system`.
 
 An error that is out needs no new version in the stores. With the feature `updates` the app fetches what changed in
-its code from an address of yours, has it from its next start on, and goes back by itself if that breaks it. `aratu
-patch android` makes such an update: `aratu docs updates`.
+its code from an address of yours, has it from its next start on or at once, and goes back by itself if that breaks it.
+`aratu patch android` makes such an update: `aratu docs updates`.
 
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.

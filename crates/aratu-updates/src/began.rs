@@ -1,13 +1,13 @@
 //! How a process began, as the app of the store tells its update. The two can have another version of this crate each,
 //! and share nothing else of it: this has a name that stays, and numbers in an order that does.
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::{mem, ptr, slice};
 
 use aratu_patch::{Called, Loaded};
 
 pub(crate) const RUNS_AN_UPDATE: u64 = 1 << 63;
+pub(crate) const NEEDED_A_START: u64 = 1 << 59;
 const OF_THE_UPDATE: u64 = 1 << 63;
 
 #[unsafe(no_mangle)]
@@ -18,7 +18,7 @@ static ARATU_BEGAN: Began = Began {
     new_build: [const { AtomicU64::new(0) }; 2],
     _for_later_versions: [const { AtomicU64::new(0) }; 3],
 };
-static UPDATE: OnceLock<Loaded> = OnceLock::new();
+static UPDATE: AtomicPtr<Loaded> = AtomicPtr::new(ptr::null_mut());
 
 type Tell = unsafe extern "C" fn(calls: *mut u64, most: usize) -> usize;
 
@@ -59,8 +59,15 @@ pub(crate) fn note_program(program: *const u8) {
     ARATU_BEGAN.program.store(place, Ordering::Release);
 }
 
+pub(crate) fn update() -> Option<&'static Loaded> {
+    // SAFETY: it is null, or `note_update` put it there for good.
+    unsafe { UPDATE.load(Ordering::Acquire).as_ref() }
+}
+
+// The one before it stays, as threads can still be in its functions.
 pub(crate) fn note_update(update: Loaded) -> &'static Loaded {
-    let update = UPDATE.get_or_init(|| update);
+    let update = Box::leak(Box::new(update));
+    UPDATE.store(update, Ordering::Release);
     let (build, tell) = (update.new_build(), tell_calls as Tell as *const ());
     let [place, size] = &ARATU_BEGAN.new_build;
     place.store(build.as_ptr().expose_provenance() as u64, Ordering::Relaxed);
@@ -71,7 +78,7 @@ pub(crate) fn note_update(update: Loaded) -> &'static Loaded {
 }
 
 unsafe extern "C" fn tell_calls(calls: *mut u64, most: usize) -> usize {
-    let told = UPDATE.get().map(|update| update.calls(most));
+    let told = update().map(|update| update.calls(most));
     let told = told.unwrap_or_default();
     for (at, call) in told.iter().enumerate() {
         let number = match call {

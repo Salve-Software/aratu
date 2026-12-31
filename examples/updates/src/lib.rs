@@ -1,14 +1,15 @@
-//! An app that takes updates without a store: it says which one it runs with, and which one it has from its next start.
+//! An app that takes updates without a store: it says which one it runs with, which one waits, and takes that at once.
 
 #[cfg(test)]
 mod tests;
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{panic, process};
 
 use aratu::components::{Theme, body, button, caption, card, page};
 use aratu::system::persisted;
-use aratu::{Config, Element, Error, after, effect, signal, spawn, system, updates};
+use aratu::{Config, Element, Error, after, effect, saved, signal, spawn, system, updates};
 use serde::{Deserialize, Serialize};
 use support::Arguments;
 
@@ -21,6 +22,9 @@ const SOON: Duration = Duration::from_secs(1);
 const PANICS: &str = "It panics";
 const ENDS: &str = "It ends";
 const KEEPS_ANOTHER_FORM: &str = "It forgets";
+const TAKES_THE_NEXT: &str = "It hurries";
+
+static TIMES_OF_THIS_VERSION: AtomicU32 = AtomicU32::new(0);
 
 /// Runs the example with the options of a command line.
 pub fn run(arguments: Arguments) -> Result<(), Error> {
@@ -68,9 +72,18 @@ fn count_this_start() -> u32 {
     starts.get_untracked()
 }
 
+fn count_since_it_opened() -> [u32; 2] {
+    let times = saved("times", 0);
+    times.update(|times| *times += 1);
+    let of_this_version = TIMES_OF_THIS_VERSION.fetch_add(1, Ordering::Relaxed) + 1;
+    [times.get_untracked(), of_this_version]
+}
+
 fn app() -> Element {
     let asked = signal(None);
     let starts = format!("It was opened {} times.", count_this_start());
+    let [times, of_this_version] = count_since_it_opened();
+    println!("begins for time {times} since it opened, and {of_this_version} of this version");
     let look = move || {
         spawn(async move { asked.set(Some(updates::look().await)) });
     };
@@ -81,12 +94,15 @@ fn app() -> Element {
     if SAID == ENDS {
         after(SOON, || break_down());
     }
+    if SAID == TAKES_THE_NEXT {
+        effect(|| updates::waiting().is_some() && updates::apply_now());
+    }
     let runs = || match updates::running() {
         Some(number) => format!("This is update {number}."),
         None => "This is the app as the store gave it out.".into(),
     };
     let waits = || match updates::waiting() {
-        Some(number) => format!("Update {number} is there from the next start on."),
+        Some(number) => format!("Update {number} is there from the next start on, or now."),
         None => "Nothing newer is there.".into(),
     };
     let answered = move || match asked.get() {
@@ -102,6 +118,11 @@ fn app() -> Element {
         )
         .child(card().child(body(waits)).child(caption(answered)))
         .child(button("Look now").on_tap(look))
+        .child(
+            button("Take it now")
+                .on_tap(updates::apply_now)
+                .disabled(|| updates::waiting().is_none()),
+        )
         .into()
 }
 
