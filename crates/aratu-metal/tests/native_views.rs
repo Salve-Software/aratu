@@ -7,7 +7,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 10] = [
+    let cases: [(&str, fn()); 12] = [
         (
             "a_native_view_is_over_its_layer_and_under_the_next",
             mac::a_native_view_is_over_its_layer_and_under_the_next,
@@ -37,6 +37,14 @@ fn main() {
             mac::a_native_view_that_leaves_shows_what_was_under_it,
         ),
         (
+            "what_comes_after_a_native_view_left_is_where_the_scene_has_it",
+            mac::what_comes_after_a_native_view_left_is_where_the_scene_has_it,
+        ),
+        (
+            "a_mask_in_another_one_over_a_native_view_is_where_the_scene_has_it",
+            mac::a_mask_in_another_one_over_a_native_view_is_where_the_scene_has_it,
+        ),
+        (
             "a_material_is_as_large_and_as_round_as_its_box",
             mac::a_material_is_as_large_and_as_round_as_its_box,
         ),
@@ -61,7 +69,8 @@ mod mac {
 
     use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
     use aratu_scene::{
-        Clip, GlassGroup, LayerId, Material, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Transform,
+        Clip, GlassGroup, LayerId, MaskPart, Masking, Material, QuadId, QuadStyle, Radii, Rect,
+        Rgba, Scene, Transform,
     };
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -147,6 +156,46 @@ mod mac {
         );
         set.scene[set.middle].quads.remove(own);
         assert_eq!(set.colors([[9, 9], [11, 11]]), [RED, GREEN]);
+    }
+
+    pub(crate) fn what_comes_after_a_native_view_left_is_where_the_scene_has_it() {
+        let mut set = Set::new();
+        let place = Rect::new(25.0, 25.0, 10.0, 10.0);
+        let page = set.scene.order()[0];
+        let bar = set.scene.insert_layer(Some(page));
+        set.scene[bar].quads.insert(place, QuadStyle::fill(GREEN));
+        assert_eq!(set.colors([[27, 27]]), [BLUE], "what is over the view");
+
+        let page_over_it = set.scene.order()[2..].to_vec();
+        for layer in page_over_it {
+            set.scene.remove_layer(layer);
+        }
+        set.stage.set_native_view(5, None);
+        assert_eq!(set.colors([[27, 27]]), [GREEN], "the view left");
+
+        let row = set.scene.insert_layer(Some(page));
+        set.scene[row].quads.insert(place, QuadStyle::fill(BLUE));
+        assert_eq!(set.colors([[27, 27]]), [GREEN], "a row is under the bar");
+    }
+
+    pub(crate) fn a_mask_in_another_one_over_a_native_view_is_where_the_scene_has_it() {
+        let mut set = Set::new();
+        let mut around = None;
+        for color in [RED, GREEN] {
+            let [base, content] = [(); 2].map(|()| set.scene.push_layer());
+            for (layer, is_shape) in [(base, true), (content, false)] {
+                let within = Some(MaskPart { base, is_shape });
+                let around = around.filter(|_| is_shape);
+                let place = Rect::new(25.0, 25.0, 10.0, 10.0);
+                set.scene[layer].quads.insert(place, QuadStyle::fill(color));
+                set.scene.set_masking(layer, Masking { within, around });
+            }
+            let is_shape = false;
+            around = Some(MaskPart { base, is_shape });
+        }
+        assert_eq!(set.colors([[11, 11], [27, 27]]), [GREEN, GREEN]);
+        set.stage.set_native_view(5, None);
+        assert_eq!(set.colors([[11, 11], [27, 27]]), [RED, GREEN]);
     }
 
     pub(crate) fn a_native_view_goes_where_its_layer_goes() {
