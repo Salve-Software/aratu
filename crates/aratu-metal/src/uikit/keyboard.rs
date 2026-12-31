@@ -87,6 +87,10 @@ pub(super) fn keyboard_moves(duration: f64) {
     if !view.ivars().has_dragger.replace(true) {
         add_dragger(&view);
     }
+    let is_at_once = duration == 0.0;
+    if is_at_once {
+        view.lay_out_guide();
+    }
     if let Some([_, covered]) = view.probe_heights() {
         view.keyboard_told(covered);
     }
@@ -156,6 +160,11 @@ impl AratuView {
             self.ivars().probe.replace(Some(probe));
             let _: () = msg_send![self, layoutIfNeeded];
         }
+    }
+
+    fn lay_out_guide(&self) {
+        // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
+        unsafe { msg_send![self, layoutIfNeeded] }
     }
 
     fn animate_with_keyboard(&self) -> bool {
