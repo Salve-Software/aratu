@@ -27,6 +27,40 @@ pub(super) fn for_vectors() -> impl Iterator<Item = u32> {
     all.iter().copied()
 }
 
+// `ld1` to `ld4` and `st1` to `st4`, of all lanes and of one, with an address that stays or moves on.
+pub(super) fn for_lanes() -> impl Iterator<Item = u32> {
+    const SHAPES: [u32; 7] = [0b0000, 0b0010, 0b0100, 0b0110, 0b0111, 0b1000, 0b1010];
+    const IN_TURNS: [u32; 3] = [0b0000, 0b0100, 0b1000];
+    let ways = [0, 1 << 23 | M, 1 << 23 | 31 << 16];
+    let either = |bit: u32| [0, 1 << bit];
+    let shapes = SHAPES.into_iter().flat_map(|shape| {
+        let is_known = move |size: &u32| *size != 3 || !IN_TURNS.contains(&shape);
+        let whole = (0..4).map(|size| 1 << 30 | size << 10);
+        let half = (0..4).filter(is_known).map(|size| size << 10);
+        whole
+            .chain(half)
+            .map(move |size| 0x0c00_0000 | size | shape << 12)
+    });
+    let ones = (0..16_u32).flat_map(|place| {
+        let place = (place >> 3) << 30 | (place & 7) << 10;
+        let bytes = Some(0);
+        let pairs = (place & 1 << 10 == 0).then_some(1 << 14);
+        let singles = (place & 3 << 10 == 0).then_some(2 << 14);
+        let doubles = (place & 7 << 10 == 1 << 10).then_some(2 << 14);
+        let sizes = [bytes, pairs, singles, doubles].into_iter().flatten();
+        sizes.map(move |size| 0x0d00_0000 | place | size)
+    });
+    let of_one = ones.chain((0..8).map(|size| 0x0d40_c000 | (size >> 2) << 30 | (size & 3) << 10));
+    let together = move |word| {
+        either(13)
+            .into_iter()
+            .flat_map(move |two| either(21).map(|one| word | one | two))
+    };
+    let all = shapes.chain(of_one.flat_map(together));
+    all.flat_map(move |word| either(22).map(|load| word | load))
+        .flat_map(move |word| ways.map(|way| word | way | N | D))
+}
+
 // The interpreter does these by itself, so each number is tried.
 pub(super) fn with_numbers_for_vectors() -> impl Iterator<Item = u32> {
     let halves =

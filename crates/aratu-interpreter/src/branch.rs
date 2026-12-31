@@ -17,12 +17,31 @@ const THREAD_TO_READ: u32 = 0xd53b_d060;
 const FLAGS_READ: u32 = 0xd53b_4200;
 const FLAGS_WRITTEN: u32 = 0xd51b_4200;
 
-fn jump(_: &mut Cpu, at: At) -> At {
-    at.away(at.op().number)
+const JUMPS: [Run; 16] = [
+    jump_if::<0>,
+    jump_if::<1>,
+    jump_if::<2>,
+    jump_if::<3>,
+    jump_if::<4>,
+    jump_if::<5>,
+    jump_if::<6>,
+    jump_if::<7>,
+    jump_if::<8>,
+    jump_if::<9>,
+    jump_if::<10>,
+    jump_if::<11>,
+    jump_if::<12>,
+    jump_if::<13>,
+    jump_if::<14>,
+    jump_if::<15>,
+];
+
+fn jump(cpu: &mut Cpu, at: At) -> At {
+    go(cpu, at, true)
 }
 
-fn jump_if(cpu: &mut Cpu, at: At) -> At {
-    leads(at, cpu.flags.hold(at.op().a))
+fn jump_if<const CONDITION: usize>(cpu: &mut Cpu, at: At) -> At {
+    go(cpu, at, cpu.flags.has::<CONDITION>())
 }
 
 fn jump_if_zero<const IS_WIDE: bool, const IS_ZERO: bool>(cpu: &mut Cpu, at: At) -> At {
@@ -32,21 +51,20 @@ fn jump_if_zero<const IS_WIDE: bool, const IS_ZERO: bool>(cpu: &mut Cpu, at: At)
     } else {
         value as u32 == 0
     };
-    leads(at, is_zero == IS_ZERO)
+    go(cpu, at, is_zero == IS_ZERO)
 }
 
 fn jump_if_bit<const IS_SET: bool>(cpu: &mut Cpu, at: At) -> At {
     let op = at.op();
-    leads(at, (cpu.x(op.n) >> op.shift & 1 == 1) == IS_SET)
+    go(cpu, at, (cpu.x(op.n) >> op.shift & 1 == 1) == IS_SET)
 }
 
 #[inline]
-fn leads(at: At, is_taken: bool) -> At {
-    if is_taken {
-        at.away(at.op().number)
-    } else {
-        at.next()
-    }
+fn go(cpu: &mut Cpu, at: At, is_taken: bool) -> At {
+    let away = at.op().number;
+    let to = if is_taken { at.away(away) } else { at.next() };
+    let is_back = to.address() <= at.address();
+    if is_back { to } else { to.go_on(cpu) }
 }
 
 fn call(cpu: &mut Cpu, at: At) -> At {
@@ -154,9 +172,7 @@ pub(crate) fn decode(word: Word, here: Here) -> Option<Op> {
         return on_register(word, here);
     }
     if word.bits(31, 24) == 0b0101_0100 && !word.has(4) {
-        let mut op = inside(jump_if, word.signed(23, 5), here)?;
-        op.a = word.bits(3, 0) as u8;
-        return Some(op);
+        return inside(JUMPS[word.bits(3, 0) as usize], word.signed(23, 5), here);
     }
     if word.bits(31, 24) == 0b1101_0110 {
         return to_register(word, here);

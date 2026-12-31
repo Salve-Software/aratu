@@ -16,6 +16,82 @@ fn hash(value: impl Hash) -> u64 {
 }
 
 #[inline(never)]
+pub(super) fn numbers(seed: u64) -> u64 {
+    let mut state = seed | 1;
+    let mut sum = 0_u64;
+    for index in 0..100_000_u64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        if state.is_multiple_of(4) {
+            sum = sum.wrapping_add(state >> 5);
+        } else {
+            sum ^= index;
+        }
+    }
+    sum
+}
+
+#[inline(never)]
+pub(super) fn sorting(seed: u64) -> u64 {
+    let mut state = seed | 1;
+    let mut all: Vec<u32> = (0..2_000)
+        .map(|_| {
+            state = state.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            (state >> 33) as u32
+        })
+        .collect();
+    all.sort_unstable();
+    hash(all)
+}
+
+struct Child {
+    size: [f32; 2],
+    grow: f32,
+    is_hidden: bool,
+    badge: Option<u32>,
+}
+
+#[inline(never)]
+pub(super) fn rows(seed: u64) -> u64 {
+    const WIDTH: f32 = 390.0;
+    const GAP: f32 = 8.0;
+    let child = |index: u32| {
+        let part = seed.rotate_left(index % 60) >> 5;
+        Child {
+            size: [(part % 90) as f32, (part % 31) as f32 + 4.0],
+            grow: (index % 3) as f32,
+            is_hidden: index.is_multiple_of(13),
+            badge: index.is_multiple_of(5).then_some(index),
+        }
+    };
+    let children: Vec<Child> = (0..400).map(child).collect();
+    let mut places = Vec::new();
+    let mut top = 0.0;
+    for row in children.chunks(7) {
+        let shown = || row.iter().filter(|child| !child.is_hidden);
+        let taken: f32 = shown().map(|child| child.size[0] + GAP).sum();
+        let grow: f32 = shown().map(|child| child.grow).sum();
+        let left = (WIDTH - taken).max(0.0);
+        let (mut x, mut tallest) = (0.0, 0.0_f32);
+        for child in shown() {
+            let [width, height] = child.size;
+            let width = width
+                + if grow > 0.0 {
+                    left * child.grow / grow
+                } else {
+                    0.0
+                };
+            places.push([x, top, width, height].map(f32::to_bits));
+            x += width + GAP;
+            tallest = tallest.max(height + if child.badge.is_some() { 12.0 } else { 0.0 });
+        }
+        top += tallest;
+    }
+    hash(places)
+}
+
+#[inline(never)]
 pub(super) fn texts(seed: u64) -> u64 {
     let mut lines: Vec<String> = (0..200_u64)
         .map(|index| {

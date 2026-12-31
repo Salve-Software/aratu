@@ -43,6 +43,17 @@ impl At {
         Self(self.0.wrapping_add(1))
     }
 
+    // Each operation goes to the next one itself. Only a jump back comes to `run` again, so that no loop can fill the
+    // stack, whatever the compiler makes of an operation.
+    #[inline]
+    pub(crate) fn go_on(self, cpu: &mut Cpu) -> Self {
+        if cfg!(last_calls_are_jumps) {
+            (self.op().run)(cpu, self)
+        } else {
+            self
+        }
+    }
+
     pub(crate) fn away(self, by: u64) -> Self {
         Self(self.0.wrapping_offset(by as isize))
     }
@@ -69,13 +80,27 @@ impl Op {
 
 pub(crate) fn straight<F: Fn(&mut Cpu, &Op) + Copy + 'static>(_: F) -> Run {
     fn run<F: Fn(&mut Cpu, &Op)>(cpu: &mut Cpu, at: At) -> At {
-        const { assert!(size_of::<F>() == 0, "a function that keeps nothing") };
-        // SAFETY: a function that keeps nothing has no bytes.
-        let does: F = unsafe { std::mem::zeroed() };
-        does(cpu, at.op());
+        does::<F>(cpu, at.op());
+        at.next().go_on(cpu)
+    }
+    run::<F>
+}
+
+// For a function with something in memory of its own: the compiler keeps the stack for that until the call after it ends.
+pub(crate) fn and_back<F: Fn(&mut Cpu, &Op) + Copy + 'static>(_: F) -> Run {
+    fn run<F: Fn(&mut Cpu, &Op)>(cpu: &mut Cpu, at: At) -> At {
+        does::<F>(cpu, at.op());
         at.next()
     }
     run::<F>
+}
+
+#[inline]
+fn does<F: Fn(&mut Cpu, &Op)>(cpu: &mut Cpu, op: &Op) {
+    const { assert!(size_of::<F>() == 0, "a function that keeps nothing") };
+    // SAFETY: a function that keeps nothing has no bytes.
+    let does: F = unsafe { std::mem::zeroed() };
+    does(cpu, op);
 }
 
 #[derive(Clone, Copy, Debug)]

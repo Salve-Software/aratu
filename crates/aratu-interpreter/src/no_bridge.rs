@@ -1,6 +1,6 @@
 //! Another processor cannot call these functions: there a program is only looked at.
 
-use crate::cpu::Cpu;
+use crate::cpu::{Cpu, Flags};
 use crate::op::At;
 use crate::program::Slot;
 
@@ -25,6 +25,10 @@ pub(crate) fn function_behind(_: u64) -> Option<At> {
 }
 
 pub(crate) fn leave(_: &mut Cpu, _: At, _: u64) {
+    unreachable!("a program begins only on its own processor")
+}
+
+pub(crate) fn sum<const IS_WIDE: bool>(_: u64, _: u64, _: bool) -> (u64, Flags) {
     unreachable!("a program begins only on its own processor")
 }
 

@@ -1,12 +1,14 @@
 //! Bytes that are looked up in other vectors, and bytes taken from the middle of two.
 
 use crate::cpu::Cpu;
-use crate::op::{Op, Word, straight};
+use crate::op::{Op, Word, and_back, straight};
 
 fn look_up<const KEEPS: bool>(cpu: &mut Cpu, op: &Op) {
-    let bytes: Vec<u8> = (0..op.a)
-        .flat_map(|next| cpu.v(op.n + next).to_le_bytes())
-        .collect();
+    let mut vectors = [[0; 16]; 4];
+    for (next, vector) in (0..op.a).zip(&mut vectors) {
+        *vector = cpu.v(op.n + next).to_le_bytes();
+    }
+    let bytes = &vectors.as_flattened()[..16 * usize::from(op.a)];
     let (wanted, old) = (cpu.v(op.m).to_le_bytes(), cpu.v(op.d).to_le_bytes());
     let mut found = [0; 16];
     for (place, byte) in found.iter_mut().enumerate().take(op.shift.into()) {
@@ -57,9 +59,9 @@ pub(super) fn decode(word: Word) -> Option<Op> {
     op.a = word.bits(14, 13) as u8 + 1;
     op.shift = if is_whole { 16 } else { 8 };
     op.run = if word.has(12) {
-        straight(look_up::<true>)
+        and_back(look_up::<true>)
     } else {
-        straight(look_up::<false>)
+        and_back(look_up::<false>)
     };
     Some(op)
 }

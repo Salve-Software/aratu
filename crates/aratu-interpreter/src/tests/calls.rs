@@ -8,24 +8,32 @@ use object::{Object, ObjectSection, ObjectSymbol, SectionKind};
 
 use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
-use crate::bridge::room::count_of_segments;
+use crate::bridge::room::{count_of_segments, fill_with_anything};
 use crate::op::Word;
 use crate::program::{Called, Function, Functions, Piece, Place, Program, Reference, Way};
 
 const SEEDS: [u64; 4] = [1, 0x9e37_79b9_7f4a_7c15, u64::MAX, 0x0123_4567_89ab_cdef];
 const DEPTH: u64 = 3_000;
 
+fn this_program() -> Vec<u8> {
+    fs::read(env::current_exe().expect("this program")).expect("its file")
+}
+
+fn known_place(object: &object::File<'_>) -> u64 {
+    let is_known = |symbol: &object::Symbol<'_, '_>| {
+        let name = symbol.name().unwrap_or_default();
+        name.trim_start_matches('_') == PLACE_IN_CODE
+    };
+    let known = object.symbols().find(is_known);
+    known.expect("a place in the code").address()
+}
+
 pub(super) fn functions() -> &'static BTreeMap<u64, usize> {
     static FUNCTIONS: OnceLock<BTreeMap<u64, usize>> = OnceLock::new();
     FUNCTIONS.get_or_init(|| {
-        let file = fs::read(env::current_exe().expect("this program")).expect("its file");
+        let file = this_program();
         let object = object::File::parse(&*file).expect("a program");
-        let is_known = |symbol: &object::Symbol<'_, '_>| {
-            let name = symbol.name().unwrap_or_default();
-            name.trim_start_matches('_') == PLACE_IN_CODE
-        };
-        let known = object.symbols().find(is_known);
-        let known = known.expect("a place in the code").address();
+        let known = known_place(&object);
         let has_it = |section: &object::Section<'_, '_>| {
             let is_inside =
                 (section.address()..section.address() + section.size()).contains(&known);
@@ -60,7 +68,7 @@ fn leads_to(word: Word, at: u64) -> Option<u64> {
 
 // What the program has says itself where it leads, but for calls of what is copied too.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum From {
+pub(super) enum From {
     Elsewhere,
     TheProgram,
 }
@@ -174,7 +182,7 @@ impl Copied {
     }
 }
 
-fn as_data(sample: fn(u64) -> u64, from: From) -> fn(u64) -> u64 {
+pub(super) fn as_data(sample: fn(u64) -> u64, from: From) -> fn(u64) -> u64 {
     let entry = Copied::new(sample as *const () as u64, from).entry();
     // SAFETY: the entry is called as the sample is.
     unsafe { std::mem::transmute::<u64, fn(u64) -> u64>(entry) }
@@ -187,6 +195,37 @@ fn assert_same(sample: fn(u64) -> u64) {
             assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
         }
     }
+}
+
+// One that calls the next instead of jumping to it has to come back, and has something on the stack until then.
+#[cfg(last_calls_are_jumps)]
+#[test]
+fn an_operation_that_goes_on_never_comes_back() {
+    const RETURN: u32 = 0xd65f_03c0;
+    let file = this_program();
+    let object = object::File::parse(&*file).expect("a program");
+    let slide = place_in_code().wrapping_sub(known_place(&object));
+    let goes_on = |name: &&str| name.contains("8straight3run");
+    let all: Vec<(&str, u64)> = object
+        .symbols()
+        .filter_map(|symbol| {
+            Some((
+                symbol.name().ok().filter(goes_on)?,
+                symbol.address() + slide,
+            ))
+        })
+        .collect();
+    assert!(all.len() > 200, "{} operations", all.len());
+    let comes_back = |(_, start): &&(&str, u64)| words(*start).contains(&RETURN);
+    let wrong: Vec<_> = all.iter().filter(comes_back).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn numbers_and_rows_come_to_the_same() {
+    assert_same(samples::numbers);
+    assert_same(samples::sorting);
+    assert_same(samples::rows);
 }
 
 #[test]
@@ -202,6 +241,25 @@ fn maps_have_the_same_in_them() {
 #[test]
 fn floats_have_the_same_bits() {
     assert_same(samples::floats);
+}
+
+#[test]
+fn a_call_begins_right_whatever_was_in_its_room() {
+    let samples = [
+        samples::rows,
+        samples::texts,
+        samples::maps,
+        samples::floats,
+        samples::arguments,
+    ];
+    for sample in samples {
+        let as_data = as_data(sample, From::TheProgram);
+        as_data(1);
+        for seed in SEEDS {
+            fill_with_anything();
+            assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
+        }
+    }
 }
 
 #[test]
@@ -299,7 +357,7 @@ fn a_thread_tells_its_calls_also_those_of_functions_that_came_as_data() {
     let [expected, told] = [samples::through_a_harbor, as_data].map(told_by);
     assert_eq!([expected.len(), told.len()], [2, 2]);
     for (expected, told) in expected.iter().zip(&told) {
-        assert_eq!(told[..5], expected[..5], "up to who calls the sample");
+        assert_eq!(told[..4], expected[..4], "up to who calls the sample");
         assert_eq!(
             told.len(),
             expected.len(),

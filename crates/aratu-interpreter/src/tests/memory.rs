@@ -34,6 +34,7 @@ fn is_prefetch(word: Word) -> bool {
 fn memory_is_read_and_written_as_by_the_processor() {
     let words: BTreeSet<u32> = every::of_this_program()
         .filter(|word| is_memory(Word(*word)))
+        .chain(every::for_lanes())
         .collect();
     assert!(words.len() > 5_000, "{} instructions", words.len());
     let processor = Processor::new();

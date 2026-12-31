@@ -10,7 +10,7 @@ use crate::op::{Op, Run, Word, straight};
 // A store that looks for others is made if the value is there that the load before it read.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Watched {
-    at: Option<u64>,
+    at: u64,
     value: u64,
 }
 
@@ -53,17 +53,14 @@ fn load_watching<T: Shared>(cpu: &mut Cpu, op: &Op) {
     let at = cpu.x(op.n);
     let value = read::<T>(at).widen();
     fence(SeqCst);
-    cpu.watched = Watched {
-        at: Some(at),
-        value,
-    };
+    cpu.watched = Watched { at, value };
     cpu.set(op.d, value);
 }
 
 fn store_if_watched<T: Shared>(cpu: &mut Cpu, op: &Op) {
     let at = cpu.x(op.n);
     let watched = std::mem::take(&mut cpu.watched);
-    let is_there = watched.at == Some(at) && T::exchange(at, watched.value, cpu.x(op.d));
+    let is_there = watched.at == at && T::exchange(at, watched.value, cpu.x(op.d));
     cpu.set(op.m, u64::from(!is_there));
 }
 

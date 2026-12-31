@@ -103,7 +103,7 @@ impl Room {
         // SAFETY: only this thread has them, and nothing else of it is with them now.
         let segments = unsafe { &mut *self.segments.get() };
         if number == segments.len() {
-            segments.push(Box::new_uninit_slice(SEGMENT / size_of::<u128>()));
+            segments.push(Box::new_zeroed_slice(SEGMENT / size_of::<u128>()));
         }
         let segment = segments[number].as_ptr_range();
         self.bottom.set(segment.start as u64);
@@ -136,6 +136,15 @@ unsafe extern "C" fn free(segments: *mut c_void) {
     });
     // SAFETY: `begin` made them, and nobody runs in them at the end of the thread.
     drop(unsafe { Box::from_raw(segments.cast::<Segments>()) });
+}
+
+#[cfg(test)]
+pub(crate) fn fill_with_anything() {
+    ROOM.with(|room| {
+        let (bottom, top) = (room.bottom.get(), room.top.get());
+        // SAFETY: only this thread has it, and nobody runs in what is below the top.
+        unsafe { ptr::write_bytes(bottom as *mut u8, 0xa5, (top - bottom) as usize) };
+    });
 }
 
 #[cfg(test)]

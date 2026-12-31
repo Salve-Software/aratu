@@ -1,7 +1,12 @@
 //! Instructions on registers alone.
 
-use crate::cpu::{Cpu, Flags, flags_of_logic, read_from, sum, written_to};
+use std::hint::select_unpredictable;
+
+use crate::bridge::sum;
+use crate::cpu::{Cpu, Flags, read_from, written_to};
 use crate::op::{Op, Run, Word, straight};
+
+const NO_SHIFT: u8 = 4;
 
 fn add<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     cpu.put::<IS_WIDE>(op.d, cpu.x(op.n).wrapping_add(cpu.x(op.m)));
@@ -17,65 +22,68 @@ fn compare<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     cpu.flags = flags;
 }
 
-fn add_shifted<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
-    let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, op.number != 0);
-    cpu.set(op.d, value);
+#[inline]
+fn add_to<const IS_WIDE: bool, const HAS_FLAGS: bool>(
+    cpu: &mut Cpu,
+    op: &Op,
+    with: u64,
+    carry: bool,
+) {
+    let value = cpu.x(op.n);
     if HAS_FLAGS {
+        let (value, flags) = sum::<IS_WIDE>(value, with, carry);
+        cpu.set(op.d, value);
         cpu.flags = flags;
+    } else {
+        let value = value.wrapping_add(with).wrapping_add(carry.into());
+        cpu.put::<IS_WIDE>(op.d, value);
     }
+}
+
+fn add_shifted<const IS_WIDE: bool, const KIND: u8, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
+    let with = shifted::<IS_WIDE, KIND>(cpu.x(op.m), op) ^ op.number;
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, op.number != 0);
 }
 
 fn add_extended<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
     let with = extended(cpu.x(op.m), op.kind) << op.shift ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, op.number != 0);
-    cpu.set(op.d, value);
-    if HAS_FLAGS {
-        cpu.flags = flags;
-    }
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, op.number != 0);
 }
 
 fn add_with_carry<const IS_WIDE: bool, const HAS_FLAGS: bool>(cpu: &mut Cpu, op: &Op) {
     let with = cpu.x(op.m) ^ op.number;
-    let (value, flags) = sum::<IS_WIDE>(cpu.x(op.n), with, cpu.flags.has_carry());
-    cpu.set(op.d, value);
-    if HAS_FLAGS {
-        cpu.flags = flags;
-    }
+    add_to::<IS_WIDE, HAS_FLAGS>(cpu, op, with, cpu.flags.has_carry());
 }
 
 fn copy<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
     cpu.put::<IS_WIDE>(op.d, cpu.x(op.m));
 }
 
-fn and<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
-    let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
+fn and<const IS_WIDE: bool, const KIND: u8>(cpu: &mut Cpu, op: &Op) {
+    let with = shifted::<IS_WIDE, KIND>(cpu.x(op.m), op) ^ op.number;
     cpu.put::<IS_WIDE>(op.d, cpu.x(op.n) & with);
 }
 
-fn and_with_flags<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
-    let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
+fn and_with_flags<const IS_WIDE: bool, const KIND: u8>(cpu: &mut Cpu, op: &Op) {
+    let with = shifted::<IS_WIDE, KIND>(cpu.x(op.m), op) ^ op.number;
     let value = cpu.x(op.n) & with;
     cpu.put::<IS_WIDE>(op.d, value);
-    cpu.flags = flags_of_logic::<IS_WIDE>(cpu_width::<IS_WIDE>(value));
+    cpu.flags = sum::<IS_WIDE>(value, 0, false).1;
 }
 
-fn or<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
-    let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
+fn or<const IS_WIDE: bool, const KIND: u8>(cpu: &mut Cpu, op: &Op) {
+    let with = shifted::<IS_WIDE, KIND>(cpu.x(op.m), op) ^ op.number;
     cpu.put::<IS_WIDE>(op.d, cpu.x(op.n) | with);
 }
 
-fn exclusive_or<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
-    let with = shifted::<IS_WIDE>(cpu.x(op.m), op) ^ op.number;
+fn exclusive_or<const IS_WIDE: bool, const KIND: u8>(cpu: &mut Cpu, op: &Op) {
+    let with = shifted::<IS_WIDE, KIND>(cpu.x(op.m), op) ^ op.number;
     cpu.put::<IS_WIDE>(op.d, cpu.x(op.n) ^ with);
 }
 
 fn select<const IS_WIDE: bool, const ADDS: bool>(cpu: &mut Cpu, op: &Op) {
-    let value = if cpu.flags.hold(op.a) {
-        cpu.x(op.n)
-    } else {
-        (cpu.x(op.m) ^ op.number).wrapping_add(ADDS.into())
-    };
+    let other = (cpu.x(op.m) ^ op.number).wrapping_add(ADDS.into());
+    let value = select_unpredictable(cpu.flags.hold(op.a), cpu.x(op.n), other);
     cpu.put::<IS_WIDE>(op.d, value);
 }
 
@@ -270,18 +278,31 @@ pub(crate) fn decode(word: Word) -> Option<Op> {
     Some(op)
 }
 
+macro_rules! by_kind {
+    ($word:expr, $does:ident $(, $more:literal)?) => {
+        match $word.bits(23, 22) {
+            _ if $word.bits(15, 10) == 0 => {
+                $word.of_width($does::<true, NO_SHIFT $(, $more)?>, $does::<false, NO_SHIFT $(, $more)?>)
+            }
+            0 => $word.of_width($does::<true, 0 $(, $more)?>, $does::<false, 0 $(, $more)?>),
+            1 => $word.of_width($does::<true, 1 $(, $more)?>, $does::<false, 1 $(, $more)?>),
+            2 => $word.of_width($does::<true, 2 $(, $more)?>, $does::<false, 2 $(, $more)?>),
+            _ => $word.of_width($does::<true, 3 $(, $more)?>, $does::<false, 3 $(, $more)?>),
+        }
+    };
+}
+
 fn logic(word: Word, mut op: Op) -> Op {
     let kind = word.bits(30, 29);
     let is_copy = word.n() == 31 && word.bits(15, 10) == 0 && !word.has(21);
     op.shift = word.bits(15, 10) as u8;
-    op.kind = word.bits(23, 22) as u8;
     op.number = if word.has(21) { u64::MAX } else { 0 };
     op.run = match kind {
         1 if is_copy => word.of_width(copy::<true>, copy::<false>),
-        0 => word.of_width(and::<true>, and::<false>),
-        1 => word.of_width(or::<true>, or::<false>),
-        2 => word.of_width(exclusive_or::<true>, exclusive_or::<false>),
-        _ => word.of_width(and_with_flags::<true>, and_with_flags::<false>),
+        0 => by_kind!(word, and),
+        1 => by_kind!(word, or),
+        2 => by_kind!(word, exclusive_or),
+        _ => by_kind!(word, and_with_flags),
     };
     op
 }
@@ -309,13 +330,12 @@ fn addition(word: Word, mut op: Op) -> Op {
     let (is_less, has_flags) = (word.has(30), word.has(29));
     op.number = if is_less { u64::MAX } else { 0 };
     op.shift = word.bits(15, 10) as u8;
-    op.kind = word.bits(23, 22) as u8;
     op.run = match (op.shift, is_less, has_flags) {
         (0, false, false) => word.of_width(add::<true>, add::<false>),
         (0, true, false) => word.of_width(subtract::<true>, subtract::<false>),
         (0, true, true) => word.of_width(compare::<true>, compare::<false>),
-        (_, _, true) => word.of_width(add_shifted::<true, true>, add_shifted::<false, true>),
-        (_, _, false) => word.of_width(add_shifted::<true, false>, add_shifted::<false, false>),
+        (_, _, true) => by_kind!(word, add_shifted, true),
+        (_, _, false) => by_kind!(word, add_shifted, false),
     };
     op
 }
@@ -391,13 +411,13 @@ fn cpu_width<const IS_WIDE: bool>(value: u64) -> u64 {
 }
 
 #[inline]
-fn shifted<const IS_WIDE: bool>(value: u64, op: &Op) -> u64 {
+fn shifted<const IS_WIDE: bool, const KIND: u8>(value: u64, op: &Op) -> u64 {
     let by = u32::from(op.shift);
-    if by == 0 {
+    if KIND == NO_SHIFT {
         return value;
     }
     if IS_WIDE {
-        return match op.kind {
+        return match KIND {
             0 => value << by,
             1 => value >> by,
             2 => (value as i64 >> by) as u64,
@@ -405,12 +425,16 @@ fn shifted<const IS_WIDE: bool>(value: u64, op: &Op) -> u64 {
         };
     }
     let value = value as u32;
-    u64::from(match op.kind {
+    u64::from(match KIND {
         0 => value << by,
         1 => value >> by,
         2 => (value as i32 >> by) as u32,
         _ => value.rotate_right(by),
     })
+}
+
+pub(crate) fn is_whole(kind: u8) -> bool {
+    kind % 4 == 3
 }
 
 #[inline]

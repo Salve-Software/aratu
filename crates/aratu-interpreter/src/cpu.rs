@@ -61,27 +61,20 @@ impl Cpu {
     pub(crate) const OWN_STACK: usize = offset_of!(Self, own_stack);
     pub(crate) const ROOM: usize = offset_of!(Self, room);
 
-    pub(crate) fn new(room: *const Room) -> Self {
-        Self {
-            x: [0; 64],
-            v: [0; 32],
-            flags: Flags::default(),
-            own_stack: 0,
-            room,
-            end: [0; 2],
-            left: 0,
-            watched: Watched::default(),
-        }
+    // A register that a function is given nothing in has what was there before, and no right function reads that.
+    pub(crate) fn begin(&mut self, room: *const Room) {
+        self.set(ZERO, 0);
+        self.room = room;
+        self.watched = Watched::default();
+    }
+
+    pub(crate) fn room(&self) -> *const Room {
+        self.room
     }
 }
 
 impl Flags {
     const CARRY: u64 = 1 << 29;
-
-    pub(crate) fn new([is_negative, is_zero, has_carry, overflows]: [bool; 4]) -> Self {
-        let bits = u64::from(is_negative) << 3 | u64::from(is_zero) << 2;
-        Self::from_bits(bits | u64::from(has_carry) << 1 | u64::from(overflows))
-    }
 
     pub(crate) fn from_bits(bits: u64) -> Self {
         Self(bits << 28)
@@ -92,32 +85,17 @@ impl Flags {
         HOLDS[usize::from(condition) % 16] >> (self.0 >> 28 & 15) & 1 == 1
     }
 
+    #[inline]
+    pub(crate) fn has<const CONDITION: usize>(self) -> bool {
+        holds(
+            CONDITION,
+            [31, 30, 29, 28].map(|bit| self.0 >> bit & 1 == 1),
+        )
+    }
+
     pub(crate) fn has_carry(self) -> bool {
         self.0 & Self::CARRY != 0
     }
-}
-
-// A difference is the sum with all bits of `b` turned, and a carry.
-#[inline]
-pub(crate) fn sum<const IS_WIDE: bool>(a: u64, b: u64, carry: bool) -> (u64, Flags) {
-    if IS_WIDE {
-        let (sum, first) = a.overflowing_add(b);
-        let (sum, second) = sum.overflowing_add(carry.into());
-        let overflows = ((a ^ sum) & (b ^ sum)) >> 63 == 1;
-        let flags = Flags::new([sum >> 63 == 1, sum == 0, first || second, overflows]);
-        return (sum, flags);
-    }
-    let [a, b] = [a & LOW_HALF, b & LOW_HALF];
-    let whole = a + b + u64::from(carry);
-    let sum = whole & LOW_HALF;
-    let overflows = ((a ^ sum) & (b ^ sum)) >> 31 == 1;
-    let flags = Flags::new([sum >> 31 == 1, sum == 0, whole > LOW_HALF, overflows]);
-    (sum, flags)
-}
-
-pub(crate) fn flags_of_logic<const IS_WIDE: bool>(value: u64) -> Flags {
-    let sign = if IS_WIDE { 63 } else { 31 };
-    Flags::new([value >> sign & 1 == 1, value == 0, false, false])
 }
 
 pub(crate) fn read_from(register: u8) -> u8 {

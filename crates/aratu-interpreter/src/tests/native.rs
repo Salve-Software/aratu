@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::ffi::{c_int, c_void};
 use std::io::Write;
-use std::{process, ptr, slice};
+use std::{mem, process, ptr, slice};
 
 use crate::cpu::{Cpu, Flags};
 
@@ -57,7 +57,8 @@ const PRIVATE_FOR_CODE: c_int = 0x22;
 
 impl Registers {
     pub(super) fn cpu(&self) -> Cpu {
-        let mut cpu = Cpu::new(ptr::null());
+        // SAFETY: it is only numbers and an address, which can be zeros.
+        let mut cpu: Cpu = unsafe { mem::zeroed() };
         for name in 0..32 {
             cpu.set(name, self.x[usize::from(name)]);
             cpu.set_v(name, self.v[usize::from(name)]);
@@ -104,7 +105,7 @@ impl Processor {
         self.write(self.hole, &[word]);
         // SAFETY: the page has `aratu_step`, which takes this pointer, with an instruction that is right for them.
         unsafe {
-            let step: unsafe extern "C" fn(*mut Registers) = std::mem::transmute(self.code);
+            let step: unsafe extern "C" fn(*mut Registers) = mem::transmute(self.code);
             step(registers);
         }
     }

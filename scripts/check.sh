@@ -68,7 +68,11 @@ run_part() {
             cargo test --package aratu-metal --package aratu-text --no-fail-fast
             cargo test --package aratu-metal --no-fail-fast --features stills --lib --test quads
             ;;
-        test-as-data) python3 -B scripts/as_data.py aratu-layout aratu-reactive aratu-scene aratu-vector ;;
+        test-as-data)
+            CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+                cargo test --release --package aratu-interpreter
+            python3 -B scripts/as_data.py aratu-layout aratu-reactive aratu-scene aratu-vector
+            ;;
         test-ui-as-data) python3 -B scripts/as_data.py aratu-ui ;;
         test-ui-as-update)
             last="$(git ls-remote --tags --refs --sort=v:refname origin 'v*' | sed 's|.*/||' | grep -v -e - | tail -n 1)"

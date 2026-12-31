@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -27,7 +27,13 @@ the processor of every phone that Aratu supports. So an app has nothing to do fo
 change, in the app, in a crate and in Aratu itself.
 
 **An instruction becomes an operation once**: a function of the interpreter with the registers and the number that it
-needs. A call goes from one to the next.
+needs. What never changes for an instruction is part of that function, such as the condition of a jump, the kind of a
+shift or how it comes to an address, so it is not asked for each time (version 1.3).
+
+**Each operation goes to the next one itself**, and not back to a loop that would call it (version 1.3). The compiler
+makes a jump of a call that comes last in a function, so nothing stays on the stack. Rust promises that to nobody. So
+a loop calls them as before below the second level of optimization, after each jump back, and after the few operations
+that need memory of their own. A test looks at the code of all others in an optimized build, for one that comes back.
 
 **Both kinds call each other as they are used to.** A function that came as data runs on the stack of its thread, with
 the registers where the program expects them, and the interpreter keeps its own state elsewhere. For whoever calls one
@@ -59,22 +65,37 @@ one for vectors that the assembler knows, to the processor and to the interprete
   no second compiler, and fits the memory that the program has.
 - **Instructions for vectors done in Rust.** There are more than a thousand, and each would have to round, saturate and
   treat what is no number as the processor does.
+- **One operation for two instructions that often follow each other**, as a comparison and the jump after it. That was
+  tried, and made functions 1 to 5 % quicker. It is the most frequent pair of all, 6 of a hundred in the tests of lists,
+  and no other comes to 2. Each would be one more way in which an instruction can be read.
 
 ## Consequences
 
-All of the 1,853 tests of `aratu-ui` that end do so with each of its 15,758 functions as data, too, in 57 s instead of
-30. The other 57 panic by themselves.
+All of the 1,871 tests of `aratu-ui` that end do so with each of its 15,773 functions as data, too, in 42 s instead of
+30, and in 55 before version 1.3. The other 57 panic by themselves.
 
 Measured on an M4 with the example `mail`, built as for a store, with all of its code optimized as one:
 
 - The same source gives the same code, byte by byte. A small correction changes 5 of 4,193 functions, a new button with
   what it does 5, and a correction in `aratu-ui` 35. With all that lead to them these are 16, 11 and 166.
 - With the correction in `aratu-ui` as data, a frame of a list that is dragged takes 0.02 ms longer.
-- A function as data takes 7 to 33 times as long as on the processor, about 1.2 ns for each instruction. A loop over all
-  pixels of an image should not come this way.
+- A function as data takes 4 to 22 times as long as on the processor: 0.7 to 1.1 ns for each instruction, and 2.3 for
+  each of those on floats. A loop over all pixels of an image should not come this way. The table has what version 1.3
+  changed, as medians of 9 runs of both that took turns (`time_functions_as_data`). An emulator of Android has the same.
 - An operation has 24 bytes, so 100 KB of code take 600 KB of memory once all of it has run. A function is only read as
   it is called for the first time.
-- An app without it has nothing of it. The interpreter takes 118 KB of one that has it.
+- An app without it has nothing of it. The interpreter takes 124 KB of one that has it.
+
+| In µs | On the processor | Version 1.2 | Version 1.3 |
+| --- | ---: | ---: | ---: |
+| 100,000 random numbers | 154 | 1,260 | 678 |
+| 2,000 numbers sorted | 12.4 | 298 | 147 |
+| The places of 400 children in rows | 4.4 | 84.1 | 54.5 |
+| 200 lines of text, written, sorted and read | 97.1 | 662 | 483 |
+| 3,000 entries of two maps | 75.8 | 1,561 | 1,215 |
+| Floats and their sines | 1.9 | 43.8 | 37.5 |
+| A function that calls itself | 2.0 | 63.0 | 44.3 |
+| A call from the program, in ns | 0.8 | 24.9 | 12.8 |
 
 What cannot come this way: Java, Swift, permissions, and libraries that are not in the app. An app has to end at a
 panic, as it does by the settings of a new project: nothing unwinds through the interpreter.
@@ -90,6 +111,12 @@ Nobody but Apple can say what it takes for interpreted. No app with this has bee
   [its authors measure](https://shorebird.dev/blog/shorebirds-ongoing-performance-work) as a share of each patch. They
   [wrote an interpreter](https://shorebird.dev/blog/how-we-built-code-push/) for the code of Dart. Here it is that of
   the processor, so it does not matter which language it was written in.
+- [Python 3.14](https://docs.python.org/3/whatsnew/3.14.html#whatsnew314-tail-call-interpreter) has an interpreter
+  that "uses tail calls between small C functions that implement individual Python opcodes, rather than one large C
+  `case` statement". A [parser of
+  Protobuf](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html) did so before, and tells why
+  nobody should count on it without a promise of the compiler: "this is best-effort, not something you can rely on".
+  From here come the operations that go on by themselves, and the loop for where they do not.
 - [`subsecond`](https://docs.rs/subsecond/) of Dioxus replaces single functions of a program in Rust as it is developed,
   through a table that each call looks at. It needs memory that becomes code.
 
