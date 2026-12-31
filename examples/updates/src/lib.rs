@@ -4,9 +4,10 @@
 mod tests;
 
 use std::time::Duration;
+use std::{panic, process};
 
 use aratu::components::{Theme, body, button, caption, card, page};
-use aratu::{Config, Element, Error, after, effect, signal, spawn, updates};
+use aratu::{Config, Element, Error, after, effect, signal, spawn, system, updates};
 use support::Arguments;
 
 // `UPDATE_SAYS="High water at noon" aratu patch android` makes an update that says something else.
@@ -27,7 +28,25 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
         ..Theme::default().config()
     };
     println!("says {SAID:?} and runs with {:?}", updates::running());
+    if SAID == PANICS {
+        panic::set_hook(Box::new(|told| {
+            eprintln!("{told}");
+            break_down()
+        }));
+    }
+    system::on_crash(|crash| async move {
+        println!("{crash}");
+        true
+    });
     options.run(config, app)
+}
+
+// A Mac shows a window for each app that breaks in a simulator, and none for one that ends.
+fn break_down() -> ! {
+    if cfg!(target_os = "ios") {
+        process::exit(1)
+    }
+    process::abort()
 }
 
 fn app() -> Element {
@@ -40,7 +59,7 @@ fn app() -> Element {
         after(SOON, || panic!("this update breaks the app"));
     }
     if SAID == ENDS {
-        after(SOON, || std::process::exit(1));
+        after(SOON, || break_down());
     }
     let runs = || match updates::running() {
         Some(number) => format!("This is update {number}."),

@@ -1,6 +1,6 @@
 [package]
 name = "updates"
-description = "An app that takes updates without a store, and says which one it runs with."
+description = "An app that takes updates without a store, and says which one it runs with and what broke it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,7 +24,7 @@ name = "updates"
 test = false
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "updates"] }
+aratu = { workspace = true, features = ["components", "system", "updates"] }
 support = { path = "../support" }
 
 [lints]
