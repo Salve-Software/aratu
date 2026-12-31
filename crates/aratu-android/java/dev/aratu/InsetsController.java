@@ -1,10 +1,12 @@
 package dev.aratu;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.View;
 import android.view.Window;
@@ -31,9 +33,14 @@ final class InsetsController {
     private static final int TRACKED_TYPES = BAR_TYPES | WindowInsets.Type.ime();
     private static final long KEYBOARD_MILLIS = 285;
     private static final Interpolator KEYBOARD_CURVE = new PathInterpolator(0.2f, 0, 0, 1);
+    // The system slides the keyboard of another window than this one, and tells nobody where it is.
+    private static final long SYSTEM_SHOWING_MILLIS = 275;
+    private static final long SYSTEM_HIDING_MILLIS = 340;
+    private static final Interpolator SYSTEM_CURVE = new PathInterpolator(0.4f, 0, 0.2f, 1);
     private static final int HELD = -1;
     private static final long DRIVEN_BY_APP = 0;
     private static final int CURVE_POINTS = 129;
+    private static final int MOST_FRAMES_AHEAD = 4;
 
     private final Activity activity;
     private final Native app;
@@ -44,6 +51,7 @@ final class InsetsController {
     private Insets lastSent;
     private boolean hidesBars;
     private KeyboardControl control;
+    private SystemSlide systemSlide;
     private BackGesture backGesture;
     private boolean isKeyboardControllable;
     private boolean keyboardVisible;
@@ -147,35 +155,28 @@ final class InsetsController {
         insets = insetsIn(all);
         keyboardVisible = all.isVisible(WindowInsets.Type.ime());
         updateBackGesture();
+        slideWithSystem();
         reportInsetsAtRest();
     }
 
     void reportInsetsAtRest() {
-        if (insets != null && control == null && animations.isEmpty()) {
+        boolean isAtRest = control == null && animations.isEmpty() && systemSlide == null;
+        if (insets != null && isAtRest) {
             send(insets);
         }
     }
 
-    private void send(Insets insets) {
-        lastSent = insets;
-        int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
-        app.insetsChanged(sides, bottomBarInset());
-    }
-
-    private int bottomBarInset() {
-        WindowInsets all = window.getDecorView().getRootWindowInsets();
-        return all == null ? 0 : barsAsIfShown(all).bottom;
     private void slideWithSystem() {
-        boolean isOfView = !KeyboardOfView.IS_NEEDED
+        boolean slides = !KeyboardOfView.IS_NEEDED && ValueAnimator.areAnimatorsEnabled()
                 && window.getCurrentFocus() instanceof NativeViewSurface;
-        if (!isOfView || lastSent == null || control != null || !animations.isEmpty()) {
+        if (!slides || lastSent == null || control != null || !animations.isEmpty()) {
             return;
         }
-        int from = keyboardIn(lastSent);
+        int before = keyboardIn(lastSent);
         int to = keyboardIn(insets);
-        if (from != to) {
+        if (before != to) {
             lastSent = insets;
-            systemSlide = new SystemSlide(from, to);
+            systemSlide = new SystemSlide(systemSlide == null ? before : systemSlide.height(), to);
         }
     }
 
@@ -190,8 +191,17 @@ final class InsetsController {
         }
     }
 
-    }
+    private void send(Insets insets) {
         tellNativeField();
+        lastSent = insets;
+        int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
+        app.insetsChanged(sides, bottomBarInset());
+    }
+
+    private int bottomBarInset() {
+        WindowInsets all = window.getDecorView().getRootWindowInsets();
+        return all == null ? 0 : barsAsIfShown(all).bottom;
+    }
 
     private long refreshPeriodNanos() {
         Display display = activity.getDisplay();
@@ -206,6 +216,7 @@ final class InsetsController {
             curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
         }
         long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
+        tellNativeField();
         app.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
     }
 
@@ -215,7 +226,6 @@ final class InsetsController {
                 ? ((NativeViewSurface) focused).keyboardController()
                 : window.getInsetsController();
         if (bars != null && visible) {
-        tellNativeField();
             bars.show(WindowInsets.Type.ime());
         } else if (bars != null) {
             bars.hide(WindowInsets.Type.ime());
@@ -290,6 +300,40 @@ final class InsetsController {
             }
             if (animations.remove(animation)) {
                 asyncHandler.post(InsetsController.this::reportInsetsAtRest);
+            }
+        }
+    }
+
+    private final class SystemSlide implements Choreographer.FrameCallback {
+        private final int from;
+        private final int to;
+        private final long start;
+        private final long millis;
+
+        SystemSlide(int from, int to) {
+            this.from = from;
+            this.to = to;
+            start = AnimationUtils.currentAnimationTimeMillis();
+            millis = to > from ? SYSTEM_SHOWING_MILLIS : SYSTEM_HIDING_MILLIS;
+            reportKeyboardMotion(from, to, start, millis, SYSTEM_CURVE);
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        int height() {
+            float gone = AnimationUtils.currentAnimationTimeMillis() - start;
+            float part = SYSTEM_CURVE.getInterpolation(Math.min(1, gone / millis));
+            return Math.round(from + (to - from) * part);
+        }
+
+        @Override
+        public void doFrame(long nanos) {
+            app.presentKeyboardFrame(nanos);
+            long last = (start + millis) * 1_000_000 + MOST_FRAMES_AHEAD * refreshPeriodNanos();
+            if (systemSlide == this && nanos < last) {
+                Choreographer.getInstance().postFrameCallback(this);
+            } else if (systemSlide == this) {
+                systemSlide = null;
+                reportInsetsAtRest();
             }
         }
     }
