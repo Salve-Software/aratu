@@ -238,10 +238,13 @@ impl LayerTree {
         let mut level = 0;
         for (place, &index) in self.stack.order().iter().enumerate() {
             let shown = &mut self.layers[index];
-            if let Some(holder) = shown.holder_mut() {
-                holder.set_level(level);
+            let mask = self.stack.outermost_mask_around(place);
+            if let Some(mask) = mask {
+                mask.setZPosition(level as f64);
             }
-            self.stack.set_level_of_mask(place, level);
+            if let Some(holder) = shown.holder_mut() {
+                holder.set_level(if mask.is_some() { 0 } else { level });
+            }
             if let Some((view, frame)) = view.zip(layers[index].native_view()) {
                 view.place(
                     &frame,

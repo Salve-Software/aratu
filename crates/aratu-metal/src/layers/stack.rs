@@ -180,11 +180,9 @@ impl Stack {
         }
     }
 
-    pub(super) fn set_level_of_mask(&self, place: usize, level: usize) {
-        let outermost = self.part_of(place, None);
-        let mask = outermost.and_then(|part| self.masks.get(&part.base.index()));
-        if let Some(mask) = mask {
-            mask.content.setZPosition(level as f64);
-        }
+    pub(super) fn outermost_mask_around(&self, place: usize) -> Option<&CALayer> {
+        let part = self.part_of(place, None)?;
+        let mask = self.masks.get(&part.base.index())?;
+        Some(&mask.content)
     }
 }
