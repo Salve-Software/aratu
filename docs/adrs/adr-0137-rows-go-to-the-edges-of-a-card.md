@@ -1,7 +1,7 @@
 # ADR-0137: Rows go to the edges of a card
 
 **Status:** Accepted
-**Date:** 2026-12-27, amended 2026-12-28 and 2026-12-30
+**Date:** 2026-12-27, amended 2026-12-28, 2026-12-30 and 2026-12-31
 **Version:** 1.2
 
 ---
@@ -55,6 +55,9 @@ column of a helper began at the edge of the screen.
 The column around says its padding once all of it is described, so one that is set after its children counts
 too. By then it is also known whether its rows cover that padding at all: a column that is reversed, that
 wraps, or whose padding follows a signal keeps them in it, and they do not get it twice.
+
+What is out of the flow, such as an absolute column or an `overlay`, takes no padding of the columns around.
+A `show` with a padding of its own gives it to its rows wherever it is, also in a row or a reversed column.
 
 **A padding that follows a signal is not covered.** It is the notch or the status bar of a phone, and what is
 under those cannot be read. What scrolls keeps the padding above and under its content in any case.

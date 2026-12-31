@@ -80,6 +80,23 @@ impl SidesLater {
             None => self.sides.get(),
         }
     }
+
+    fn get_own(&self) -> [f32; 2] {
+        if self.of_around.borrow().is_some() {
+            return [0.0; 2];
+        }
+        self.sides.get()
+    }
+
+    fn follow(&self, around: &ForRows) {
+        let around = around.later.clone().unwrap_or_else(|| {
+            Rc::new(Self {
+                sides: Cell::new(around.sides),
+                ..Self::default()
+            })
+        });
+        *self.of_around.borrow_mut() = Some(around);
+    }
 }
 
 // What a column has for its rows, also for those that come later.
@@ -96,27 +113,25 @@ pub(super) enum RowsThatWait {
 }
 
 impl ForRows {
-    fn sides(&self) -> [f32; 2] {
-        self.later.as_ref().map_or(self.sides, |later| later.get())
+    fn sides_of(&self, child: &Element) -> [f32; 2] {
+        match &self.later {
+            Some(later) if child.layout.absolute => later.get_own(),
+            Some(later) => later.get(),
+            None => self.sides,
+        }
     }
 
     fn fit(&self, child: &mut Element) {
-        if child.show.is_some() {
-            self.fit_once_shown(child);
-        } else {
+        if child.show.is_none() {
             self.fit_now(child);
+        } else if child.lies_as_children() {
+            self.fit_once_shown(child);
         }
     }
 
     fn fit_once_shown(&self, child: &mut Element) {
-        let around = if child.lies_as_children() {
-            Some(self.clone())
-        } else {
-            child.for_rows()
-        };
-        if let Some(around) = around
-            && let Some(show) = &mut child.show
-        {
+        if let Some(show) = &mut child.show {
+            let around = self.clone();
             let build = Rc::clone(&show.build);
             show.build = Rc::new(move || {
                 let mut child = build();
@@ -128,7 +143,7 @@ impl ForRows {
 
     fn fit_now(&self, child: &mut Element) {
         let kind = child.edges.kind;
-        let least_sides = self.sides();
+        let least_sides = self.sides_of(child);
         if matches!(kind, Kind::ToEdges | Kind::Row) && child.has_fixed_padding() {
             let sides = [Side::PaddingLeft, Side::PaddingRight];
             for (side, least) in sides.into_iter().zip(least_sides) {
@@ -141,10 +156,7 @@ impl ForRows {
             && let Some(rare) = child.rare_layout.as_mut()
         {
             if let Some(later) = &rare.sides_later {
-                match &self.later {
-                    Some(around) => *later.of_around.borrow_mut() = Some(Rc::clone(around)),
-                    None => later.sides.set(least_sides),
-                }
+                later.follow(self);
             }
             if least_sides != [0.0; 2] && !rare.rows_later.is_empty() {
                 raise_side_padding(&std::mem::take(&mut rare.rows_later), least_sides);
@@ -153,7 +165,7 @@ impl ForRows {
         if let Some(color) = &self.line
             && matches!(kind, Kind::Row | Kind::AroundRow)
         {
-            let line = child.line_above(Rc::clone(color));
+            let line = child.line_above(Rc::clone(color), self.later.as_ref());
             child.push(line);
         }
     }
@@ -243,6 +255,7 @@ impl Element {
     fn lies_as_children(&self) -> bool {
         self.joins_as_children()
             && self.lets_rows_cover()
+            && !self.layout.absolute
             && self.has_fixed_padding()
             && Side::PADDINGS
                 .iter()
@@ -265,8 +278,10 @@ impl Element {
             && let Some(mut around) = self.for_rows()
         {
             around.line = around.line.filter(|_| !self.children.end_in_no_row());
+            let has_sides = around.sides != [0.0; 2];
+            around.later = (!has_sides).then(|| self.sides_later());
             around.fit(child);
-            if around.sides != [0.0; 2] {
+            if has_sides {
                 return None;
             }
         }
@@ -274,7 +289,7 @@ impl Element {
     }
 
     fn wait_for_sides(&mut self, child: &mut Self) -> Option<RowsThatWait> {
-        if !self.lets_rows_cover() {
+        if !self.lets_rows_cover() || child.layout.absolute {
             return None;
         }
         if child.show.is_some() {
@@ -356,6 +371,16 @@ impl Element {
     }
 
     #[inline]
+    pub(crate) fn fit_what_it_shows(&mut self) {
+        if self.show.is_some()
+            && !self.lies_as_children()
+            && let Some(own) = self.for_rows()
+        {
+            own.fit_once_shown(self);
+        }
+    }
+
+    #[inline]
     fn for_rows(&mut self) -> Option<ForRows> {
         let sides = self.side_padding();
         let divides_rows = self.edges.divides_rows;
@@ -387,14 +412,20 @@ impl Element {
         Rc::clone(color)
     }
 
-    fn line_above(&self, color: ReadColor) -> Self {
+    fn line_above(&self, color: ReadColor, later: Option<&Rc<SidesLater>>) -> Self {
         let Edges { words, letters, .. } = self.edges;
-        let start = self.points(Side::PaddingLeft) + f32::from(words);
+        let (padding, words) = (self.points(Side::PaddingLeft), f32::from(words));
+        let start = padding + words;
+        let later = later.filter(|_| self.edges.kind == Kind::Row && self.has_fixed_padding());
         let line = row().absolute().top(0.0).right(0.0).height(LINE);
         let mut line = line.as_line();
         line.source = self.source;
         let line = line.background(move || color());
-        let mut line = if letters == 0 {
+        let mut line = if let Some(later) = later.cloned() {
+            line.left(move || {
+                padding.max(later.get()[0]) + words + f32::from(letters) * text_scale()
+            })
+        } else if letters == 0 {
             line.left(start)
         } else {
             line.left(move || start + f32::from(letters) * text_scale())

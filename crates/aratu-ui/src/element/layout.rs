@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use aratu_layout::{Align, Arrange, Justify, Length, Side, Style};
+use aratu_reactive::untrack;
 use aratu_shell::Insets;
 
 use super::Element;
@@ -31,8 +32,9 @@ impl Element {
     }
 
     fn follow(&mut self, side: Side, length: impl Fn() -> Length + 'static) {
+        let has_width = side == Side::Width && untrack(&length) != Length::Auto;
         self.update_layout(move |style| style.set(side, length()));
-        if side == Side::Width {
+        if has_width {
             self.rare_layout.get_or_insert_default().width_follows = true;
         }
     }

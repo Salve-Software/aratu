@@ -558,6 +558,7 @@ impl Host {
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) {
+        element.fit_what_it_shows();
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
         if element.rare_layout.is_some() {

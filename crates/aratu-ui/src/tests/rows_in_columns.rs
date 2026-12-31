@@ -1,7 +1,8 @@
 //! The words of a row in a column of a column, which stay in line with those of a row right in it.
 
 use crate::{
-    Element, Headless, Node, Rgba, column, element_ref, one_of, row, scroll, show, signal,
+    Element, Headless, Length, Node, Rgba, Side, column, element_ref, one_of, overlay, row, scroll,
+    show, signal,
 };
 
 const WIDTH: f32 = 300.0;
@@ -201,6 +202,81 @@ fn words_are_as_wide_as_a_column_with_a_width() {
             }),
         ],
     );
+}
+
+fn pinned_row(_: i32) -> Element {
+    line().absolute().inset(0.0)
+}
+
+fn pinned_column(_: i32) -> Element {
+    column().absolute().inset(0.0).child(line())
+}
+
+#[test]
+fn what_is_out_of_the_flow_takes_no_padding_of_the_columns_around() {
+    expect_words(
+        IN_LINE,
+        [
+            ("a row", || {
+                padded().child(column().height(100.0).child(pinned_row(0)))
+            }),
+            ("a column", || {
+                padded().child(column().height(100.0).child(pinned_column(0)))
+            }),
+            ("a row of an each", || {
+                let rows = column().each_value(|| vec![0], pinned_row);
+                padded().child(rows.height(100.0))
+            }),
+            ("a column of an each", || {
+                let rows = column().each_value(|| vec![0], pinned_column);
+                padded().child(rows.height(100.0))
+            }),
+            ("a column right in it", || {
+                let held = column().absolute().left(24.0).right(24.0);
+                padded().height(100.0).child(held.child(line()))
+            }),
+        ],
+    );
+    let app = screen(|| padded().child(overlay(|| true, || column().child(line()))));
+    assert_eq!(words(&app, "Words"), [0.0, WIDTH], "over the app");
+}
+
+#[test]
+fn a_show_with_a_padding_gives_it_to_its_rows_wherever_it_is() {
+    let shown = || show(|| true, line).padding(24.0);
+    expect_words(
+        [48.0, WIDTH - 96.0],
+        [
+            ("in a reversed column", || {
+                padded().reverse().child(show(|| true, line).padding(24.0))
+            }),
+            ("in one whose padding follows a signal", || {
+                let around = padded().padding_top(signal(7.0));
+                around.child(show(|| true, line).padding(24.0))
+            }),
+        ],
+    );
+    let app = screen(|| row().child(shown().flex(1.0)));
+    assert_eq!(words(&app, "Words"), IN_LINE, "in a row");
+    let held = element_ref();
+    let mut app = screen(move || column().reference(held));
+    let node = Node::new(shown());
+    held.node().expect("it is there").append(node);
+    app.settle();
+    assert_eq!(words(&app, "Words"), IN_LINE, "in no other");
+    node.describe(shown());
+    app.settle();
+    assert_eq!(words(&app, "Words"), IN_LINE, "described again");
+}
+
+#[test]
+fn a_width_that_follows_a_signal_may_be_that_of_the_content() {
+    let width = signal(Length::Auto);
+    let app = screen(|| {
+        let rows = column().length(Side::Width, width);
+        padded().child(rows.child(line().padding_horizontal(24.0)))
+    });
+    assert_eq!(words(&app, "Words"), IN_LINE);
 }
 
 #[test]

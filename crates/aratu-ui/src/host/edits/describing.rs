@@ -78,6 +78,7 @@ impl Host {
     ) -> Option<Scope> {
         let node = self.live(target)?;
         self.expect_the_same_kind(node, element, field.is_some());
+        element.fit_what_it_shows();
         self.edits.has_new_sizes = true;
         let words = element.children.take_ends().map(|[first, _]| first);
         if self.drafts.is_waiting(node) {
