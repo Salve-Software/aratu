@@ -100,6 +100,18 @@ fn a_row_that_was_swiped_is_covered_on_purpose() {
 }
 
 #[test]
+fn an_action_of_a_row_that_fills_the_window_is_in_reach() {
+    let mut app = shown(|| {
+        let note = column().height(640.0).child(text("Santos")).on_tap(|| {});
+        page().child(swipeable(note).trailing(swipe_action("Remove", || {})))
+    });
+    app.drag([300.0, 400.0], [180.0, 400.0], 0.3);
+    app.settle();
+    assert!(app.find("Remove").is_some(), "it is open");
+    assert_eq!(look(&mut app), []);
+}
+
+#[test]
 fn a_button_that_is_half_under_another_one_can_still_be_touched() {
     let fan = || {
         let button = |name: &'static str, left: f32| {
