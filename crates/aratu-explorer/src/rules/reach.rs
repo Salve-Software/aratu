@@ -77,12 +77,13 @@ fn next_under_keyboard(screen: &Screen) -> Option<Finding> {
 
 fn partly_outside(screen: &Screen, at: usize, access: &Access) -> Option<Finding> {
     let frame = screen.elements[at].frame;
+    let shown = content(screen, at).map(|it| it.frame).reduce(Rect::union);
     let past = crate::screen::past(screen.window, frame);
     let (side, by) = past
         .into_iter()
         .enumerate()
         .max_by(|one, other| one.1.total_cmp(&other.1))?;
-    let is_hidden = part_in(frame, screen.window) < LEAST_SEEN && by > SLACK;
+    let is_hidden = part_in(shown.unwrap_or(frame), screen.window) < LEAST_SEEN && by > SLACK;
     (is_hidden && screen.travel(at, side) < 1.0).then(|| {
         let name = quoted(&access.label);
         screen.finding(
@@ -125,9 +126,9 @@ fn covered(screen: &Screen, at: usize, access: &Access, seen: Rect) -> Option<Fi
     })
 }
 
-fn has_content(screen: &Screen, at: usize) -> bool {
+fn content(screen: &Screen, at: usize) -> impl Iterator<Item = &Inspected> {
     let inside = &screen.elements[screen.with_all_inside(at)];
-    inside.iter().any(|element| {
+    inside.iter().filter(|element| {
         let is_leaf = matches!(element.kind, "image" | "canvas" | "field");
         is_leaf || !element.looks.lines.is_empty()
     })
@@ -148,7 +149,7 @@ fn goes_on_outside(screen: &Screen, at: usize, around: &Inspected) -> Option<Fin
     let children = screen.children(at);
     let in_flow = children.filter(|it| !screen.elements[*it].is_absolute);
     let mut last = None;
-    for child in in_flow.filter(|child| has_content(screen, *child)) {
+    for child in in_flow.filter(|child| content(screen, *child).next().is_some()) {
         let (start, end) = ends(screen.elements[child].frame);
         if start < limit - 1.0 {
             last = Some(end);
