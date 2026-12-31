@@ -65,7 +65,7 @@ final class NativeViewRoot extends FrameLayout {
 
     @Override
     public boolean restoreDefaultFocus() {
-        return !KeyboardOfView.IS_NEEDED && super.restoreDefaultFocus();
+        return hasWindowFocus() && super.restoreDefaultFocus();
     }
 
     @Override

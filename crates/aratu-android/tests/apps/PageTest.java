@@ -22,6 +22,7 @@ public final class PageTest extends BrowserTest {
     @Override
     protected void runTests() {
         for (int time = 0; time < TIMES_OPENED; time++) {
+            setInTouchMode(time > 0);
             openApp();
             waitFor("the page to fill its place", () -> isInPlace(page()) ? page() : null);
             Rect title = boundsOf(waitFor("its title", () -> findText("The mangrove")));

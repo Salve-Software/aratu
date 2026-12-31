@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.5 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
+**Version:** 1.6 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
 2026-12-31: the keyboard on Android 11, and a field that is low on the screen)
 
 ---
@@ -78,8 +78,11 @@ says that it speaks for the view (`checkInputConnectionProxy`), hands the field 
 and shows and hides it when the view asks. The system does not say which call it is about, so that is told
 by the stack, as for a popup. Keys go on to the view, and a tap does not wait there for a focus that never
 comes, which took 0.4 seconds each time. `KeyboardOfView` has all of it, and does nothing from Android 12 on.
-Nor does that window know of touches there, and it gave the focus to its view as it came: a page that had
-been loaded by then went on to its last link. So no view gets the focus by itself.
+
+**A native view on Android gets no focus by itself** (version 1.6). A phone on which a key was used is not in
+touch mode, and there a window that comes gives the focus to its first view that takes one. A page of the web
+went to its last link by that, as it was loaded. Now the window of a view does so only once it has the focus of
+the system, which the keys of a user bring there. On Android 11 it is never in touch mode, and never has it.
 
 **The back key of Android gets to the app also while a native view has the focus.** The system
 passes it on from the window of the view since Android 15, and before that `BackOfView` does.
