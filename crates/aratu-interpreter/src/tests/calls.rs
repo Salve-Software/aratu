@@ -8,7 +8,7 @@ use object::{Object, ObjectSection, ObjectSymbol, SectionKind};
 
 use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
-use crate::bridge::room::count_of_segments;
+use crate::bridge::room::{count_of_segments, fill_with_anything};
 use crate::op::Word;
 use crate::program::{Called, Function, Functions, Piece, Place, Program, Reference, Way};
 
@@ -209,6 +209,25 @@ fn maps_have_the_same_in_them() {
 #[test]
 fn floats_have_the_same_bits() {
     assert_same(samples::floats);
+}
+
+#[test]
+fn a_call_begins_right_whatever_was_in_its_room() {
+    let samples = [
+        samples::rows,
+        samples::texts,
+        samples::maps,
+        samples::floats,
+        samples::arguments,
+    ];
+    for sample in samples {
+        let as_data = as_data(sample, From::TheProgram);
+        as_data(1);
+        for seed in SEEDS {
+            fill_with_anything();
+            assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
+        }
+    }
 }
 
 #[test]

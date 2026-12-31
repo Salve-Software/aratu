@@ -108,7 +108,12 @@ unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
     // SAFETY: `enter` wrote what is given, and the room is this thread's, which waits for the call.
     let (given, room) = unsafe { (&*given, &*room) };
     let before = room.make();
-    let mut cpu = Cpu::new(room);
+    let at = (room.top() - size_of::<Call>() as u64) & !63;
+    // SAFETY: the room is larger than that, began as zeros, and nobody else has this part of it. A call is only numbers.
+    let call = unsafe { &mut *(at as *mut Call) };
+    call.before = before;
+    let cpu = &mut call.cpu;
+    cpu.begin(room);
     for (name, value) in (0..).zip(given.x) {
         cpu.set(name, value);
     }
@@ -126,11 +131,7 @@ unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
         cpu.set(name, value);
     }
     cpu.end = [back, stack];
-    let at = (room.top() - size_of::<Call>() as u64) & !63;
-    let call = at as *mut Call;
-    // SAFETY: the room is larger than that, and nothing else has this part of it.
-    unsafe { call.write(Call { cpu, before }) };
-    call.cast()
+    cpu
 }
 
 unsafe extern "C" fn run(call: *mut Call) {
@@ -142,8 +143,8 @@ unsafe extern "C" fn run(call: *mut Call) {
         .expect("only entries that were given are called")
         .first();
     program::run(&mut call.cpu, first);
-    // SAFETY: the room is that of this thread.
-    unsafe { &*room::of_this_thread() }.give_back(call.before);
+    // SAFETY: `begin` gave it the room of this thread.
+    unsafe { &*call.cpu.room() }.give_back(call.before);
 }
 
 #[unsafe(naked)]

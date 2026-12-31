@@ -61,17 +61,15 @@ impl Cpu {
     pub(crate) const OWN_STACK: usize = offset_of!(Self, own_stack);
     pub(crate) const ROOM: usize = offset_of!(Self, room);
 
-    pub(crate) fn new(room: *const Room) -> Self {
-        Self {
-            x: [0; 64],
-            v: [0; 32],
-            flags: Flags::default(),
-            own_stack: 0,
-            room,
-            end: [0; 2],
-            left: 0,
-            watched: Watched::default(),
-        }
+    // A register that a function is given nothing in has what was there before, and no right function reads that.
+    pub(crate) fn begin(&mut self, room: *const Room) {
+        self.set(ZERO, 0);
+        self.room = room;
+        self.watched = Watched::default();
+    }
+
+    pub(crate) fn room(&self) -> *const Room {
+        self.room
     }
 }
 
