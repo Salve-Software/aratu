@@ -252,15 +252,19 @@ impl App {
             ..from
         };
         let steps = [1, 4, 8][random.below(3) as usize];
+        let goes_at_once = to.opacity == 0.0 && random.below(3) > 0;
         let way = (0..=steps).map(|step| {
             let part = step as f32 / steps as f32;
+            let faded = if goes_at_once { part.floor() } else { part };
             Placement {
                 offset: [from.offset[0] + (to.offset[0] - from.offset[0]) * part, 0.0],
-                opacity: from.opacity + (to.opacity - from.opacity) * part,
+                opacity: from.opacity + (to.opacity - from.opacity) * faded,
                 ..from
             }
         });
+        let cuts: Vec<u32> = goes_at_once.then_some(steps - 1).into_iter().collect();
         let track = Track::new(self.window.now + REFRESH, REFRESH, way.collect::<Vec<_>>());
+        let track = track.cut_after(cuts);
         for layer in self.cover {
             if steps == 1 {
                 self.window.scene[layer].place(to);

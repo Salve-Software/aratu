@@ -239,9 +239,12 @@ impl Motion {
         self.has_moved = has_moved;
     }
 
-    // What is in a scroll view goes with it, unless it is seen to move on its own.
+    // What is in a scroll view goes with it, unless it is seen to move on its own. A lead that is gone
+    // later, as a page that another one covers, is not see-through then: what is gone needs no group.
     pub(crate) fn rides_with(&self, leader: Leader, lead: &Self, is_in_it: bool) -> bool {
-        let mut places = lead.ahead.iter().flatten().chain([&lead.place]);
+        let later = lead.ahead.iter().flatten();
+        let later = later.filter(|place| place.opacity > 0.0);
+        let mut places = later.chain([&lead.place]);
         let is_see_through = places.any(|place| !is_whole(place.opacity));
         let is_out = !is_inside(self.place.clip, lead.place.clip);
         let is_beside = !is_in_it && (self.is_scroller() || matches!(leader, Leader::Scroll(_)));
@@ -304,8 +307,9 @@ fn is_same_step(own: [&Placement; 2], lead: [&Placement; 2]) -> bool {
     };
     let ([old_x, old_y], [x, y]) = (beside(0, UNSCALED), beside(1, grown));
     let shares = [0, 1].map(|at| own[at].opacity / lead[at].opacity.max(f32::EPSILON));
+    let go_together = own[1].opacity == 0.0 && lead[1].opacity == 0.0;
     (x - old_x).abs() < SAME_POSITION
         && (y - old_y).abs() < SAME_POSITION
         && (grown == UNSCALED || growth(own) == grown)
-        && (shares[0] - shares[1]).abs() < SAME_OPACITY
+        && (go_together || (shares[0] - shares[1]).abs() < SAME_OPACITY)
 }

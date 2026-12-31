@@ -166,6 +166,41 @@ fn a_page_that_closes_is_not_drawn_again_and_the_one_below_once() {
     expect_one_page_at_once(&stack.close());
 }
 
+// What a page has in layers of its own, as its buttons, goes with it. A stack of the app hides the page
+// that another one covers with the last step of its slide.
+#[test]
+fn a_page_that_is_gone_at_the_end_of_its_slide_goes_there_in_one_piece() {
+    let mut window = Window::new();
+    let page = window.add_page();
+    let mut layers = vec![page];
+    for at in 0..8 {
+        let button = window.scene.push_layer();
+        let place = Rect::new(20.0, 30.0 + 50.0 * at as f32, 80.0, 30.0);
+        let ink = QuadStyle::fill(Rgba::BLACK).radius(8.0);
+        window.scene[button].quads.insert(place, ink);
+        layers.push(button);
+    }
+    window.frame();
+    window.frame();
+    let places = (0..=STEPS).map(|step| Placement {
+        opacity: if step < STEPS { 1.0 } else { 0.0 },
+        ..moved(WHOLE_PIXELS_BELOW * step as f32, None)
+    });
+    let places: Vec<_> = places.collect();
+    let slide = Track::new(window.now + REFRESH, REFRESH, places).cut_after([STEPS - 1]);
+    for layer in layers {
+        window.scene.play_track(layer, slide.clone());
+    }
+    let works: Vec<_> = (0..STEPS + 3).map(|_| window.frame().0).collect();
+    let drawn: Vec<_> = works.iter().map(|work| work.pixels).collect();
+    let groups: Vec<_> = works.iter().map(|work| work.groups).collect();
+    assert!(
+        groups.iter().all(|groups| *groups <= 2),
+        "{groups:?}, {drawn:?}"
+    );
+    assert_eq!(drawn.iter().sum::<u64>(), 0, "{drawn:?}");
+}
+
 #[test]
 fn a_page_moved_by_a_finger_takes_along_what_was_drawn_of_it() {
     let mut stack = Stack::new();

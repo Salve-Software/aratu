@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-31
-**Version:** 1.12
+**Version:** 1.13
 
 ---
 
@@ -73,6 +73,11 @@ is new in a frame goes to several threads together (ADR-0077).
 that their steps look alike whatever the way is, and sixty cards joined and parted at both ends of a
 shuffle. So the next frame, the one 100 ms later and the end of the way have to agree. A layer that
 led a group leads until the app rests, and past 100 groups the rest is drawn in the ones there are.
+
+**What is gone needs no group** (version 1.13). A stack hides the page that another one covers with the last step
+of its slide. That end made the page see-through, and layers do not ride with what is see-through, as they would
+show through each other. So each button and label of the page had a group of its own as the slide began. Now an
+end that is not seen does not count, and layers that are both gone by then are said to go together.
 
 **The compositor scales, too** (version 1.2). A layer that a track takes to another size, as a card
 that comes or a button that is pressed, is drawn once, in the larger of the two, and shown smaller,
