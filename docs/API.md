@@ -291,6 +291,10 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+A row whose item gets another place, as a conversation with a new message goes to the top, is there at once.
+With `.animate_layout(Spring::default())` on each row it glides there, and the others make room.
+`.folding(Spring::default())` does the same, and opens a row that comes and closes one that goes.
+
 Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
 screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
 
@@ -594,7 +598,7 @@ ask: begin its `repeat` where `prefers_reduced_motion()` is false.
 - `.is_running() -> bool`: Returns whether it is not over yet, also while it is paused.
 - `enum End { Finished, Interrupted }`: How an animation ended: where it was going, or before that. Another one of the same signal interrupts it, and so do `stop` and a `set` of the app. `Copy + Eq`
 - `enum Pace { Spring(Spring), Eased { seconds: f32 }, Timed { seconds: f32, curve: Curve } }`: A spring, a time in which it slows down to the end, or a time and the curve along which it passes. `Copy + PartialEq`
-- `struct Spring`: A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots. `Copy + Default + PartialEq`
+- `struct Spring`: A spring, given by its frequency and its damping ratio, which are 3 Hz and 0.8 by default. Below a ratio of 1 it overshoots. `Copy + Default + PartialEq`
 - `Spring::new(frequency_hz: f32, damping_ratio: f32)`: Creates a spring from its frequency in hertz and its damping ratio, both positive and finite.
 - `struct Curve`: How much of a change is done as its time goes by: a cubic Bézier curve, as in CSS and in `CAMediaTimingFunction`. `Copy + PartialEq`
 - `Curve::{LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT}`
@@ -982,13 +986,15 @@ runs, and `Headless::set_preferences` before it opens.
 ## tests: The app without a window, driven as by a person
 
 Write `let mut app`, as all that uses the app or takes its picture changes it. `find` takes what a
-screen reader says: a whole label, or else a part of one, and the first that there is. `settle`
-plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
-`advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
-width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
-`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped. `heaviest_frame`
-tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
-pass.
+screen reader says of what is in sight: a whole label, or else a part of one, and the first that
+there is. `scroll_to` goes to the rest, as `tap` does by itself. `settle` plays what moves and waits
+for servers and other threads, but not for `sleep` and `after`: that is `advance`. A test opens on
+2026-01-15, at 10:00, so what its server tells should be from before that, or what the user sends is
+older. `app.set_local_time` goes to another day. A drag goes from point to point, which the `frame`
+of what was found tells: left, top, width and height. A picture in the middle of a movement is taken
+before `lift`, or after `advance`. `aratu docs rows_test` has the tests of a list whose rows are
+dragged and swiped. `heaviest_frame` tells what a tap or a scroll had to make, and at which line,
+for a limit that a change must not pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
