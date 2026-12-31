@@ -11,7 +11,7 @@ export ARATU_UPDATES_KEY="$PWD/examples/updates/example.key"
 cargo aratu build "$platform" --package updates
 UPDATE_SAYS="High water at noon" cargo aratu patch "$platform" --package updates --to "$out" 2>&1 | tee "$out/told.txt"
 grep -q 'Changed [1-9] of [0-9]* functions' "$out/told.txt"
-size="$(wc -c <"$out"/*-1.patch)"
+size="$(cat "$out"/*-1.patch | wc -c)"
 if [ "$size" -gt 10000 ]; then
     echo "one word is an update of $size bytes" >&2
     exit 1
