@@ -81,6 +81,7 @@ run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false
 run_inside browser "$here/tests/page_keyboard.m"
+run_inside views "$here/tests/native_field.m"
 run_inside chat "$here/tests/first_keyboard.m"
 run_inside chat "$here/tests/keyboard_drag.m"
 run_inside chat "$here/tests/keyboard_hidden.m"

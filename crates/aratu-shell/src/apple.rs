@@ -570,6 +570,17 @@ impl<A: App> Host for State<A> {
         self.deliver(Input::FocusLost);
     }
 
+    #[cfg(target_os = "ios")]
+    fn keyboard_moves(&mut self) {
+        let written_in = self
+            .scene_view
+            .as_ref()
+            .and_then(|view| view.native_field());
+        if let Some((view, frame)) = written_in {
+            self.deliver(Input::NativeField { view, frame });
+        }
+    }
+
     fn editing_finished(&mut self, submitted: bool) {
         let key = if submitted { Key::Enter } else { Key::Escape };
         let modifiers = Modifiers {

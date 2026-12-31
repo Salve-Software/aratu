@@ -87,6 +87,7 @@ pub(super) fn keyboard_moves(duration: f64) {
     if !view.ivars().has_dragger.replace(true) {
         add_dragger(&view);
     }
+    with_host(|host| host.keyboard_moves());
     let is_at_once = duration == 0.0;
     if is_at_once {
         view.lay_out_guide();
