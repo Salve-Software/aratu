@@ -1072,7 +1072,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_reduced_transparency(is_reduced: bool)`: Changes whether the user asked for nothing to shine through.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
-- `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before.
+- `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before, and waits for one that still moves, as on a screen that comes in.
 - `.tap_at(x: f32, y: f32)`
 - `.hold(label: &str)`: Long presses the element with this label.
 - `.drag(from: [f32; 2], to: [f32; 2], seconds: f32)`: Drags a finger from one point to another in `seconds`, and lifts it.
