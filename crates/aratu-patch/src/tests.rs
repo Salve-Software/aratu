@@ -15,7 +15,7 @@ fn entrances() -> Entrances<'static> {
     static ROOTS: LazyLock<[&str; 1]> = LazyLock::new(|| [show()]);
     Entrances {
         roots: &*ROOTS,
-        stay: &["_main", "main"],
+        stay: &["_main", "main", "_start", "_start_c"],
         shared: &[],
     }
 }

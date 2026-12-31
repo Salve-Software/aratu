@@ -125,7 +125,8 @@ impl<'a, 'b> Placed<'a, 'b> {
         }
         for group in atom.groups_with_one_address() {
             let first = group[0];
-            if let Target::Atom(target) = first.to {
+            let is_of_thread = matches!(first.sort, Sort::OfThread(_));
+            if let (Target::Atom(target), false) = (first.to, is_of_thread) {
                 let said = group.iter().map(|one| self.said_at(place, one, target));
                 let said: Option<Vec<Said>> = said.collect();
                 let is_right = said.is_some_and(|said| self.leads_to(target, first.away, &said));
@@ -164,7 +165,6 @@ impl<'a, 'b> Placed<'a, 'b> {
         let word = self.program.word(at)?;
         let is_sum = word >> 22 == 0b10_0100_0100;
         match reference.sort {
-            Sort::OfThread(_) => Some(Said::Nothing),
             _ if word == NO_EFFECT => Some(Said::Nothing),
             _ if word & 0x9f00_0000 == 0x1000_0000 => Some(Said::Whole(near(word, at))),
             Sort::InPageOfPlace if !is_sum => Some(Said::Nothing),
