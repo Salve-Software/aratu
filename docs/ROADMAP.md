@@ -177,7 +177,7 @@ The goals beyond the phases:
 
 - [x] Render thread separate from the UI thread, on Android (ADR-0037)
 - [x] The scene told to it by messages, with no call to the driver from the app's thread (ADR-0057)
-- [ ] The same on the Metal path
+- [x] Whether the Metal path needs one too: no, as no screen of an app goes there (ADR-0009, version 2.4)
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform, also by axis (ADR-0028)
@@ -191,7 +191,7 @@ The goals beyond the phases:
 - [x] The same tracks played by a render thread on Android (ADR-0037)
 - [x] The same for elements changed by hand, and animations that can be held and that tell their end
   (ADR-0107)
-- [ ] And on the Metal path
+- [x] And on the Metal path: not needed, for the same reason
 - [ ] Layout and shaping on workers
 
 ## Phase 6 — Startup from a ready-made frame
