@@ -31,6 +31,15 @@ The transcript has a line of JSON for each message, with the names of the tools 
 `steps_of` in `report.py` reads those of one agent, and others need another one. Read what it says that
 made it lose time, look at its pictures, and use its app: the numbers do not tell whether it is good.
 
+## Another framework
+
+```sh
+python3 bench/agents/start.py /tmp/agents native habits react-native
+```
+
+makes a project of Expo, as `create-expo-app` does, and prints the same request. Its users begin there, with
+the libraries and the tests that it comes with. `report.py` tells nothing of what it compiled.
+
 ## Mistakes
 
 ```sh
