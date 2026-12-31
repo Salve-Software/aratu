@@ -219,7 +219,7 @@ impl Toolchain {
                 _ => continue,
             };
             if artifact.target.name == FRAMEWORK_LIBRARY {
-                framework = dynamic_library(&artifact);
+                framework = dynamic_library(&artifact).map(under_the_name_it_is_asked_for);
             } else if artifact.package_id == project.id {
                 file = file.or_else(|| output.file_of(&artifact));
             }
@@ -286,6 +286,26 @@ fn dynamic_library(artifact: &Artifact) -> Option<PathBuf> {
     files.find(|file| is_dynamic_library(file)).map(Into::into)
 }
 
+// The name of a library has the number of its build if it is not from this disk. Cargo tells of a copy without it.
+fn under_the_name_it_is_asked_for(copy: PathBuf) -> PathBuf {
+    let size_of = |file: &Path| fs::metadata(file).map(|file| file.len()).ok();
+    let name = copy.file_stem().unwrap_or_default().to_string_lossy();
+    let is_alike = |file: &PathBuf| {
+        let other = file.file_stem().unwrap_or_default().to_string_lossy();
+        let number = other.strip_prefix(&*name);
+        let is_named = number.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'));
+        is_named && file.extension() == copy.extension() && size_of(file) == size_of(&copy)
+    };
+    let files = fs::read_dir(copy.with_file_name("deps")).into_iter();
+    let files = files.flatten().flatten().map(|entry| entry.path());
+    let mut alike: Vec<PathBuf> = files.filter(is_alike).collect();
+    if alike.len() > 1 {
+        let content = fs::read(&copy).unwrap_or_default();
+        alike.retain(|file| fs::read(file).is_ok_and(|other| other == content));
+    }
+    alike.pop().unwrap_or(copy)
+}
+
 fn is_dynamic_library(file: &Path) -> bool {
     let extension = file.extension().and_then(|extension| extension.to_str());
     matches!(extension, Some("dylib" | "so" | "dll"))
@@ -293,8 +313,78 @@ fn is_dynamic_library(file: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
     use crate::project::tests::project;
+
+    fn run_in(folder: &Path, command: &[&str]) -> Vec<u8> {
+        let mut told = Command::new(command[0]);
+        told.args(&command[1..]).current_dir(folder);
+        told.envs([
+            ("CARGO_HOME", folder.join("cargo-home")),
+            ("CARGO_TARGET_DIR", folder.join("target")),
+            ("CARGO_NET_OFFLINE", "false".into()),
+        ]);
+        let told = told.output().expect("a program");
+        let problem = String::from_utf8_lossy(&told.stderr);
+        assert!(told.status.success(), "{command:?}: {problem}");
+        told.stdout
+    }
+
+    fn write(folder: &Path, manifest: &str, code: &str) {
+        fs::create_dir_all(folder.join("src")).expect("a folder");
+        fs::write(folder.join("Cargo.toml"), manifest).expect("a manifest");
+        fs::write(folder.join("src/lib.rs"), code).expect("a library");
+    }
+
+    #[test]
+    fn an_app_finds_a_framework_that_is_from_elsewhere() {
+        let folder = env::temp_dir().join(format!("aratu-from-git-{}", std::process::id()));
+        let (framework, app) = (folder.join("framework"), folder.join("app"));
+        write(
+            &framework,
+            "[package]\nname = \"aratu-dylib\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"dylib\"]\n",
+            "pub fn depth() -> u8 { 7 }",
+        );
+        run_in(&framework, &["git", "init", "--quiet"]);
+        run_in(&framework, &["git", "add", "Cargo.toml", "src/lib.rs"]);
+        let author = ["-c", "user.name=Ana", "-c", "user.email=ana@example.com"];
+        let commit = ["commit", "--quiet", "--message", "first"];
+        run_in(&framework, &[&["git"][..], &author, &commit].concat());
+        let address = framework.display().to_string().replace('\\', "/");
+        let address = format!("file:///{}", address.trim_start_matches('/'));
+        write(
+            &app,
+            &format!(
+                "[package]\nname = \"boats\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
+                 [dependencies]\naratu-dylib = {{ git = {address:?} }}\n"
+            ),
+            "#[unsafe(no_mangle)] pub extern \"C\" fn depth() -> u8 { aratu_dylib::depth() }",
+        );
+
+        let messages = run_in(&app, &["cargo", "build", "--message-format", "json"]);
+        let artifacts: Vec<Artifact> = Message::parse_stream(&*messages)
+            .filter_map(|message| match message.expect("a message") {
+                Message::CompilerArtifact(artifact) => Some(artifact),
+                _ => None,
+            })
+            .collect();
+        let library = |name| {
+            let of_name = artifacts.iter().find(|it| it.target.name == name);
+            dynamic_library(of_name.expect("a crate")).expect("a library")
+        };
+        let asks = fs::read(library("boats")).expect("the app");
+        let is_asked_for = |file: &Path| {
+            let name = file.file_name().expect("a name").as_encoded_bytes();
+            asks.windows(name.len()).any(|part| part == name)
+        };
+        let copy = library(FRAMEWORK_LIBRARY);
+        let framework = under_the_name_it_is_asked_for(copy.clone());
+        let is_found = [&copy, &framework].map(|file| is_asked_for(file));
+        fs::remove_dir_all(&folder).expect("the folder of this test");
+        assert_eq!(is_found, [false, true], "{copy:?}, {framework:?}");
+    }
 
     #[test]
     fn paths_of_sources_start_at_their_packages() {
