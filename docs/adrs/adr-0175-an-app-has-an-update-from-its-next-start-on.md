@@ -10,8 +10,8 @@
 
 What changed in an app can come as data (ADR-0173), in a file of its own (ADR-0174). It still has to get to the phones.
 An update can be wrong too, and then it is worse than what it corrects: an app that breaks as it opens never opens
-again, and cannot fetch another update either. Aratu has no server, and does not want one: whoever makes an app has a
-place for files.
+again, and cannot fetch another update either. Aratu has no server for them, but whoever makes an app has a place for
+files.
 
 ## Decision
 
@@ -60,8 +60,9 @@ have a test show what an app says about them.
   hands, and an iPhone lets no app do that.
 - **Asking the app whether it runs well**, by a function that it has to call. Whoever forgets it has each update go
   back.
-- **A server of ours**, as the others have. It would know more, as how many apps took an update. It would also have to
-  be paid and trusted, and the apps would stop getting updates with it.
+- **Only a server of ours**, as the others have. It would know more, as how many apps took an update. It would also have
+  to be paid and trusted, and the apps would stop getting updates with it. A platform can come later, as one address
+  among others.
 - **Looking at the signature only as an update arrives.** It saves about 0.1 ms at each start. Whoever finds a way to
   write one file into the folder of an app could then change it for good.
 - **Waiting for the list before the app opens.** Everybody would wait for the network at each start.
