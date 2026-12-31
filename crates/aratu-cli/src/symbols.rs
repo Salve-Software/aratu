@@ -2,13 +2,14 @@
 
 mod report;
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use addr2line::{Loader, demangle_auto};
 use anyhow::{Context, Result, anyhow, bail};
 use cargo_metadata::MetadataCommand;
-use object::{Object, ObjectSegment};
+use object::{Object, ObjectSegment, ReadCache};
 
 use crate::cache::files_in;
 use crate::output::warn;
@@ -34,12 +35,10 @@ pub(crate) fn symbolicate(report: &Path, symbols: &[PathBuf]) -> Result<()> {
         let place = line.place.as_ref();
         let file = place.and_then(|place| files.iter().find(|file| file.is_of(place)));
         let functions = place.zip(file).map(|(place, file)| {
-            (
-                place.frame,
-                functions_at(&file.symbols, file.base + place.offset),
-            )
+            let functions = functions_at(file.symbols()?, file.base + place.offset);
+            Ok::<_, anyhow::Error>((place.frame, functions))
         });
-        match functions {
+        match functions.transpose()? {
             Some((frame, functions)) if !functions.is_empty() => {
                 has_names = true;
                 for (depth, function) in functions.iter().enumerate() {
@@ -84,10 +83,11 @@ fn left_by_builds() -> Result<Vec<PathBuf>> {
 }
 
 struct SymbolFile {
+    file: PathBuf,
     image: String,
     build: Option<Vec<u8>>,
     base: u64,
-    symbols: Loader,
+    symbols: OnceCell<Loader>,
 }
 
 impl SymbolFile {
@@ -109,27 +109,33 @@ impl SymbolFile {
         Ok(found)
     }
 
+    // There can be many large ones, of which a report needs a few.
     fn open(file: &Path) -> Result<Option<Self>> {
-        let bytes = fs::read(file)?;
-        let Ok(object) = object::File::parse(&*bytes) else {
+        let read = ReadCache::new(fs::File::open(file)?);
+        let Ok(object) = object::File::parse(&read) else {
             return Ok(None);
         };
         let build = object.build_id()?.map(<[u8]>::to_vec);
         let build = build.or(object.mach_uuid()?.map(Vec::from));
-        let is_first = |segment: &object::Segment<'_, '_>| {
-            segment.name().is_ok_and(|name| name == Some("__TEXT"))
-        };
+        let mut segments = object.segments();
+        let text = segments.find(|segment| segment.name() == Ok(Some("__TEXT")));
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let symbols = Loader::new(file).map_err(|error| anyhow!("{error}"))?;
         Ok(Some(Self {
+            file: file.to_owned(),
             image: name.strip_suffix(".dbg").unwrap_or(&name).to_owned(),
             build,
-            base: object
-                .segments()
-                .find(is_first)
-                .map_or(0, |text| text.address()),
-            symbols,
+            base: text.map_or(0, |text| text.address()),
+            symbols: OnceCell::new(),
         }))
+    }
+
+    fn symbols(&self) -> Result<&Loader> {
+        if let Some(symbols) = self.symbols.get() {
+            return Ok(symbols);
+        }
+        let symbols = Loader::new(&self.file).map_err(|error| anyhow!("{error}"));
+        let symbols = symbols.with_context(|| self.file.display().to_string())?;
+        Ok(self.symbols.get_or_init(|| symbols))
     }
 
     fn is_of(&self, place: &Place) -> bool {
@@ -263,7 +269,8 @@ mod tests {
         let symbol = object.symbols().find(is_landmark).expect("the landmark");
 
         let files = SymbolFile::find(&[executable]).expect("the symbols of this test");
-        let names = functions_at(&files[0].symbols, symbol.address() + 4);
+        let symbols = files[0].symbols().expect("its functions");
+        let names = functions_at(symbols, symbol.address() + 4);
         let has_it = |name: &String| name.contains("landmark");
         assert!(names.iter().any(has_it), "{names:?}");
     }

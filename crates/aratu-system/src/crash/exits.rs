@@ -2,10 +2,12 @@
 
 use aratu_android::with_context;
 use aratu_ui::Moment;
+#[cfg(feature = "updates")]
+use jni::objects::JByteArray;
 use jni::objects::{JObject, JValue};
 use jni::{Env, errors, jni_sig, jni_str};
 
-use super::facts::facts;
+use super::facts::{facts, with_update};
 use super::java::{long, number, object, text};
 use super::{Crash, without_a_panic};
 
@@ -18,17 +20,22 @@ const BROKE_IN_JAVA: i32 = 4;
 const BROKE_IN_NATIVE_CODE: i32 = 5;
 const NO_ANSWER: i32 = 6;
 
+#[cfg(feature = "updates")]
+const OF_AN_UPDATE: &str = "aratu update ";
+
 struct Exit {
     at: Moment,
     reason: i32,
     status: i32,
     importance: i32,
+    update: Option<u32>,
 }
 
 pub(super) fn last() -> Option<Crash> {
     let exit = with_context(last_exit).flatten()?;
     let (said, facts) = (exit.said()?, facts());
-    let (version, system) = (facts.version.clone(), facts.system.clone());
+    let version = with_update(&facts.version, exit.update);
+    let system = facts.system.clone();
     Some(without_a_panic(exit.at, version, system, &said))
 }
 
@@ -48,10 +55,7 @@ impl Exit {
 }
 
 fn last_exit(env: &mut Env, context: &JObject) -> errors::Result<Option<Exit>> {
-    let name = env.new_string("activity")?;
-    let ask = jni_str!("getSystemService");
-    let signature = jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;");
-    let system = object(env, context, ask, signature, &[JValue::Object(&name)])?;
+    let system = system_of_activities(env, context)?;
     let ask = jni_str!("getHistoricalProcessExitReasons");
     let signature = jni_sig!("(Ljava/lang/String;II)Ljava/util/List;");
     let of_the_app = JObject::null();
@@ -71,8 +75,52 @@ fn last_exit(env: &mut Env, context: &JObject) -> errors::Result<Option<Exit>> {
                 reason: number(env, &exit, jni_str!("getReason"))?,
                 status: number(env, &exit, jni_str!("getStatus"))?,
                 importance: number(env, &exit, jni_str!("getImportance"))?,
+                update: update_of(env, &exit)?,
             }));
         }
     }
+    Ok(None)
+}
+
+fn system_of_activities<'local>(
+    env: &mut Env<'local>,
+    context: &JObject,
+) -> errors::Result<JObject<'local>> {
+    let name = env.new_string("activity")?;
+    let ask = jni_str!("getSystemService");
+    let signature = jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;");
+    object(env, context, ask, signature, &[JValue::Object(&name)])
+}
+
+#[cfg(feature = "updates")]
+pub(super) fn note_update(number: u32) {
+    let note = format!("{OF_AN_UPDATE}{number}");
+    let _is_noted = with_context(|env, context| {
+        let system = system_of_activities(env, context)?;
+        let note = env.byte_array_from_slice(note.as_bytes())?;
+        let (tell, signature) = (jni_str!("setProcessStateSummary"), jni_sig!("([B)V"));
+        env.call_method(&system, tell, signature, &[JValue::Object(&note)])
+            .map(drop)
+    });
+}
+
+#[cfg(feature = "updates")]
+fn update_of(env: &mut Env, exit: &JObject) -> errors::Result<Option<u32>> {
+    let ask = jni_str!("getProcessStateSummary");
+    let note = object(env, exit, ask, jni_sig!("()[B"), &[])?;
+    if note.is_null() {
+        return Ok(None);
+    }
+    let note = env.cast_local::<JByteArray>(note)?;
+    let note = env.convert_byte_array(&note)?;
+    let number = str::from_utf8(&note)
+        .ok()
+        .and_then(|note| note.strip_prefix(OF_AN_UPDATE));
+    Ok(number.and_then(|number| number.parse().ok()))
+}
+
+#[cfg(not(feature = "updates"))]
+#[expect(clippy::unnecessary_wraps, reason = "an app with updates asks Java")]
+fn update_of(_: &mut Env, _: &JObject) -> errors::Result<Option<u32>> {
     Ok(None)
 }

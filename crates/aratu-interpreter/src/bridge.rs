@@ -1,5 +1,6 @@
 //! From the program into a function that came as data, and out of it again.
 
+pub(crate) mod calls;
 pub(crate) mod room;
 
 use std::arch::{asm, naked_asm};
@@ -11,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::cpu::{Cpu, LINK, STACK};
 use crate::op::At;
 use crate::program::{self, Program, Slot};
+use room::{Before, Room};
 
 const ENTRIES: usize = Program::MOST_ENTRIES;
 const ENTRY: u64 = 8;
@@ -31,7 +33,7 @@ struct Given {
 #[repr(C)]
 struct Call {
     cpu: Cpu,
-    room_before: [u64; 2],
+    before: Before,
 }
 
 pub(crate) fn entry_of(function: &'static Slot) -> Option<u64> {
@@ -56,7 +58,8 @@ fn slot(entry: usize) -> Option<&'static Slot> {
     unsafe { slot.as_ref() }
 }
 
-pub(crate) fn leave(cpu: &mut Cpu, to: u64) {
+pub(crate) fn leave(cpu: &mut Cpu, at: At, to: u64) {
+    cpu.left = at.address();
     // SAFETY: the function that runs calls this address itself, with these registers.
     unsafe { call_program(cpu, to) }
 }
@@ -82,7 +85,7 @@ unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
     let room = room::of_this_thread();
     // SAFETY: `enter` wrote what is given, and the room is this thread's, which waits for the call.
     let (given, room) = unsafe { (&*given, &*room) };
-    let room_before = room.make();
+    let before = room.make();
     let mut cpu = Cpu::new(room);
     for (name, value) in (0..).zip(given.x) {
         cpu.set(name, value);
@@ -104,7 +107,7 @@ unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
     let at = (room.top() - size_of::<Call>() as u64) & !63;
     let call = at as *mut Call;
     // SAFETY: the room is larger than that, and nothing else has this part of it.
-    unsafe { call.write(Call { cpu, room_before }) };
+    unsafe { call.write(Call { cpu, before }) };
     call.cast()
 }
 
@@ -118,7 +121,7 @@ unsafe extern "C" fn run(call: *mut Call) {
         .first();
     program::run(&mut call.cpu, first);
     // SAFETY: the room is that of this thread.
-    unsafe { &*room::of_this_thread() }.give_back(call.room_before);
+    unsafe { &*room::of_this_thread() }.give_back(call.before);
 }
 
 #[unsafe(naked)]
@@ -133,6 +136,7 @@ unsafe extern "C" fn call_program(cpu: *mut Cpu, to: u64) {
         "str x9, [x19, {own_stack}]",
         "ldr x10, [x19, {room}]",
         "str x9, [x10]",
+        "str x19, [x10, {running}]",
         "add x10, x19, {vectors}",
         "ldp q0, q1, [x10]",
         "ldp q2, q3, [x10, #32]",
@@ -165,6 +169,7 @@ unsafe extern "C" fn call_program(cpu: *mut Cpu, to: u64) {
         "ret",
         own_stack = const Cpu::OWN_STACK,
         room = const Cpu::ROOM,
+        running = const Room::RUNNING,
         vectors = const Cpu::VECTORS,
     )
 }

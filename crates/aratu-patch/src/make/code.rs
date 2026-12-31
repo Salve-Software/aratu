@@ -48,7 +48,10 @@ impl Packer<'_, '_> {
             },
             None => Words::Own(words[piece.words].to_vec()),
         };
+        let mut names = atom.names.iter();
+        let place = names.find_map(|name| self.between.now.place_of(name)?.single());
         Ok(Function {
+            place: place.unwrap_or_default(),
             pieces: pieces.into_iter().map(piece).collect(),
             references,
         })

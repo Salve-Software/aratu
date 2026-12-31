@@ -30,7 +30,7 @@ use aratu_ui::{
 use serde::{Deserialize, Serialize};
 
 use crate::local_directory;
-use facts::{Facts, facts};
+use facts::{Facts, facts, update, with_update};
 
 const FILE: &str = "crash.txt";
 const LINES: usize = 7;
@@ -48,7 +48,8 @@ pub struct Crash {
     pub at: Moment,
     /// How long the app was open until then, if it is known.
     pub after: Option<Duration>,
-    /// The version of the app that broke and its build, such as `1.4.0 (37)`.
+    /// The version of the app that broke, its build, and the update that it ran with if it had one, such as
+    /// `1.4.0 (37), update 3`.
     pub version: String,
     /// Such as `Android 17`.
     pub system: String,
@@ -195,6 +196,10 @@ fn keep_panics(folder: &Path) {
         let ask = thread::Builder::new().name("aratu-facts".into());
         let _ = ask.spawn(|| {
             facts();
+            #[cfg(all(target_os = "android", feature = "updates"))]
+            if let Some(number) = update() {
+                exits::note_update(number);
+            }
         });
         let (file, before) = (folder.join(FILE), panic::take_hook());
         panic::set_hook(Box::new(move |told| {
@@ -219,7 +224,7 @@ fn crash_of(told: &PanicHookInfo<'_>) -> Crash {
     Crash {
         at: now(),
         after: opened.map(|opened| opened.elapsed()),
-        version: version.clone(),
+        version: with_update(version, update()),
         system: system.clone(),
         place: told.location().map(ToString::to_string),
         said: text_of_the_code(told),

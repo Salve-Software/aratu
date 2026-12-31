@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -33,6 +33,11 @@ needs. A call goes from one to the next.
 the registers where the program expects them, and the interpreter keeps its own state elsewhere. For whoever calls one
 from outside, as through a table of methods, 4,096 entries are in the program from the start. Each tells the interpreter
 where it was entered. No memory is made executable, and no page of the program is written to.
+
+**The calls of a thread can be told, those of both kinds.** A function for ARM64 that calls another one keeps two
+numbers on the stack: where its caller keeps the same two, and where it goes back to. One that came as data keeps them
+too, as its instructions say, and what it goes back to is an operation. So the calls are read there one after another,
+and each operation is one of a function and of an instruction in it. The unwinder of a system stops at the first.
 
 **The processor does the arithmetic of vectors and floats itself.** Each of these instructions is in the interpreter
 once, with registers of its own, so a result has the same bits. Those with a number in them are too many for that, and
@@ -87,6 +92,9 @@ Nobody but Apple can say what it takes for interpreted. No app with this has bee
   the processor, so it does not matter which language it was written in.
 - [`subsecond`](https://docs.rs/subsecond/) of Dioxus replaces single functions of a program in Rust as it is developed,
   through a table that each call looks at. It needs memory that becomes code.
+
+- [The rules for calls on ARM64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst) say that
+  "conforming code shall construct a linked list of stack-frames". From here comes how the calls are found.
 
 ## References
 

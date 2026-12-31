@@ -6,6 +6,7 @@
 )]
 
 mod about;
+mod began;
 mod disk;
 #[cfg(feature = "entry")]
 mod entry;
@@ -16,7 +17,11 @@ mod state;
 
 use std::{fmt, io};
 
+#[doc(hidden)]
+pub use aratu_patch::Called;
 use aratu_ui::{Headless, fact, is_played, is_unseen, on_test_phone};
+#[doc(hidden)]
+pub use began::Running;
 use serde::{Deserialize, Serialize};
 #[doc(hidden)]
 pub use start::begin;

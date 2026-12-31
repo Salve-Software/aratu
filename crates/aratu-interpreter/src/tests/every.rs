@@ -342,5 +342,11 @@ std::arch::global_asm!(
     "fcsel s3, s1, s2, \\condition",
     "fcsel d3, d1, d2, \\condition",
     ".endr",
+    "mrs x3, nzcv",
+    "msr nzcv, x1",
+    "msr nzcv, xzr",
+    ".irp word, 0x0ef8f823, 0x4ef8f823, 0x2ef8f823, 0x6ef8f823",
+    ".inst \\word",
+    ".endr",
     place!("aratu_every_end"),
 );

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -47,6 +47,10 @@ where it has to be another one. Version 1.0 had each function as a whole.
 
 **A patch is always for the build in the store**, and never for the patch before. A phone that missed three of them
 takes one. The number that a linker gives to each build is in the patch, and another build refuses it.
+
+**A patch says where the new build has each of its functions**, and the number of that build, which nobody gets. So a
+crash is told as if that build had broken, and any tool that has its symbols knows the names. It takes about one byte
+for each function, and 20 for the number.
 
 **What cannot be right is refused as it is made**, with the name of the function: one that the system or a library
 calls by itself, an instruction that the interpreter does not know, a library that the program does not have. So is a

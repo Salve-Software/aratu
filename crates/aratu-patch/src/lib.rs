@@ -28,7 +28,7 @@ pub use key::SecretKeyOfApp;
 pub use key::digits_of;
 pub use key::{Key, NotSigned};
 pub use list::{List, Listed};
-pub use load::{Loaded, Refused};
+pub use load::{Called, Loaded, Refused};
 pub use patch::{
     Damaged, Data, Function, OfSystem, OfThread, Patch, Reference, Root, To, Way, Words,
 };

@@ -28,6 +28,7 @@ start_android() {
 }
 said_android() { "$adb" logcat -d -v raw -s RustStdoutStderr; }
 stop_android() { "$adb" shell am force-stop "$app"; }
+ended_android() { "$adb" shell pidof "$app" >/dev/null || echo it is gone; }
 
 install_ios() {
     xcrun simctl uninstall "$phone" "$app" 2>/dev/null || true
@@ -35,9 +36,11 @@ install_ios() {
 }
 start_ios() {
     xcrun simctl launch --console-pty --terminate-running-process "$phone" "$app" >"$out/said.txt" 2>&1 &
+    launched=$!
 }
 said_ios() { cat "$out/said.txt"; }
 stop_ios() { xcrun simctl terminate "$phone" "$app" 2>/dev/null || true; }
+ended_ios() { kill -0 "$launched" 2>/dev/null || echo it is gone; }
 
 asked() { cat "$out/asked.txt"; }
 
@@ -55,12 +58,19 @@ wait_for() {
     exit 1
 }
 # Starts the app, and waits until it has said all of these.
-expect() {
+hear() {
     "start_$platform"
     for text in "$@"; do
         wait_for "said_$platform" "$text"
     done
+}
+expect() {
+    hear "$@"
     "stop_$platform"
+}
+expect_end() {
+    hear "$@"
+    wait_for "ended_$platform" 'it is gone'
 }
 of_updates() { cargo aratu "$@" --package updates --base "$base" --to "$out/address"; }
 update() {
@@ -93,19 +103,21 @@ expect 'says "High water at noon" and runs with Some(1)'
 # One start that ends too soon can have another reason, and two are enough.
 update "It ends"
 expect 'runs with Some(1)' 'waits for Some(2)'
-expect 'says "It ends" and runs with Some(2)'
-expect 'says "It ends" and runs with Some(2)'
-expect 'says "Low water at six" and runs with None' 'waits for Some(1)'
+expect_end 'says "It ends" and runs with Some(2)'
+expect_end 'says "It ends" and runs with Some(2)' ', update 2 on ' 'ended without a panic'
+expect 'says "Low water at six" and runs with None' ', update 2 on ' 'waits for Some(1)'
 expect 'says "High water at noon" and runs with Some(1)'
 
-# So is one panic. A Mac shows a window for each app that breaks in a simulator.
-if [ "$platform" = android ]; then
-    update "It panics"
-    expect 'runs with Some(1)' 'waits for Some(3)'
-    expect 'says "It panics" and runs with Some(3)' 'panicked'
-    expect 'says "Low water at six" and runs with None' 'waits for Some(1)'
-    expect 'says "High water at noon" and runs with Some(1)'
-fi
+# So is one panic. Whoever makes the app hears of it, with the names of the functions that came with the update.
+update "It panics"
+expect 'runs with Some(1)' 'waits for Some(3)'
+expect_end 'says "It panics" and runs with Some(3)' 'panicked'
+expect 'says "Low water at six" and runs with None' ', update 3 on ' 'panicked at' 'waits for Some(1)'
+"said_$platform" >"$out/report.txt"
+cargo aratu symbolicate "$out/report.txt" >"$out/named.txt"
+grep 'updates::app' "$out/named.txt"
+grep 'aratu_ui::' "$out/named.txt"
+expect 'says "High water at noon" and runs with Some(1)'
 
 of_updates updates withdraw "$platform" 1
 expect 'runs with Some(1)' 'the update of this app is withdrawn'

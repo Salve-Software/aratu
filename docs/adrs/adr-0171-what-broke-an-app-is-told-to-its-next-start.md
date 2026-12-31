@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-30
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -33,7 +33,9 @@ that.
 
 **Of a panic there is the file and the line, the calls that led to it, and when it was**, with the versions of the app
 and of the system. The calls are addresses, as an app that ships has no names. They are written as Android writes
-them, with the number of the build, so `aratu symbolicate` puts the names into the text of a crash.
+them, with the number of the build, so `aratu symbolicate` puts the names into the text of a crash. An app that ran
+with an update (ADR-0175) tells which one after its version. The functions of that are written as those of the build
+that they are from.
 
 **Nothing of the user is in it.** What a panic said is kept only if it is written in the code as it is. A text with
 values, as that of an index or of `unwrap`, is left out: a value can be what somebody wrote.

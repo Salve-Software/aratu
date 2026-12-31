@@ -4,7 +4,7 @@ use std::ptr;
 use std::sync::atomic::{Ordering, fence};
 
 use crate::bridge;
-use crate::cpu::{Cpu, LINK, STACK, read_from, written_to};
+use crate::cpu::{Cpu, Flags, LINK, STACK, read_from, written_to};
 use crate::decode::Here;
 use crate::op::{At, Op, Run, Word};
 use crate::program::Slot;
@@ -14,6 +14,8 @@ const BARRIER: u32 = 0xd503_3000;
 const TRAP: u32 = 0b110_1010_0001;
 const THREAD: u32 = 0xd53b_d040;
 const THREAD_TO_READ: u32 = 0xd53b_d060;
+const FLAGS_READ: u32 = 0xd53b_4200;
+const FLAGS_WRITTEN: u32 = 0xd51b_4200;
 
 fn jump(_: &mut Cpu, at: At) -> At {
     at.away(at.op().number)
@@ -48,7 +50,7 @@ fn leads(at: At, is_taken: bool) -> At {
 }
 
 fn call(cpu: &mut Cpu, at: At) -> At {
-    bridge::leave(cpu, at.op().number);
+    bridge::leave(cpu, at, at.op().number);
     at.next()
 }
 
@@ -73,12 +75,12 @@ fn call_register(cpu: &mut Cpu, at: At) -> At {
         cpu.set(LINK, at.next().address());
         return function;
     }
-    bridge::leave(cpu, to);
+    bridge::leave(cpu, at, to);
     at.next()
 }
 
 fn jump_away(cpu: &mut Cpu, at: At) -> At {
-    go_to(cpu, at.op().number)
+    go_to(cpu, at, at.op().number)
 }
 
 fn jump_to_function(_: &mut Cpu, at: At) -> At {
@@ -95,16 +97,16 @@ fn jump_to_register(cpu: &mut Cpu, at: At) -> At {
     if place < count {
         start.away(place)
     } else {
-        go_to(cpu, to)
+        go_to(cpu, at, to)
     }
 }
 
-fn go_to(cpu: &mut Cpu, to: u64) -> At {
+fn go_to(cpu: &mut Cpu, at: At, to: u64) -> At {
     if let Some(function) = bridge::function_behind(to) {
         return function;
     }
     let back = cpu.x(LINK);
-    bridge::leave(cpu, to);
+    bridge::leave(cpu, at, to);
     go_back(cpu, back)
 }
 
@@ -136,6 +138,14 @@ fn read_thread_pointer(cpu: &mut Cpu, op: &Op) {
     cpu.set(op.d, bridge::thread_pointer(op.kind == 1));
 }
 
+fn read_flags(cpu: &mut Cpu, op: &Op) {
+    cpu.set(op.d, cpu.flags.0);
+}
+
+fn write_flags(cpu: &mut Cpu, op: &Op) {
+    cpu.flags = Flags(cpu.x(op.n) & 0xf << 28);
+}
+
 pub(crate) fn decode(word: Word, here: Here) -> Option<Op> {
     if is_direct(word) {
         return direct(word, here);
@@ -159,6 +169,14 @@ pub(crate) fn decode(word: Word, here: Here) -> Option<Op> {
             d: written_to(word.d()),
             kind: (given & !0x1f == THREAD_TO_READ).into(),
             ..Op::new(read_thread_pointer)
+        }),
+        given if given & !0x1f == FLAGS_READ => Some(Op {
+            d: written_to(word.d()),
+            ..Op::new(read_flags)
+        }),
+        given if given & !0x1f == FLAGS_WRITTEN => Some(Op {
+            n: read_from(word.d()),
+            ..Op::new(write_flags)
         }),
         _ => None,
     }

@@ -585,7 +585,8 @@ sent. If this breaks too, nothing more is told of either, so that the app opens.
 your server got, and `aratu symbolicate crash.txt --symbols boats.symbols` puts them in. Without a `place` it was no
 panic: Android says what it was, such as a signal in native code, and an iPhone only that the app was in front and is
 gone. Nothing that the user wrote is in it, so what a panic said is there only if it has no values. In a test,
-`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start.
+`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start. With the feature `updates`,
+`crash.version` also tells the update that the app ran with, as in `1.4.0 (37), update 3`.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
@@ -810,7 +811,9 @@ updates list android` tells how it stands. Each changes a file in `updates`, whi
 looks there 5 seconds after it opened, and as somebody comes back to it after half an hour.
 
 An app that breaks with an update goes back by itself: after one panic, or two starts that ended within 5 seconds. It
-never takes that one again, and waits for the next.
+never takes that one again, and waits for the next. `on_crash` of the feature `system` then tells what broke it, and in
+which update (`aratu docs system`). `aratu patch` leaves the names of the functions in a folder beside the `.base`,
+which ends in `.3.symbols` for the third update: keep that too, and `aratu symbolicate` finds them.
 
 `--share 0` is an update for nobody but a phone where the app has called `updates::take_early(true)`, as for those who
 work on it. So it can be tried with the app of the store before anybody else has it.

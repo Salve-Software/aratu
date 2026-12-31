@@ -54,7 +54,7 @@ mod android {
         if let Some(updated) = unsafe { begin(&raw const PROGRAM) } {
             // SAFETY: the system gives its machine to a library that it loads.
             let vm = unsafe { JavaVM::from_raw(vm) };
-            let taken = vm.attach_current_thread(|env| take_the_place(env, &updated));
+            let taken = vm.attach_current_thread(|env| take_the_place(env, updated));
             taken.expect("the methods of an update are those of the app");
         }
         JNI_VERSION_1_6

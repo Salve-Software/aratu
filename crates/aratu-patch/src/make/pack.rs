@@ -195,6 +195,7 @@ impl<'a, 'b> Packer<'a, 'b> {
             patch: Patch {
                 number: 0,
                 build: store.build.clone(),
+                new_build: now.build.clone(),
                 roots,
                 functions: self.functions,
                 data: Data {

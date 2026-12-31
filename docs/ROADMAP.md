@@ -312,7 +312,7 @@ The goals beyond the phases:
 - [x] A patch with only what changed, found in the object files of two builds (ADR-0174)
 - [x] An app that has it from its next start on, signed, a part of the phones first, and that goes back by itself
   (ADR-0175)
-- [ ] The calls of a crash in what came as data, with their names
+- [x] The calls of a crash in what came as data, with their names (`crash.version`, ADR-0171)
 - [ ] The same tried on an iPhone, and by the review of Apple
 
 ## Phase 10 — Tooling and learning

@@ -10,7 +10,7 @@ use std::{fs, process};
 
 use aratu_ui::{AppState, Moment, app_state, background, effect, spawn, unowned};
 
-use super::facts::facts;
+use super::facts::{facts, update, with_update};
 use super::{Crash, now, without_a_panic};
 
 const FILE: &str = "in-front.txt";
@@ -29,6 +29,7 @@ struct Mark {
     version: String,
     system: String,
     process: u32,
+    update: Option<u32>,
 }
 
 impl Mark {
@@ -40,13 +41,16 @@ impl Mark {
             version: facts.version.clone(),
             system: facts.system.clone(),
             process: process::id(),
+            update: update(),
         }
     }
 
     fn to_lines(&self) -> String {
         let [at, started] = [self.at, self.phone_started].map(Moment::unix_millis);
         let (process, version, system) = (self.process, &self.version, &self.system);
-        format!("{at}\n{started}\n{process}\n{version}\n{system}")
+        let update = self.update.map(|number| number.to_string());
+        let update = update.unwrap_or_default();
+        format!("{at}\n{started}\n{process}\n{version}\n{system}\n{update}")
     }
 
     fn from_lines(lines: &str) -> Option<Self> {
@@ -59,6 +63,7 @@ impl Mark {
             process: lines.next()?.parse().ok()?,
             version: lines.next()?.to_owned(),
             system: lines.next()?.to_owned(),
+            update: lines.next().and_then(|number| number.parse().ok()),
         })
     }
 
@@ -78,7 +83,8 @@ pub(super) fn take(folder: &Path) -> Option<Crash> {
     let mark = Mark::from_lines(&found)?;
     let is_crash = mark.is_of_a_crash(&Mark::of_now());
     let said = "it was in front, and ended without a word";
-    is_crash.then(|| without_a_panic(mark.at, mark.version, mark.system, said))
+    let version = with_update(&mark.version, mark.update);
+    is_crash.then(|| without_a_panic(mark.at, version, mark.system, said))
 }
 
 // Whoever develops an app ends it all the time.
@@ -175,11 +181,14 @@ mod tests {
             assert_eq!(file.exists(), state == AppState::Active, "{state:?}");
         }
         assert_eq!(take(&folder), None, "it is the app that runs");
-        fs::write(&file, mark().to_lines()).expect("a file");
-        let crash = take(&folder).expect("a crash");
-        assert_eq!((crash.place, crash.after), (None, None));
-        assert_eq!(crash.version, facts().version);
-        assert_eq!(take(&folder), None, "it is told once");
+        for update in [None, Some(3)] {
+            let left = Mark { update, ..mark() };
+            fs::write(&file, left.to_lines()).expect("a file");
+            let crash = take(&folder).expect("a crash");
+            assert_eq!((crash.place, crash.after), (None, None));
+            assert_eq!(crash.version, with_update(&facts().version, update));
+            assert_eq!(take(&folder), None, "it is told once");
+        }
         fs::remove_dir(&folder).expect("an empty folder");
     }
 }

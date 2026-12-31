@@ -58,6 +58,14 @@ pub enum Place {
     Function(u32),
 }
 
+/// A call that a thread is in: where it goes on in the program or in a library, or the instruction of a function that
+/// came as data, by the numbers of both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Called {
+    Address(u64),
+    Function { number: usize, word: usize },
+}
+
 /// Why functions cannot be run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
@@ -74,6 +82,12 @@ struct Shared {
     functions: Box<dyn Functions>,
     slots: OnceLock<Box<[Slot]>>,
     is_reading: Mutex<()>,
+}
+
+// From the operation that called a function of the program, or to what comes after a call.
+pub(crate) enum WayBack {
+    From(u64),
+    To(u64),
 }
 
 // A function that was not called yet has no operations.
@@ -142,11 +156,38 @@ impl Program {
         let slot = self.0.slot(function).ok_or(Refused::TooMany)?;
         bridge::entry_of(slot).ok_or(Refused::TooMany)
     }
+
+    /// Returns the calls that this thread is in, the last one first, and no more than `most`.
+    #[inline(never)]
+    pub fn calls(&self, most: usize) -> Vec<Called> {
+        let called = |way| match way {
+            WayBack::From(operation) => self.0.function_with(operation),
+            WayBack::To(next) => {
+                let call = next.wrapping_sub(size_of::<Op>() as u64);
+                let function = self.0.function_with(call);
+                Some(function.unwrap_or(Called::Address(next)))
+            }
+        };
+        let ways = bridge::calls::ways_back(most).into_iter();
+        ways.filter_map(called).collect()
+    }
 }
 
 impl Shared {
     fn slot(&'static self, number: usize) -> Option<&'static Slot> {
         self.slots.get()?.get(number)
+    }
+
+    fn function_with(&self, operation: u64) -> Option<Called> {
+        self.slots.get()?.iter().find_map(|slot| {
+            let first = slot.first.load(Ordering::Acquire) as u64;
+            let word = operation.checked_sub(first)? as usize / size_of::<Op>();
+            let is_there = first != 0 && word < self.functions.read(slot.number).count();
+            is_there.then_some(Called::Function {
+                number: slot.number,
+                word,
+            })
+        })
     }
 }
 

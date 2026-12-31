@@ -5,6 +5,7 @@ mod constant;
 mod element;
 mod fixed;
 mod float;
+mod half;
 mod lane;
 #[cfg_attr(not(target_arch = "aarch64"), path = "vector/no_native.rs")]
 pub(crate) mod native;
@@ -73,6 +74,7 @@ fn with_a_size(word: Word) -> Option<Op> {
     let table = match word.bits(20, 17) {
         0b0000 => choose(Table::OneAlone, Table::Alone),
         0b1000 => choose(Table::Pair, Table::Across),
+        0b1100 => return half::decode(word),
         0b0100 if word.bits(23, 22) == 0 && word.bits(16, 14) == u32::from(!is_one_lane) => {
             let table = choose(Table::Digest, Table::Cipher);
             return Some(operation(table, word.bits(13, 12), word));

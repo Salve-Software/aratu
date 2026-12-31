@@ -18,6 +18,11 @@ fn patch_from(store: &Linked, now: &Linked) -> Result<Made, Impossible> {
 }
 
 fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
+    let [shown, _] = told_by(program, patch);
+    shown
+}
+
+fn told_by(program: &Linked, patch: Option<&Patch>) -> [String; 2] {
     static PATCHES: AtomicU32 = AtomicU32::new(0);
     let mut run = command_for(&program.file);
     if let Some(patch) = patch {
@@ -27,9 +32,10 @@ fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
         run.arg(file);
     }
     let done = run.output().expect("the program");
-    let problem = String::from_utf8_lossy(&done.stderr);
-    assert!(done.status.success(), "{}: {problem}", done.status);
-    String::from_utf8(done.stdout).expect("texts")
+    let [shown, told] =
+        [done.stdout, done.stderr].map(|told| String::from_utf8(told).expect("texts"));
+    assert!(done.status.success(), "{}: {told}", done.status);
+    [shown, told]
 }
 
 #[test]
@@ -66,6 +72,24 @@ fn what_only_the_linker_collects_cannot_change() {
     assert_ne!(shown_by(store, None), shown_by(with_a_pier, None));
     let told = patch_from(store, with_a_pier).expect_err("a third pier");
     assert!(told.0.contains("PIER"), "{told}");
+}
+
+#[test]
+fn the_calls_of_a_patch_are_those_of_the_new_build() {
+    let [store, now, ..] = builds();
+    let patch = patch_from(store, now).expect("a patch").patch;
+    let [_, told] = told_by(store, Some(&patch));
+    let mut calls = told.lines().map(|line| u64::from_str_radix(line, 16).ok());
+    let mut next = || calls.find_map(|place| place.map(|place| now.function_at(place)));
+    for expected in ["less", "show"] {
+        let name = next().expect("one more call");
+        assert!(
+            name.contains(expected),
+            "{name} instead of {expected}: {told}"
+        );
+    }
+    assert_eq!(next(), None, "{told}");
+    assert!(told.starts_with("the program\n") && told.ends_with("the program\n"));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::{env, fs, slice, thread};
 
 use object::{Object, ObjectSection, ObjectSymbol, SectionKind};
@@ -10,7 +10,7 @@ use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
 use crate::bridge::room::count_of_segments;
 use crate::op::Word;
-use crate::program::{Function, Functions, Piece, Place, Program, Reference, Way};
+use crate::program::{Called, Function, Functions, Piece, Place, Program, Reference, Way};
 
 const SEEDS: [u64; 4] = [1, 0x9e37_79b9_7f4a_7c15, u64::MAX, 0x0123_4567_89ab_cdef];
 const DEPTH: u64 = 3_000;
@@ -254,6 +254,59 @@ fn what_a_thread_does_as_it_ends_can_be_data_too() {
     let before = ended.join().expect("nothing broke");
     assert_eq!(before, samples::recursion(3));
     assert_eq!(ENDED.load(Ordering::SeqCst), samples::recursion(7));
+}
+
+// Where they would go on in the program, as the way back of each is the instruction after its call.
+fn ways_back(program: Program, starts: &[u64]) -> Vec<u64> {
+    let calls = program.calls(24).into_iter();
+    let ways = calls.map(|call| match call {
+        Called::Address(address) => address,
+        Called::Function { number, word } => starts[number] + 4 * (word as u64 + 1),
+    });
+    ways.collect()
+}
+
+#[test]
+fn a_thread_tells_its_calls_also_those_of_functions_that_came_as_data() {
+    type Sample = fn(u64, fn(u64) -> u64) -> u64;
+    static PROGRAM: OnceLock<(Program, Vec<u64>)> = OnceLock::new();
+    static TOLD: Mutex<Vec<Vec<u64>>> = Mutex::new(Vec::new());
+
+    fn tell(name: u64) -> u64 {
+        let (program, starts) = PROGRAM.get().expect("a program");
+        let ways = ways_back(*program, starts);
+        TOLD.lock().expect("one thread").push(ways);
+        name
+    }
+
+    #[inline(never)]
+    fn told_by(sample: Sample) -> Vec<Vec<u64>> {
+        sample(7, tell);
+        std::mem::take(&mut *TOLD.lock().expect("one thread"))
+    }
+
+    let sample = samples::through_a_harbor as Sample as *const () as u64;
+    let copied = Copied::new(sample, From::TheProgram);
+    let starts = copied.order.clone();
+    assert!(starts.len() >= 2, "both of them");
+    Program::check(&copied).expect("functions that can be run");
+    // SAFETY: they are functions of this very program, and lead where they do there.
+    let program = unsafe { Program::load(Box::new(copied)) };
+    let entry = program.entry(0).expect("an entry");
+    assert!(PROGRAM.set((program, starts)).is_ok());
+    // SAFETY: the entry is called as the sample is.
+    let as_data = unsafe { std::mem::transmute::<u64, Sample>(entry) };
+    let [expected, told] = [samples::through_a_harbor, as_data].map(told_by);
+    assert_eq!([expected.len(), told.len()], [2, 2]);
+    for (expected, told) in expected.iter().zip(&told) {
+        assert_eq!(told[..5], expected[..5], "up to who calls the sample");
+        assert_eq!(
+            told.len(),
+            expected.len(),
+            "and from there to where the thread begins"
+        );
+        assert!(told.len() > 8);
+    }
 }
 
 #[test]

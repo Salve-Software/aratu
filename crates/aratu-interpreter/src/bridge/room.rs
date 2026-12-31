@@ -2,9 +2,11 @@
 
 use std::cell::Cell;
 use std::ffi::{c_int, c_void};
-use std::mem::MaybeUninit;
+use std::mem::{MaybeUninit, offset_of};
 use std::ptr;
 use std::sync::OnceLock;
+
+use crate::cpu::Cpu;
 
 const SEGMENT: usize = 256 * 1024;
 const LEAST: u64 = 16 * 1024;
@@ -26,6 +28,14 @@ pub(crate) struct Room {
     top: Cell<u64>,
     bottom: Cell<u64>,
     segments: Cell<*mut Segments>,
+    running: Cell<*const Cpu>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Before {
+    top: u64,
+    bottom: u64,
+    pub(super) running: *const Cpu,
 }
 
 thread_local! {
@@ -34,6 +44,7 @@ thread_local! {
             top: Cell::new(0),
             bottom: Cell::new(0),
             segments: Cell::new(ptr::null_mut()),
+            running: Cell::new(ptr::null()),
         }
     };
 }
@@ -43,17 +54,23 @@ pub(super) fn of_this_thread() -> *const Room {
 }
 
 impl Room {
+    pub(super) const RUNNING: usize = offset_of!(Self, running);
+
+    pub(super) fn running(&self) -> *const Cpu {
+        self.running.get()
+    }
+
     pub(super) fn top(&self) -> u64 {
         self.top.get()
     }
 
     // The next segment is only for a call that has too little of this one left, and stays for others.
-    pub(super) fn make(&self) -> [u64; 2] {
+    pub(super) fn make(&self) -> Before {
         if self.segments.get().is_null() {
             self.begin();
         }
-        let before = [self.top.get(), self.bottom.get()];
-        let [top, bottom] = before;
+        let (top, bottom) = (self.top.get(), self.bottom.get());
+        let running = self.running.get();
         if top - bottom < LEAST {
             // SAFETY: only this thread has them, which is not in `go_on_in`.
             let segments = unsafe { &*self.segments.get() };
@@ -61,12 +78,17 @@ impl Room {
             let this = segments.iter().position(is_this);
             self.go_on_in(this.map_or(0, |this| this + 1));
         }
-        before
+        Before {
+            top,
+            bottom,
+            running,
+        }
     }
 
-    pub(super) fn give_back(&self, [top, bottom]: [u64; 2]) {
-        self.top.set(top);
-        self.bottom.set(bottom);
+    pub(super) fn give_back(&self, before: Before) {
+        self.top.set(before.top);
+        self.bottom.set(before.bottom);
+        self.running.set(before.running);
     }
 
     fn begin(&self) {
@@ -105,7 +127,11 @@ unsafe extern "C" fn free(segments: *mut c_void) {
     ROOM.with(|room| {
         if room.segments.get() == segments.cast() {
             room.segments.set(ptr::null_mut());
-            room.give_back([0, 0]);
+            room.give_back(Before {
+                top: 0,
+                bottom: 0,
+                running: ptr::null(),
+            });
         }
     });
     // SAFETY: `begin` made them, and nobody runs in them at the end of the thread.
