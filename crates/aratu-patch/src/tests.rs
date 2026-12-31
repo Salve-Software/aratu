@@ -16,6 +16,7 @@ fn entrances() -> Entrances<'static> {
     Entrances {
         roots: &*ROOTS,
         stay: &["_main", "main"],
+        shared: &[],
     }
 }
 
@@ -78,6 +79,18 @@ fn what_only_the_linker_collects_cannot_change() {
     assert_ne!(shown_by(store, None), shown_by(with_a_pier, None));
     let told = patch_from(store, with_a_pier).expect_err("a third pier");
     assert!(told.0.contains("PIER"), "{told}");
+}
+
+#[test]
+fn what_both_builds_know_by_its_name_stays_as_it_is() {
+    let [store, now, with_a_text, _] = builds();
+    let shared = Entrances {
+        shared: &["_BUOY", "BUOY"],
+        ..entrances()
+    };
+    let told = make(&store.build(), &now.build(), shared).expect_err("another buoy");
+    assert!(told.0.contains("BUOY"), "{told}");
+    make(&store.build(), &with_a_text.build(), shared).expect("the same buoy");
 }
 
 #[test]

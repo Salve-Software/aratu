@@ -45,6 +45,8 @@ pub struct Build<'a> {
 pub struct Entrances<'a> {
     pub roots: &'a [&'a str],
     pub stay: &'a [&'a str],
+    /// The variables by which the program tells something to the patch. The new build has to have the same.
+    pub shared: &'a [&'a str],
 }
 
 /// A patch, and the names of the functions in it by their numbers.

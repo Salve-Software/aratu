@@ -17,8 +17,15 @@ use crate::symbols;
 const MAIN: &str = "_main";
 const FIRST_ON_APPLE: &str = "_aratu_main";
 const FIRST_ON_ANDROID: &str = "JNI_OnLoad";
+const TOLD_TO_UPDATES: [&str; 2] = ["_ARATU_BEGAN", "ARATU_BEGAN"];
 
-pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, share: u32) -> Result<()> {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Given {
+    pub(crate) share: u32,
+    pub(crate) is_tested: bool,
+}
+
+pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) -> Result<()> {
     let settings = settings_of(project)?.context("the app takes no updates")?;
     let base = Base::find(project, asked.platform, asked.base)?;
     base.check(project)?;
@@ -84,6 +91,7 @@ fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<
     let entrances = Entrances {
         roots: &roots,
         stay: &[FIRST_ON_APPLE, FIRST_ON_ANDROID],
+        shared: &TOLD_TO_UPDATES,
     };
     let mut made = make(&before, &after, entrances)?;
     let classes = result.with_file_name(format!("{}-apk/classes", project.package));

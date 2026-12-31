@@ -87,6 +87,9 @@ fn length_of_piers() -> u32 {
     lengths.iter().sum::<u32>() * unit
 }
 
+#[unsafe(no_mangle)]
+static BUOY: [u8; if cfg!(is_after) { 2 } else { 1 }] = [7; _];
+
 // They begin alike, and one of them is read from its middle on, too.
 const NORTH: &[u64; 12] = &[31, 41, 59, 26, 53, 58, 1, 2, 3, 4, 5, 6];
 const DEPTHS: &[u64; 12] = &[31, 41, 59, 26, 53, 58, 97, 93, 23, 84, 62, 64];
@@ -333,7 +336,7 @@ fn show_all() {
     println!("{:?} {}", pier::noted(), pier::count_on_thread(2));
     println!("{:?} {:?}", on_threads(), berths());
     [show_north, show_past_the_middle, show_south].map(|show| show());
-    println!("{:?}", deeper(DEPTHS, 5));
+    println!("{:?} {:?}", deeper(DEPTHS, 5), std::hint::black_box(&BUOY));
     println!("{} {}", side_of(if cfg!(is_after) { &STARBOARD } else { &PORT }), length_of_piers());
     show_what_is_new();
     println!("{:?}", LOG.lock().expect("one thread at a time"));

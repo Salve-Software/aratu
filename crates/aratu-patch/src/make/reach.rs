@@ -7,7 +7,11 @@ use super::{Entrances, Impossible};
 
 impl Between<'_, '_> {
     pub(super) fn refuse_other_entrances(&self) -> Result<(), Impossible> {
-        let Entrances { roots, stay } = self.entrances;
+        let Entrances {
+            roots,
+            stay,
+            shared,
+        } = self.entrances;
         let is_known = |name: &&str| roots.contains(name) || stay.contains(name);
         let atoms = self.after.all.iter().enumerate();
         for (_, atom) in atoms.filter(|(number, _)| self.compared.is_changed(*number)) {
@@ -15,6 +19,11 @@ impl Between<'_, '_> {
                 return Err(Impossible(format!(
                     "{} changed, or what it leads to, and the system reads it before the app begins",
                     atom.told()
+                )));
+            }
+            if let Some(name) = atom.names.iter().find(|name| shared.contains(name)) {
+                return Err(Impossible(format!(
+                    "{name} is another one than in the store, which tells an update by it how the app began"
                 )));
             }
             let given = atom.names.iter().find(|name| self.now.gives(name));
