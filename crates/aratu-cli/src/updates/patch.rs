@@ -24,6 +24,7 @@ const TOLD_TO_UPDATES: [&str; 2] = ["_ARATU_BEGAN", "ARATU_BEGAN"];
 pub(crate) struct Given {
     pub(crate) share: u32,
     pub(crate) is_tested: bool,
+    pub(crate) is_urgent: bool,
 }
 
 pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) -> Result<()> {
@@ -44,7 +45,7 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     let result = build::build_in(Some(&place), project, kind)?;
     let now = Base::of_build(project, kind, &result)?;
     tell_what_stays(&base, &now)?;
-    let made = compare(project, &base, &now, &result)?;
+    let made = compare(project, [&base, &now], &result, given.is_urgent)?;
     let (changed, count) = (made.changed.len(), made.functions.len());
     let needs_a_start = made.patch.needs_a_start;
     if made.patch.roots.is_empty() {
@@ -53,7 +54,8 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     }
     let told = "parts of the app, which does the same with the update as the new build";
     status("Proved", format!("{} {told}", made.proven));
-    let (number, size) = folder.add(made.patch, given.share)?;
+    let is_urgent = given.is_urgent && !needs_a_start;
+    let (number, size) = folder.add(made.patch, given.share, is_urgent)?;
     keep_symbols(project, &base, &place, number)?;
     let told = format!(
         "{changed} of {} functions, and {} lead to them: {} KB",
@@ -63,13 +65,26 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     );
     status("Changed", told);
     let is_same_framework = base.about.framework == now.about.framework;
-    let when = match (needs_a_start, is_same_framework) {
-        (false, _) => "or as it calls `updates::apply_now()`",
-        (true, true) => "as the app has variables of its own that only a start makes anew",
-        (true, false) => "as it changes Aratu itself",
-    };
-    status("Taken", format!("from the next start of an app on, {when}"));
+    tell_when(given.is_urgent, needs_a_start, is_same_framework);
     Ok(())
+}
+
+fn tell_when(is_urgent: bool, needs_a_start: bool, is_same_framework: bool) {
+    let why = if is_same_framework {
+        "the app has variables of its own that only a start makes anew"
+    } else {
+        "it changes Aratu itself"
+    };
+    let later = format!("from the next start of an app on, as {why}");
+    match (is_urgent, needs_a_start) {
+        (true, true) => warn("Not at once", later),
+        (true, false) => status("Taken", "at once, also by an app that is open"),
+        (false, true) => status("Taken", later),
+        (false, false) => {
+            let told = "from the next start of an app on, or as it calls `updates::apply_now()`";
+            status("Taken", told);
+        }
+    }
 }
 
 fn test(project: &Project, base: &Base) -> Result<()> {
@@ -116,7 +131,12 @@ fn tell_what_stays(base: &Base, now: &Base) -> Result<()> {
     Ok(())
 }
 
-fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<Made> {
+fn compare(
+    project: &Project,
+    [base, now]: [&Base; 2],
+    result: &Path,
+    is_urgent: bool,
+) -> Result<Made> {
     let (before, after) = (base.build(), now.build());
     let exports = exports_of(after.program)?;
     let mut roots: Vec<&str> = exports.iter().map(String::as_str).collect();
@@ -130,7 +150,7 @@ fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<
         stay: &[FIRST_ON_APPLE, FIRST_ON_ANDROID],
         shared: &TOLD_TO_UPDATES,
         own: &own,
-        is_for_open_apps: false,
+        is_for_open_apps: is_urgent && is_same_framework,
     };
     let mut made = make(&before, &after, entrances)?;
     made.patch.needs_a_start |= !is_same_framework;

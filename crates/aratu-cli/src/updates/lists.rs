@@ -41,7 +41,12 @@ impl<'a> Folder<'a> {
         })
     }
 
-    pub(super) fn add(&mut self, mut patch: Patch, share: u32) -> Result<(u32, usize)> {
+    pub(super) fn add(
+        &mut self,
+        mut patch: Patch,
+        share: u32,
+        is_urgent: bool,
+    ) -> Result<(u32, usize)> {
         let last = self.list.patches.iter().map(|patch| patch.number).max();
         let number = last.unwrap_or(0) + 1;
         patch.number = number;
@@ -49,7 +54,7 @@ impl<'a> Folder<'a> {
             number,
             share: checked(share)?,
             is_withdrawn: false,
-            is_urgent: false,
+            is_urgent,
         });
         let packed = self.secret.pack(&patch);
         self.write(&List::name_of_patch(&self.list.build, number), &packed)?;
@@ -150,7 +155,8 @@ pub(crate) fn tell(project: &Project, asked: &Asked<'_>) -> Result<()> {
         if patch.is_withdrawn {
             println!("{number}: withdrawn");
         } else {
-            println!("{number}: for {share} of a hundred apps");
+            let at_once = if patch.is_urgent { ", at once" } else { "" };
+            println!("{number}: for {share} of a hundred apps{at_once}");
         }
     }
     Ok(())
