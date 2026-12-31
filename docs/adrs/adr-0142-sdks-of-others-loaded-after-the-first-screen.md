@@ -149,7 +149,7 @@ A build in which nothing changed takes 0.5 s, and 0.4 s without them. The framew
 also when an extension uses it.
 
 **The first moments have no SDK.** A crash before Firebase is loaded is not reported, and the app has to keep
-what it wants to tell an SDK until then.
+what it wants to tell an SDK until then. The crash itself comes to the next start by now (ADR-0171).
 
 **The next screen does not wait for one that is loaded.** Intercom needs PhotosUI, which takes 1.3 s on the
 simulator, all of it in the loader: in a loop over all the libraries that are loaded. It was not measured on a

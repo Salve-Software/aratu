@@ -65,6 +65,12 @@ fn wait_for(work: impl Future<Output = ()> + 'static, end: Instant) -> bool {
     }
 }
 
+/// Does this in `run`, before the app opens, which waits for it at most this long. Then it goes on beside the app.
+#[doc(hidden)]
+pub fn do_before_opening(work: impl Future<Output = ()> + 'static, longest: Duration) {
+    wait_for(work, Instant::now() + longest);
+}
+
 /// Returns whether an app is open on this thread, which then goes on with its futures by itself.
 #[doc(hidden)]
 pub fn is_open() -> bool {
