@@ -282,3 +282,24 @@ fn a_row_in_a_column_that_keeps_off_the_edges_keeps_its_words() {
     let padded_above = words_of(|row| padded().child(column().padding_top(8.0).child(row)));
     assert_eq!(padded_above, WIDTH - 48.0);
 }
+
+#[test]
+fn words_line_up_beside_what_comes_later_in_a_column_of_a_column() {
+    let after_a_show = words_of(|row| {
+        let inside = column().child(show(|| true, || other("Later"))).child(row);
+        padded().child(column().child(inside))
+    });
+    assert_eq!(after_a_show, WIDTH - 48.0, "after a show");
+    let before_a_show = words_of(|row| {
+        let inside = column().child(row).child(show(|| true, || other("Later")));
+        padded().child(column().child(inside))
+    });
+    assert_eq!(before_a_show, WIDTH - 48.0, "before a show");
+    let after_an_each = words_of(|row| {
+        let inside = column()
+            .each_value(|| vec![1, 2], |_| other("Later"))
+            .child(row);
+        padded().child(column().child(inside))
+    });
+    assert_eq!(after_an_each, WIDTH - 48.0, "after an each");
+}

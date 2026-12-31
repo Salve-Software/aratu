@@ -132,9 +132,8 @@ impl ForRows {
                     None => later.sides.set(least_sides),
                 }
             }
-            let rows = std::mem::take(&mut rare.rows_later);
-            if !rows.is_empty() && least_sides != [0.0; 2] {
-                raise_side_padding(&rows, least_sides);
+            if least_sides != [0.0; 2] && !rare.rows_later.is_empty() {
+                raise_side_padding(&std::mem::take(&mut rare.rows_later), least_sides);
             }
         }
         if let Some(color) = &self.line
