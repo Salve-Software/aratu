@@ -48,6 +48,7 @@ final class InsetsController {
     private final Handler asyncHandler;
     private final Runnable tellNativeField;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
+    private final AnimationCallback heardMotions = new AnimationCallback();
     private Insets insets;
     private Insets lastSent;
     private boolean hidesBars;
@@ -71,7 +72,7 @@ final class InsetsController {
             update(all);
             return view.onApplyWindowInsets(all);
         });
-        window.getDecorView().setWindowInsetsAnimationCallback(new AnimationCallback());
+        window.getDecorView().setWindowInsetsAnimationCallback(heardMotions);
         window.getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
             isKeyboardControllable = (types & WindowInsets.Type.ime()) != 0;
             if (control != null) {
@@ -89,6 +90,13 @@ final class InsetsController {
 
     void setBarsHidden(boolean areHidden) {
         hidesBars = true;
+        View decor = window.getDecorView();
+        decor.setWindowInsetsAnimationCallback(null);
+        moveBars(areHidden);
+        decor.setWindowInsetsAnimationCallback(heardMotions);
+    }
+
+    private void moveBars(boolean areHidden) {
         WindowInsetsController bars = window.getInsetsController();
         if (bars != null && areHidden) {
             bars.setSystemBarsBehavior(
