@@ -65,7 +65,7 @@ impl Host {
         }
         let [x, y] = self.shift_in_parent(index);
         stand.shift = [stand.shift[0] + x, stand.shift[1] + y];
-        stand.opacity *= pane.opacity;
+        stand.opacity *= pane.opacity.clamp(0.0, 1.0);
         if let Some((turn, node)) = pane.transform_values.zip(pane.carried)
             && (turn.scale, turn.radians) != ([1.0, 1.0], 0.0)
         {
