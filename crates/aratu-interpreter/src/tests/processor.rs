@@ -189,7 +189,7 @@ fn the_arithmetic_of_this_program_is_that_of_the_processor() {
 }
 
 #[test]
-fn each_instruction_for_vectors_and_floats_does_as_the_processor() {
+fn each_instruction_for_vectors_floats_and_flags_does_as_the_processor() {
     let words: BTreeSet<u32> = every::for_vectors().collect();
     assert!(words.len() > 1_000, "{} instructions", words.len());
     assert_none(&does_as_the_processor(&words), words.len());
