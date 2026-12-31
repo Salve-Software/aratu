@@ -41,6 +41,7 @@ abstract class AppTest extends Instrumentation {
     private static final int STEPS = 12;
     private static final int RESTING_STEPS = 12;
     private static final long TAP_MILLIS = 50;
+    private static final long LEAVING_MILLIS = 1_500;
     private static final long REPLACEMENT_MILLIS = 700;
 
     private static final String HOST = "dev.aratu.hosted";
@@ -174,6 +175,15 @@ abstract class AppTest extends Instrumentation {
         } catch (IOException unread) {
             throw new AssertionError(command, unread);
         }
+    // The system ends only what nobody sees, so somebody has left the app before.
+    protected String endProcess() {
+        String process = shell("pidof " + app);
+        SystemClock.sleep(LEAVING_MILLIS);
+        shell("am kill " + app);
+        check("the system ends the process meanwhile", shell("pidof " + app).isEmpty());
+        return process;
+    }
+
     }
 
     protected void press(int key) {

@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -261,6 +262,15 @@ final class PageView extends FrameLayout {
 
     private void evaluate(String script, long scriptId) {
         webView.evaluateJavascript(script, result -> Native.scriptFinished(id, scriptId, result));
+    }
+
+    // The web view writes a cookie half a minute after it came, and an app that is left may end before.
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == GONE) {
+            new Thread(CookieManager.getInstance()::flush, "aratu-cookies").start();
+        }
     }
 
     // A web view can only be destroyed after it leaves the view hierarchy.

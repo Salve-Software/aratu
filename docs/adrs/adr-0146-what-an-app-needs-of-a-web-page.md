@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.1
+**Version:** 1.2, cookies of an app that is left
 
 ---
 
@@ -100,7 +100,8 @@ An iPhone that is told to load it again would ask the server of that address, so
 
 The headers are for the site that is asked. An iPhone takes all but `Authorization` along when a server redirects to
 another one, which would hand it a key in `X-Api-Key`. So such a redirect is stopped, and the new address is asked
-without them. Android leaves them out by itself, unless the other site is of the same domain.
+without them. Android leaves them out by itself, unless the other site is of the same domain. A web view that nobody
+renewed since Android 11 came out, version 83, takes them along.
 
 ### Only a site that is named speaks to the app
 
@@ -122,6 +123,13 @@ the values and no value, for one of them may let somebody in.
 
 An iPhone loads what an app is linked to before the first line of the app, and WebKit brings 89 libraries of
 the system along. So the app is not linked to it, and the first page that is shown loads it.
+
+### Who signs in stays signed in, since version 1.2
+
+The web view of Android writes a cookie up to 30 seconds after it came, as the source of Chromium says. An app that
+its user left before that, and that the system ended or the user swiped away, had forgotten who signed in. So all
+cookies are written as soon as a page goes out of sight, with the app or by itself. That is on a thread of its own, as
+the call waits for the disk: 3 to 6 ms on the emulator (Mac M4).
 
 ## Alternatives Considered
 
@@ -174,8 +182,8 @@ the system along. So the app is not linked to it, and the first page that is sho
 - The interfaces of the web view have no documentation. If one goes, a private page does not load, and says so.
 - Linux and Windows still have no web view. A page says so by `load_error()` now, where it was empty before.
 - On a Mac a PDF scrolls within its page, and nobody tells how far. It is never read to its end there.
-- It was not tried on a phone in the hand, nor with a web view that is too old. On a Mac it is the code of the
-  iPhone, and only what tells the size of a page is another one: that was tried in a web view without a window.
+- It was not tried on a phone in the hand. On a Mac it is the code of the iPhone, and only what tells the size of a
+  page is another one: that was tried in a web view without a window.
 
 ## Prior Art
 
@@ -193,6 +201,10 @@ the system along. So the app is not linked to it, and the first page that is sho
   to the system.
 - [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-8.12): an app must not ask for the password of somebody
   else's site in a view of its own. That is still for `sign_in` of `aratu-auth` (ADR-0069).
+- [The store of cookies][cookies] in Chromium: when it writes. [`CookieManager.flush`][flush] of Android writes at once.
+
+[cookies]: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+[flush]: https://developer.android.com/reference/android/webkit/CookieManager#flush()
 
 ## References
 
