@@ -90,7 +90,7 @@ macro_rules! reload_entry {
         #[unsafe(no_mangle)]
         fn aratu_main() -> ::std::result::Result<(), ::std::string::String> {
             let run = $run;
-            run().map_err(|error| error.to_string())
+            run().map(|_| ()).map_err(|error| error.to_string())
         }
     };
 }
