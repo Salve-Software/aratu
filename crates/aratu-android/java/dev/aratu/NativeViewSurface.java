@@ -40,6 +40,10 @@ final class NativeViewSurface extends SurfaceView {
         return (KeyboardOfView.IS_NEEDED ? this : host.root).getWindowInsetsController();
     }
 
+    void tellField() {
+        host.tellField();
+    }
+
     void takeFocus() {
         if (requestFocus()) {
             onFocusChanged(true, View.FOCUS_DOWN, null);

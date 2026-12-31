@@ -394,6 +394,10 @@ pub(crate) fn set_window_size(now: [f32; 2]) {
     set_if_other(&WINDOW_SIZE, now);
 }
 
+pub(super) fn bottom_bar() -> f32 {
+    BOTTOM_BAR.with(|bar| bar.get_untracked())
+}
+
 pub(crate) fn set_bottom_bar(inset: f32) {
     set_if_other(&BOTTOM_BAR, inset);
 }
@@ -415,7 +419,7 @@ pub(crate) fn set_safe_area(mut insets: Insets) -> bool {
         with(|host| {
             let covers_more = insets.bottom > host.fields.keyboard_height;
             if covers_more && !host.is_dragging() {
-                host.fields.revealing = Reveal::Field;
+                host.fields.revealing = Reveal::FieldOverRisingKeyboard;
             }
             host.fields.keyboard_height = insets.bottom;
             host.fields.blink_from = clock::now();

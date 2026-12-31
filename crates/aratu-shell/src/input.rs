@@ -114,6 +114,12 @@ pub enum Input {
     FocusField(u32),
     /// A native view took the keyboard from the focused field.
     FocusLost,
+    /// Somebody writes in a native view: its number, and where in it. Of a page of the web that is all of it,
+    /// as only the page knows its fields.
+    NativeField {
+        view: u32,
+        frame: [f32; 4],
+    },
     MenuClosed,
     Woken,
 }

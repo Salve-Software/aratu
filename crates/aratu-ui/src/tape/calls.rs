@@ -150,6 +150,11 @@ impl Writer {
                 self.byte(23);
                 self.number((*field).into());
             }
+            Input::NativeField { view, frame } => {
+                self.byte(24);
+                self.number((*view).into());
+                self.floats(frame);
+            }
         }
     }
 
@@ -325,6 +330,10 @@ impl Reader<'_> {
                 text: self.text()?,
             },
             23 => Input::FocusField(u32::try_from(self.number()?).ok()?),
+            24 => Input::NativeField {
+                view: u32::try_from(self.number()?).ok()?,
+                frame: self.floats()?,
+            },
             _ => return None,
         })
     }
@@ -444,6 +453,10 @@ mod tests {
             Input::MenuClosed,
             Input::Woken,
             Input::FocusField(7),
+            Input::NativeField {
+                view: 2,
+                frame: [x, y, dx, dy],
+            },
             Input::Fill {
                 field: 3,
                 text: "ana".into(),

@@ -38,7 +38,7 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 40] = [
+const NATIVES: [NativeMethod; 41] = [
     native_method! { static fn take_turn(app: jlong) },
     native_method! { static fn share_a_thread() -> jboolean },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
@@ -115,6 +115,9 @@ const NATIVES: [NativeMethod; 40] = [
     native_method! { fn accessibility_action(id: jint, action: jint, text: JString) },
     native_method! { fn focus_ring_changed(id: jint, color: jint, width: jint) },
     native_method! { fn native_view_drawn(serial: jlong) },
+    native_method! {
+        fn native_field_shown(view: jint, left: jint, top: jint, right: jint, bottom: jint)
+    },
     native_method! {
         fn touch_returned(action: jint, finger: jint, time_millis: jlong, x: jfloat, y: jfloat)
     },
@@ -496,6 +499,20 @@ fn native_view_drawn<'local>(
     serial: jlong,
 ) -> Result<()> {
     tell(env, &app, Event::NativeViewDrawn { serial })
+}
+
+fn native_field_shown<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    view: jint,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) -> Result<()> {
+    let sides = [left, top, right, bottom];
+    let view = view.unsigned_abs();
+    tell(env, &app, Event::NativeFieldShown { view, sides })
 }
 
 /// Runs the app of an activity on this thread, for `on_run!`. Both pointers are those that Java

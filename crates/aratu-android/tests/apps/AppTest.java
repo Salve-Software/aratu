@@ -246,7 +246,7 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected AccessibilityNodeInfo findText(String text) {
-        return findFirst(node -> node.getText() != null && textOf(node).equals(text));
+        return findFirst(node -> node.getText() != null && textOf(node).equalsIgnoreCase(text));
     }
 
     protected void check(String what, boolean condition) {

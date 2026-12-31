@@ -7,9 +7,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 /** Writes into the field of the system in the `views` example, which has the keyboard as in any other app. */
 public final class FieldTest extends AppTest {
-    private static final String[] HEADINGS = {"A longer page", "Output", "Name"};
     private static final String NAME = "Kitchen";
-    private static final int HIGH = 160;
+    private static final int HIGH = 240;
+    private static final int HEADING_GAP = 24;
 
     public FieldTest() {
         super("dev.aratu.views");
@@ -20,11 +20,15 @@ public final class FieldTest extends AppTest {
         readAllWindows();
         PlainKeyboard.during(this, () -> {
             openApp();
-            for (String heading : HEADINGS) {
-                raise(heading);
-            }
+            raise("A longer page");
+            int before = boundsOf(waitFor("the field in its place", this::fieldInPlace)).bottom;
             tapField();
-            check("a touch shows the keyboard", true);
+            waitFor("the keyboard over the place of the field", () ->
+                    keyboard().top < before ? field() : null);
+            check("a touch shows the keyboard, over the place of the field", true);
+            waitFor("the field to be over it", () ->
+                    boundsOf(field()).bottom < keyboard().top ? field() : null);
+            check("the field comes up with it", true);
             PlainKeyboard.write(NAME);
             waitFor("what is typed", this::written);
             PlainKeyboard.pressEnter();
@@ -45,13 +49,22 @@ public final class FieldTest extends AppTest {
     }
 
     private void tapField() {
-        tap(boundsOf(waitFor("the field", this::field)));
+        tap(boundsOf(waitFor("the field in its place", this::fieldInPlace)));
         waitFor("the keyboard", () -> keyboard() == null ? null : field());
     }
 
     private AccessibilityNodeInfo written() {
         AccessibilityNodeInfo field = field();
         return field != null && textOf(field).equals(NAME) ? field : null;
+    }
+
+    // The system hears a moment later where a view is than where the app has drawn it.
+    private AccessibilityNodeInfo fieldInPlace() {
+        AccessibilityNodeInfo field = field();
+        AccessibilityNodeInfo heading = findText("Name");
+        boolean isInPlace = field != null && heading != null
+                && Math.abs(boundsOf(field).top - boundsOf(heading).bottom) < toPixels(HEADING_GAP);
+        return isInPlace ? field : null;
     }
 
     private AccessibilityNodeInfo field() {

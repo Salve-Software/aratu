@@ -10,8 +10,10 @@ use super::bindings::Binding;
 use super::by_node::take_of;
 use super::few::sort_few;
 use super::flush::snap_from;
+use super::nodes::NodeRef;
 use super::panes::Seal;
-use super::{Host, read};
+use super::reveal::Reveal;
+use super::{Host, read, with};
 use crate::clock;
 use crate::element::media::MaterialSpec;
 
@@ -72,6 +74,7 @@ pub(super) struct NativeViews {
     free_numbers: Vec<u32>,
     next_number: u32,
     pub(super) changes: Vec<(u32, Option<NativeView>)>,
+    written_in: Option<(NodeRef, Rect)>,
 }
 
 impl NativeViews {
@@ -356,6 +359,25 @@ impl Host {
         Some((*node, view))
     }
 
+    fn write_in(&mut self, number: u32, [x, y, width, height]: [f32; 4]) {
+        let field = Rect::new(x, y, width, height);
+        let view = self.native_view_node(number);
+        let written_in = view.map(|(node, _)| (self.node_ref(node), field));
+        if written_in != self.native_views.written_in {
+            self.native_views.written_in = written_in;
+            self.fields.revealing = Reveal::Field;
+        }
+    }
+
+    pub(super) fn native_field(&self) -> Option<(usize, Rect)> {
+        let (view, field) = self.native_views.written_in?;
+        let node = self.is_alive(view).then_some(view.node)?;
+        let frame = self.nodes.frames[node];
+        let [left, top, width, _] = self.nodes.tree.content_rect(node);
+        let corner = [frame.x + left, frame.y + top + field.y];
+        Some((node, Rect::new(corner[0], corner[1], width, field.h)))
+    }
+
     pub(super) fn can_drag_around(&self, number: u32, travel: [f32; 2]) -> bool {
         let view = self.native_view_node(number);
         view.is_some_and(|(node, view)| {
@@ -367,6 +389,10 @@ impl Host {
     pub(super) fn color_under(&self, number: u32) -> Rgba {
         self.color_behind(self.native_view_node(number).map(|(node, _)| node))
     }
+}
+
+pub(crate) fn write_in(number: u32, frame: [f32; 4]) {
+    with(|host| host.write_in(number, frame));
 }
 
 pub(crate) fn can_drag_around(number: u32, travel: [f32; 2]) -> bool {

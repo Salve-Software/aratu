@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{NativeViewFrame, Rect, Scene};
+use aratu_shell::Insets;
 
 use crate::clock;
 use crate::host::wishes::take_requests;
-use crate::host::{baking, flush, native_views, testing};
+use crate::host::{baking, environment, flush, native_views, testing};
 use crate::{
     Element, NativeView, Node, PanAxis, Rgba, Shadow, column, mount, native, row, scroll, show,
     signal, text,
@@ -328,4 +329,56 @@ fn a_view_is_told_the_drags_that_move_what_is_around_it() {
     height.set(500.0);
     flush(&mut scene);
     assert_eq!(directions_around(0), ["up", "down"]);
+}
+
+const KEYBOARD: u8 = 80;
+
+fn cover_with_keyboard(scene: &mut Scene, height: f32) {
+    environment::set_safe_area(Insets {
+        bottom: height,
+        ..Insets::default()
+    });
+    flush(scene);
+}
+
+fn page_around(height: f32) -> Scene {
+    let room = || column().shrink(0.0).height(120.0);
+    let view = view().shrink(0.0).size(120.0, height + 20.0).padding(10.0);
+    open(scroll().fill().children([room(), view, room()]))
+}
+
+fn top_of_view(scene: &Scene) -> f32 {
+    shown_views(scene)[0].1[1]
+}
+
+#[test]
+fn a_field_of_a_view_comes_over_the_keyboard() {
+    let mut scene = page_around(60.0);
+    assert_eq!(top_of_view(&scene), 130.0);
+    native_views::write_in(0, [10.0, 20.0, 80.0, 30.0]);
+    flush(&mut scene);
+    assert_eq!(top_of_view(&scene), 130.0, "nothing covers it yet");
+    for height in 0..=KEYBOARD {
+        cover_with_keyboard(&mut scene, height as f32);
+        let end_of_field = (200.0 - height as f32 - 8.0).min(130.0 + 50.0);
+        assert_eq!(top_of_view(&scene), end_of_field - 50.0, "in each step");
+    }
+}
+
+#[test]
+fn a_view_that_does_not_fit_over_the_keyboard_shows_its_start() {
+    let mut scene = page_around(180.0);
+    native_views::write_in(0, [0.0, 0.0, 100.0, 180.0]);
+    cover_with_keyboard(&mut scene, KEYBOARD.into());
+    assert_eq!(top_of_view(&scene), 8.0);
+}
+
+#[test]
+fn a_view_that_nobody_writes_in_stays_where_it_is() {
+    let mut scene = page_around(60.0);
+    cover_with_keyboard(&mut scene, KEYBOARD.into());
+    assert_eq!(top_of_view(&scene), 130.0);
+    native_views::write_in(7, [0.0, 0.0, 100.0, 60.0]);
+    flush(&mut scene);
+    assert_eq!(top_of_view(&scene), 130.0, "no view has this number");
 }
