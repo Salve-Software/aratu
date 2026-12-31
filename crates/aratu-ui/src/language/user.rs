@@ -42,8 +42,11 @@ fn is_built_for_tests(program: &Path) -> bool {
     folder.ends_with("deps") || folder.ends_with("out") && is_of_unit
 }
 
+pub(crate) fn is_test_program() -> bool {
+    cfg!(debug_assertions) && *IS_TEST_PROGRAM
+}
+
 fn is_of_test() -> bool {
-    let is_test_program = || cfg!(debug_assertions) && *IS_TEST_PROGRAM;
     !tape::is_taped() && (clock::is_overridden() || IS_AT_WORK_FOR_TEST.get() || is_test_program())
 }
 
