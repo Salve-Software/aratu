@@ -29,6 +29,7 @@ pub(super) struct Between<'a, 'b> {
 
 pub(super) fn pack(between: &Between<'_, '_>) -> Result<Made, Impossible> {
     between.refuse_other_entrances()?;
+    between.refuse_what_nobody_leads_to()?;
     let mut packer = Packer::new(between);
     let mut roots = Vec::new();
     for name in between.entrances.roots {
@@ -65,6 +66,22 @@ impl Between<'_, '_> {
         }
         Ok(())
     }
+}
+
+// These come back twice, or take what they work on from a register of whoever calls them.
+fn is_called_in_its_own_way(name: &str) -> bool {
+    const JUMPS: [&str; 7] = [
+        "setjmp",
+        "sigsetjmp",
+        "longjmp",
+        "siglongjmp",
+        "getcontext",
+        "setcontext",
+        "swapcontext",
+    ];
+    const OF_A_REGISTER: [&str; 2] = ["objc_retain_x", "objc_release_x"];
+    let is_a_jump = JUMPS.contains(&name.trim_start_matches('_'));
+    is_a_jump || OF_A_REGISTER.iter().any(|start| name.starts_with(start))
 }
 
 struct Packer<'a, 'b> {
@@ -250,6 +267,13 @@ impl<'a, 'b> Packer<'a, 'b> {
         if name == HEADER_ON_APPLE {
             return Ok(To::Program(away as u64));
         }
+        if let (Some(bound), Some(new)) = (store.bound(name), now.bound(name)) {
+            let place = To::Program(bound.place.wrapping_add_signed(away));
+            let is_same = bound.size == new.size;
+            return is_same.then_some(place).ok_or_else(|| {
+                Impossible(format!("the linker has collected other parts for {name}"))
+            });
+        }
         match store.place_of(name) {
             Some(Place::At(place)) => return Ok(To::Program(place.wrapping_add_signed(away))),
             Some(Place::Many) => return Err(named_twice(name)),
@@ -261,8 +285,14 @@ impl<'a, 'b> Packer<'a, 'b> {
             )));
         }
         let own = name.strip_prefix('_').filter(|_| store.is_apple);
+        let own = own.unwrap_or(name);
+        if !now.takes(name) || is_called_in_its_own_way(own) {
+            return Err(Impossible(format!(
+                "{name} is called, which only code of the processor can do"
+            )));
+        }
         let one = OfSystem {
-            name: own.unwrap_or(name).to_owned(),
+            name: own.to_owned(),
             may_be_missing,
         };
         let known = self.of_system.iter().position(|other| *other == one);

@@ -146,6 +146,7 @@ unsafe extern "C" fn call_program(cpu: *mut Cpu, to: u64) {
         "ldr x8, [x19, #64]",
         "ldr x29, [x19, #232]",
         "mov sp, x9",
+        "ldr x9, [x19, #72]",
         "blr x16",
         "stp x0, x1, [x19]",
         "stp x2, x3, [x19, #16]",

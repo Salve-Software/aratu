@@ -52,9 +52,10 @@ impl Linked {
     }
 }
 
-// As it is in the store, with all that changes, and with a text that changed.
-pub(super) fn builds() -> &'static [Linked; 3] {
-    static BUILDS: OnceLock<[Linked; 3]> = OnceLock::new();
+// As it is in the store, with all that changes, with a text that changed, and with one more part that nobody names.
+pub(super) fn builds() -> &'static [Linked; 4] {
+    const LAST_PIER: &str = "static OTHER_PIER: u32 = 12;\n";
+    static BUILDS: OnceLock<[Linked; 4]> = OnceLock::new();
     BUILDS.get_or_init(|| {
         let test = env::current_exe().expect("this test");
         let folder = test.parent().and_then(Path::parent);
@@ -63,10 +64,16 @@ pub(super) fn builds() -> &'static [Linked; 3] {
         let with = |is_after: &str| [MAIN, PIER].map(|source| source.replace("is_after", is_after));
         let [main, pier] = with("any()");
         let with_a_text = main.replace("The harbor is closed", "The harbor opens at six");
+        let end = main.find(LAST_PIER).expect("a pier") + LAST_PIER.len();
+        let (until, after) = main.split_at(end);
+        let start = until.rfind("#[used]").expect("where it begins");
+        let another = until[start..].replace("OTHER_PIER", "THIRD_PIER");
+        let with_a_pier = format!("{until}{another}{after}");
         [
             build(&folder, "store", &[main.clone(), pier.clone()]),
             build(&folder, "now", &with("all()")),
-            build(&folder, "text", &[with_a_text, pier]),
+            build(&folder, "text", &[with_a_text, pier.clone()]),
+            build(&folder, "third", &[with_a_pier, pier]),
         ]
     })
 }

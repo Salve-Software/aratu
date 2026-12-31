@@ -12,7 +12,7 @@ use builds::{Linked, builds, command_for, show};
 fn patch_from(store: &Linked, now: &Linked) -> Result<Made, Impossible> {
     let entrances = Entrances {
         roots: &[show()],
-        stay: &[],
+        stay: &["_main", "main"],
     };
     make(&store.build(), &now.build(), entrances)
 }
@@ -34,7 +34,7 @@ fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
 
 #[test]
 fn a_program_with_a_patch_does_as_the_new_one() {
-    let [store, now, _] = builds();
+    let [store, now, ..] = builds();
     let made = patch_from(store, now).expect("a patch");
     let expected = shown_by(now, None);
     assert_ne!(shown_by(store, None), expected);
@@ -43,7 +43,7 @@ fn a_program_with_a_patch_does_as_the_new_one() {
 
 #[test]
 fn a_new_text_is_a_small_patch() {
-    let [store, _, with_a_text] = builds();
+    let [store, _, with_a_text, _] = builds();
     let made = patch_from(store, with_a_text).expect("a patch");
     let expected = shown_by(with_a_text, None);
     assert_ne!(shown_by(store, None), expected);
@@ -61,8 +61,16 @@ fn what_did_not_change_needs_no_patch() {
 }
 
 #[test]
+fn what_only_the_linker_collects_cannot_change() {
+    let [store, .., with_a_pier] = builds();
+    assert_ne!(shown_by(store, None), shown_by(with_a_pier, None));
+    let told = patch_from(store, with_a_pier).expect_err("a third pier");
+    assert!(told.0.contains("PIER"), "{told}");
+}
+
+#[test]
 fn a_patch_is_written_and_read_the_same() {
-    let [store, now, with_a_text] = builds();
+    let [store, now, with_a_text, _] = builds();
     let patch = patch_from(store, now).expect("a patch").patch;
     assert_eq!(Patch::from_bytes(&patch.to_bytes()), Ok(patch));
     let small = patch_from(store, with_a_text).expect("a patch").patch;
