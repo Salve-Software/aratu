@@ -133,8 +133,8 @@ pub struct TabView {
     tabs: Vec<Tab>,
 }
 
-/// Screens with a bar at the bottom to go from one to another. Each keeps its state. A second tap on
-/// a tab goes back to the first screen of its `stack`, or to the top of that.
+/// Screens with a bar at the bottom to go from one to another. Each keeps its state, and `saved("tab", 0)` which
+/// one is open. A second tap on a tab goes back to the first screen of its `stack`, or to the top of that.
 pub fn tab_view(selected: Signal<usize>) -> TabView {
     TabView {
         selected,

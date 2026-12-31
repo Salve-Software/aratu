@@ -3,7 +3,7 @@
 use aratu_ui::{Inspected, Rect, Role};
 
 use crate::finding::{Finding, Place, Rule};
-use crate::screen::{BOTTOM, LEFT, RIGHT, SIDES, Screen, TOP, past};
+use crate::screen::{BOTTOM, LEFT, RIGHT, SIDES, Screen, TOP, holds, past};
 use crate::snippet;
 
 const SLACK: f32 = 1.5;
@@ -21,6 +21,8 @@ const GROWS: &str = "give what is around it a `min_height` in place of a `height
                      with the text";
 const WRAPS: &str = "let it wrap: a text beside others needs `.flex(1.0)`, and nothing around it may \
                      be wider than the window";
+const OUTGROWS: &str = "have the drawing grow with `text_scale()`, or keep the text in it with \
+                        `.max_text_scale(1.3)`";
 
 pub(crate) fn judge(screen: &Screen, findings: &mut Vec<Finding>) {
     for (at, text, _) in screen.texts() {
@@ -87,6 +89,14 @@ fn cut_off(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
     Some(screen.finding(rule, (at, ink), problem, help))
 }
 
+fn is_drawing(screen: &Screen, at: usize) -> bool {
+    let element = &screen.elements[at];
+    let is_under =
+        |inner: &Inspected| inner.kind == "canvas" && holds(inner.frame, element.frame, SLACK);
+    let mut inside = screen.children(at).map(|inner| &screen.elements[inner]);
+    is_under(element) || inside.any(is_under)
+}
+
 // Of what is laid out in it. A label over the border of its card is there on purpose, and what scrolls or
 // zooms is longer than its box.
 fn out_of_its_box(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
@@ -96,7 +106,8 @@ fn out_of_its_box(screen: &Screen, at: usize, text: &Inspected) -> Option<Findin
         let is_laid_out = element.looks.is_box || !element.is_absolute;
         is_laid_out && !screen.scrolls_or_zooms(*around)
     });
-    let around = in_flow.find(|around| screen.elements[*around].looks.is_box)?;
+    let is_box = |around: usize| screen.elements[around].looks.is_box;
+    let around = in_flow.find(|around| is_box(*around) || is_drawing(screen, *around))?;
     let edge = screen.elements[around].frame;
     let lines = text.looks.lines.iter();
     let inside = lines.filter(|line| edge.intersection(line.ink).is_some());
@@ -106,7 +117,9 @@ fn out_of_its_box(screen: &Screen, at: usize, text: &Inspected) -> Option<Findin
     });
     let others = sides.filter(|(side, ..)| *side != TOP);
     let (side, by, ink) = others.max_by(|one, other| one.1.total_cmp(&other.1))?;
-    let help = if side == BOTTOM {
+    let help = if !is_box(around) {
+        OUTGROWS
+    } else if side == BOTTOM {
         "give the box a `min_height` in place of a `height`, so that it grows with the text"
     } else {
         "give the box more room, or let the text wrap with `.flex(1.0)`"

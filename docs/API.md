@@ -998,7 +998,8 @@ assert_eq!(replay.find("Coffee").unwrap().state.checked, Some(true));
 ```
 
 `play` fails if a finger does not find what it touched, and not because something else is on the screen: that is
-what the `assert` is for. Take the correction away once, to see the test fail.
+what the `assert` is for. `find` and `read` tell what is there after it, as in any test. Take the correction away
+once, to see the test fail.
 
 What the app finds out by itself is not in the file and is another one each time: a random number, the time of
 `SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
@@ -1110,11 +1111,11 @@ nobody else may see. Say this to who is asked, in the words of the app.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
-Points are counted from the top left corner, and a place is a `Rect::new(x, y, width, height)`. The
-function runs again when a signal that it reads changes, and only what differs is painted. `clip`
-shows a part of a drawing, as of a line that draws itself. Letters grow as the user asks the system
-for, so `measure_text` tells the room for the words of an axis. `aratu docs chart` has a chart that a
-finger reads, and `aratu docs ink` a place to sign.
+What it draws with is not in the prelude: `use aratu::canvas::{Canvas, Path, Stroke};`. Points are counted from the
+top left corner, and a place is a `Rect::new(x, y, width, height)`. The function runs again when a signal that it
+reads changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws itself.
+Letters grow as the user asks the system for, so `measure_text` tells the room for the words of an axis.
+`aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
 
 - `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path or a text is painted with. A gradient goes over the box around it.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
@@ -1420,7 +1421,7 @@ or a `button`, has its padding.
 - `.without_back()`: Leaves out the button to go back.
 - `.action(icon: ~Icon, label: impl IntoText, on_tap: impl FnMut())`: Adds an icon to tap at the end of the bar, as an `icon_button`.
 - `.trailing(element: impl Into<Element>)`: Adds an element at the end of the bar, such as an `icon_button` with a `badge` on it.
-- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state. A second tap on a tab goes back to the first screen of its `stack`, or to the top of that.
+- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state, and `saved("tab", 0)` which one is open. A second tap on a tab goes back to the first screen of its `stack`, or to the top of that.
 - `struct TabView`
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
 - `button(label: ~text) -> Button`

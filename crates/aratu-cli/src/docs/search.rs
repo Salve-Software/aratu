@@ -27,6 +27,15 @@ pub(super) fn all_about(word: &str, topics: &[Topic]) -> String {
     found
 }
 
+pub(super) fn how_it_is_called(word: &str, topics: &[Topic]) -> String {
+    let named = definitions(word, topics);
+    if named.is_empty() {
+        all_about(word, topics)
+    } else {
+        named.join("\n")
+    }
+}
+
 pub(super) fn definitions(name: &str, topics: &[Topic]) -> Vec<String> {
     let (named, _) = lines_about(name, topics, |_| false);
     named

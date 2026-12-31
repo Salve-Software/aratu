@@ -70,26 +70,40 @@ struct Topic {
 
 pub(crate) fn print(words: &[String]) -> Result<()> {
     let topics = topics();
-    let mut text = String::new();
-    if words.is_empty() {
-        text = index(&topics);
-    }
-    for word in words {
-        let topic = topics
-            .iter()
-            .find(|topic| topic.word == word.to_lowercase());
-        let found = topic.map_or_else(
-            || search::all_about(word, &topics),
-            |topic| topic.text.clone(),
-        );
-        if found.is_empty() {
-            bail!("nothing about {word:?}; `aratu docs` lists what there is");
-        }
-        text += &found;
-        text.push('\n');
-    }
+    let text = match words {
+        [] => index(&topics),
+        words => said_of(words, &topics)?,
+    };
     let _closed_early = io::stdout().write_all(text.as_bytes());
     Ok(())
+}
+
+// Who asks for several names wants to know how each is called, and has read the rest.
+fn said_of(words: &[String], topics: &[Topic]) -> Result<String> {
+    let (mut text, mut unknown) = (String::new(), Vec::new());
+    for word in words {
+        let mut all = topics.iter();
+        let topic = all.find(|topic| topic.word == word.to_lowercase());
+        let found = match topic {
+            Some(topic) => topic.text.clone(),
+            None if words.len() > 1 => search::how_it_is_called(word, topics),
+            None => search::all_about(word, topics),
+        };
+        if found.is_empty() {
+            unknown.push(format!("nothing about {word:?}"));
+        } else {
+            text += &found;
+            text.push('\n');
+        }
+    }
+    let unknown = unknown.join(", ");
+    if text.is_empty() {
+        bail!("{unknown}; `aratu docs` lists what there is");
+    }
+    if !unknown.is_empty() {
+        text = format!("{text}{unknown}\n");
+    }
+    Ok(text)
 }
 
 fn topics() -> Vec<Topic> {
@@ -187,7 +201,8 @@ fn sections(text: &'static str) -> impl Iterator<Item = (&'static str, &'static 
 
 const HOW_TO_ASK: &str = "\
 `aratu docs <topic>` prints one of these, and `aratu docs <word>` all that there is about a word, as
-`aratu docs keyboard`. It knows the names of other kits too, as `aratu docs VStack`.
+`aratu docs keyboard`. It knows the names of other kits too, as `aratu docs VStack`. For several names,
+`aratu docs persisted menu_item`, it prints only how each is called.
 ";
 
 fn index(topics: &[Topic]) -> String {
@@ -251,6 +266,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn several_names_are_told_by_how_each_is_called() {
+        let said = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            said_of(&words, &topics())
+        };
+        let told = said(&["persisted", "menu_item", "zzz"]).expect("two of them");
+        let lines: Vec<&str> = told.lines().filter(|line| !line.is_empty()).collect();
+        assert!(lines[0].starts_with("system: `persisted<T>("), "{told}");
+        assert!(lines[1].starts_with("components: `menu_item("), "{told}");
+        assert_eq!(lines.last(), Some(&"nothing about \"zzz\""));
+        assert!(!told.contains("relaunch"), "{told}");
+        assert!(said(&["persisted"]).unwrap().contains("relaunch"));
+        assert!(said(&["zzz", "yyy"]).is_err());
     }
 
     #[test]

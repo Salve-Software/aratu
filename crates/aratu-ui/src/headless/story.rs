@@ -120,19 +120,10 @@ impl Replay {
         };
         let taped = Rc::clone(self.taped());
         while let Some(moment) = taped.moments.get(self.next()) {
+            let at = since_begin(moment.at);
+            teller.watch(self, moment, |replay| replay.play_frames_until(at));
             teller.hear_before(self, moment);
-            let stepped = catch_unwind(AssertUnwindSafe(|| self.step()));
-            if let Err(panic) = stepped {
-                let told = moment.told.panic.as_ref();
-                let is_known = if told.is_some() {
-                    "panics, as it did in the session"
-                } else {
-                    "panics, and did not in the session"
-                };
-                teller.begin(self, moment.at, is_known.into());
-                teller.end(self);
-                resume_unwind(panic);
-            }
+            teller.watch(self, moment, |replay| _ = replay.step());
             teller.hear_after(self, moment);
         }
         self.come_to_rest();
@@ -198,6 +189,20 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
             went: Vec::new(),
         };
         self.open = Some((event, replay.read()));
+    }
+
+    fn watch(&mut self, replay: &mut Replay, moment: &TapedCall, work: impl FnOnce(&mut Replay)) {
+        let Err(panic) = catch_unwind(AssertUnwindSafe(|| work(replay))) else {
+            return;
+        };
+        let is_known = if moment.told.panic.is_some() {
+            "panics, as it did in the session"
+        } else {
+            "panics, and did not in the session"
+        };
+        self.begin(replay, moment.at, is_known.into());
+        self.end(replay);
+        resume_unwind(panic)
     }
 
     fn tells(&self, what: &str) -> bool {
@@ -368,7 +373,8 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         }
         let what = match input {
             Input::Down { x, y, pointer } => {
-                let here = touches::touched(replay.scene(), [*x, *y]);
+                let there = replay.find_again(moment.touched.as_ref(), [*x, *y]);
+                let here = there.and_then(|at| touches::touched(replay.scene(), at));
                 let on = here.or_else(|| moment.touched.clone());
                 let on = on.map_or_else(|| "nothing".into(), |on| on.to_string());
                 self.fingers.push(Finger {
