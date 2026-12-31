@@ -279,7 +279,8 @@ mod tests {
         };
         let told = said(&["persisted", "menu_item", "zzz"]).expect("two of them");
         let lines: Vec<&str> = told.lines().filter(|line| !line.is_empty()).collect();
-        assert!(lines[0].starts_with("system: `persisted<T>("), "{told}");
+        let asks = "system: `persisted<T: Serialize + DeserializeOwned>(";
+        assert!(lines[0].starts_with(asks), "{told}");
         assert!(lines[1].starts_with("components: `menu_item("), "{told}");
         assert_eq!(lines.last(), Some(&"nothing about \"zzz\""));
         assert!(!told.contains("relaunch"), "{told}");

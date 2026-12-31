@@ -49,8 +49,9 @@ looked up and mended for each control.
 with its signature and the first words of its documentation. A type that takes a value, a signal or
 a closure is written `~f32`, which is said once at the top. The check of the repository fails if the
 file is old, or if something public is in no topic. A type has its traits at the end of its line, as
-`Copy + Ord + Hash + Serialize` (version 1.3). Three of five agents had gone into the sources for the
-`derive` of a type: whether a day can be kept, compared and put into a set.
+`Copy + Ord + Hash + Serialize`, and a function what it asks of a value, as `toast<T: Into<Toast> +
+Clone + PartialEq>` (version 1.3). Three of five agents had gone into the sources for the `derive` of a
+type: whether a day can be kept, compared and put into a set.
 
 **A new project has an `AGENTS.md`** of 50 lines: what to read first, what is where, how to know
 that the app works, and what goes wrong most often. It goes into the context of every task, so it
