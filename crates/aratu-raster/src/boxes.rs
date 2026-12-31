@@ -156,7 +156,7 @@ impl<'a> Look<'a> {
         }
         let place = Upright::new(self, clip, mapping, hidden);
         match self.paint {
-            _ if self.is_made_of_whole_pixels(&place) => self.paint_strips(canvas, &place),
+            _ if place.has_whole_pixels => self.paint_strips(canvas, &place),
             Paint::Shadow { deviation } if shadows::has_mask(&self.arcs, deviation) => {
                 self.paint_shadow(canvas, &place, deviation, masks);
             }
