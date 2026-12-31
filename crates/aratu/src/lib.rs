@@ -41,6 +41,8 @@ pub use aratu_system as system;
 #[cfg(feature = "transfers")]
 pub use aratu_transfers as transfers;
 pub use aratu_ui::*;
+#[cfg(feature = "updates")]
+pub use aratu_updates as updates;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
 #[cfg(feature = "widgets")]
@@ -80,6 +82,8 @@ fn prepare() {
     refresh::prepare();
     #[cfg(feature = "transfers")]
     transfers::prepare();
+    #[cfg(feature = "updates")]
+    updates::prepare();
 }
 
 /// Defines the entry points of an app from its `run` function, in the root of its library.

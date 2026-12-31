@@ -1,0 +1,28 @@
+[package]
+name = "aratu-updates"
+description = "What changed in an app since a store gave it out: the app fetches it, has it from its next start, and goes back."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+permissions = ["android.permission.INTERNET"]
+
+[features]
+# Has the app begin with what changed. `aratu build` enables it, as such an app is entered by another function.
+entry = []
+
+[dependencies]
+aratu-net.workspace = true
+aratu-patch.workspace = true
+aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
+[lints]
+workspace = true

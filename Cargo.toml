@@ -53,6 +53,7 @@ aratu-system = { path = "crates/aratu-system" }
 aratu-text = { path = "crates/aratu-text" }
 aratu-transfers = { path = "crates/aratu-transfers" }
 aratu-ui = { path = "crates/aratu-ui" }
+aratu-updates = { path = "crates/aratu-updates" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-web = { path = "crates/aratu-web" }

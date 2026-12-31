@@ -29,6 +29,7 @@ push = ["dep:aratu-push"]
 refresh = ["dep:aratu-refresh"]
 system = ["dep:aratu-system"]
 transfers = ["dep:aratu-transfers"]
+updates = ["dep:aratu-updates"]
 web = ["dep:aratu-web"]
 widgets = ["dep:aratu-widgets"]
 writing = ["dep:aratu-writing"]
@@ -53,6 +54,7 @@ aratu-refresh = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
+aratu-updates = { workspace = true, optional = true }
 aratu-web = { workspace = true, optional = true }
 aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }

@@ -166,6 +166,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -312,6 +313,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -708,6 +710,17 @@ dependencies = [
  "serde_json",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "aratu-updates"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-net",
+ "aratu-patch",
+ "aratu-ui",
+ "jni",
+ "serde",
 ]
 
 [[package]]
