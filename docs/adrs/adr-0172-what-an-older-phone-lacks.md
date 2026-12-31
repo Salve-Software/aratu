@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.0
+**Version:** 1.1, each version of Android
 
 ---
 
@@ -36,8 +36,12 @@ It is right in three places:
 
 The Java of the tests is held to it as well, or they could not run on an older phone.
 
-**The tests inside of apps run on an old system too**, before a version comes out. `docs/contributing/tests.md` says how
-to get one. Where an older system does something else, the test says so by the version.
+**The tests inside of apps run on older systems too**, before a version comes out. `docs/contributing/tests.md` says how
+to get them. Where an older system does something else, the test says so by the version.
+
+**On Android that is each version from 11 on** (version 1.1). The oldest and the newest passed all tests, and between them
+each app closed: on Android 12, 13 and 14, at the first touch after two seconds of rest, in every version of Aratu until
+0.2.0 ([ADR-0078](adr-0078-android-screens-as-surfaces.md)). `RestTest` leaves an app alone, looks at it and uses it then.
 
 ## Alternatives Considered
 
