@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -42,9 +42,14 @@ their next start. Who works on the app has it before anybody else, with `updates
 update at each start. The list is signed as well, and says when it was made: an app takes none that is older than the
 last one it saw.
 
-**What the store gave out and its update tell each other two numbers.** The first one takes in the second, and that can
-have another version of Aratu, which keeps its things in another way. So the two only share how the app began and where
-its program is, by a name that never changes.
+**A crash is told with the number of the update and with its functions** (ADR-0171). Who makes an app has to know
+whether the version of the store broke or its third update, and where. The app goes back at once, so it is the one of
+the store that tells it. `aratu patch` keeps the names of the functions.
+
+**What the store gave out and its update share a few numbers.** The first one takes in the second, and that can have
+another version of Aratu, which keeps its things in another way. So they only tell each other how the app began, where
+its program is, and which function knows the calls of the update. The name of these numbers and their order never
+change, and there is room for three more.
 
 **An app of `cargo` or `aratu run` takes none**, and neither does a test. `updates::arrive` and `updates::run_with`
 have a test show what an app says about them.
@@ -72,7 +77,9 @@ with iOS 27.0. No phone was tried.
 - A small app gets 257 KB larger on Android, of 3.8 MB, and 258 KB on iOS, of 3.5 MB. The interpreter takes 118 KB of
   that. An app without the feature is what it was.
 - `test.sh` has the example take an update, go back from one that ends it twice and from one that panics once, and lose
-  one that is withdrawn. All of that passed on both, but for the panic, which is only tried on Android.
+  one that is withdrawn. After the panic it finds the function of the update by its name in what the app tells. All of
+  that passed on both.
+- An SDK that reports crashes knows nothing of an update. It shows the interpreter where a function of that was.
 - Who took an update, and who went back, is told to nobody. An app can tell its own server, by `updates::running()`.
 - A phone that goes back has what the update kept. So an update has to keep it in a way that the app of the store can
   read.
