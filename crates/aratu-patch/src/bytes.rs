@@ -16,6 +16,7 @@ impl Patch {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Writer(KIND.into());
         out.number(self.number.into());
+        out.number(self.needs_a_start.into());
         out.bytes(&self.build);
         out.bytes(&self.new_build);
         out.all(&self.libraries, |out, name| out.bytes(name.as_bytes()));
@@ -50,6 +51,7 @@ impl Patch {
         out.all(&self.roots, |out, root| {
             out.bytes(root.name.as_bytes());
             out.number(root.function.into());
+            out.number(root.place);
         });
         out.0
     }
@@ -60,6 +62,7 @@ impl Patch {
             return Err(Damaged);
         }
         let number = read.small()?;
+        let needs_a_start = read.number()? != 0;
         let build = read.bytes()?.to_vec();
         let new_build = read.bytes()?.to_vec();
         let libraries = read.all(Reader::text)?;
@@ -98,10 +101,12 @@ impl Patch {
             Ok(Root {
                 name: read.text()?,
                 function: read.small()?,
+                place: read.number()?,
             })
         })?;
         let patch = Self {
             number,
+            needs_a_start,
             build,
             new_build,
             roots,

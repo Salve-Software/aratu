@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::atoms::{Atom, Atoms, Kind, Target};
 use super::compare::{self, Compared};
 use super::linked::Linked;
-use super::program::Program;
+use super::program::{Place, Program};
 use super::region::Region;
 use super::relocations::Sort;
 use super::words::Known;
@@ -30,9 +30,11 @@ pub(super) fn pack(between: &Between<'_, '_>) -> Result<Made, Impossible> {
     for name in between.entrances.roots {
         let number = between.after.named.get(name).copied();
         if let Some(number) = number.filter(|number| between.compared.is_changed(*number)) {
+            let place = between.store.place_of(name).and_then(Place::single);
             roots.push(Root {
                 name: (*name).to_owned(),
                 function: packer.number_of(number),
+                place: place.unwrap_or_default(),
             });
         }
     }
@@ -195,6 +197,7 @@ impl<'a, 'b> Packer<'a, 'b> {
             proven: 0,
             patch: Patch {
                 number: 0,
+                needs_a_start: false,
                 build: store.build.clone(),
                 new_build: now.build.clone(),
                 roots,

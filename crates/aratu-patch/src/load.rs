@@ -24,7 +24,7 @@ unsafe extern "C" {
 
 /// The functions of a patch, which can be called for as long as the process lives.
 pub struct Loaded {
-    entries: Vec<(String, u64)>,
+    entries: Vec<(String, [u64; 2])>,
     code: Program,
     places: Vec<u64>,
     new_build: Vec<u8>,
@@ -74,7 +74,13 @@ impl Loaded {
 
     pub fn entries(&self) -> impl Iterator<Item = (&str, u64)> {
         let entries = self.entries.iter();
-        entries.map(|(name, entry)| (name.as_str(), *entry))
+        entries.map(|(name, [_, entry])| (name.as_str(), *entry))
+    }
+
+    /// The functions of the program whose places the entries take.
+    pub fn replaced(&self) -> impl Iterator<Item = (&str, u64)> {
+        let entries = self.entries.iter();
+        entries.map(|(name, [before, _])| (name.as_str(), *before))
     }
 
     /// What the linker calls the build with the changes.
@@ -151,7 +157,10 @@ impl Patch {
         unsafe {
             crate::threads::prepare(data, &self.data.of_thread);
         }
-        let entry = |root: Root| Ok((root.name, code.entry(root.function as usize)?));
+        let entry = |root: Root| {
+            let before = addresses.program.wrapping_add(root.place);
+            Ok((root.name, [before, code.entry(root.function as usize)?]))
+        };
         let entries = self.roots.into_iter().map(entry);
         Ok(Loaded {
             entries: entries.collect::<Result<_, Refused>>()?,

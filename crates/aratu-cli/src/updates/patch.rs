@@ -15,6 +15,7 @@ use crate::project::Project;
 use crate::symbols;
 
 const MAIN: &str = "_main";
+const WHILE_OPEN: [&str; 2] = ["_aratu_run", "aratu_run"];
 const FIRST_ON_APPLE: &str = "_aratu_main";
 const FIRST_ON_ANDROID: &str = "JNI_OnLoad";
 const TOLD_TO_UPDATES: [&str; 2] = ["_ARATU_BEGAN", "ARATU_BEGAN"];
@@ -45,6 +46,7 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     tell_what_stays(&base, &now)?;
     let made = compare(project, &base, &now, &result)?;
     let (changed, count) = (made.changed.len(), made.functions.len());
+    let needs_a_start = made.patch.needs_a_start;
     if made.patch.roots.is_empty() {
         status("Nothing", "changed in the code of the app");
         return Ok(());
@@ -60,6 +62,13 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
         size.div_ceil(1024)
     );
     status("Changed", told);
+    let is_same_framework = base.about.framework == now.about.framework;
+    let when = match (needs_a_start, is_same_framework) {
+        (false, _) => "or as it calls `updates::apply_now()`",
+        (true, true) => "as the app has variables of its own that only a start makes anew",
+        (true, false) => "as it changes Aratu itself",
+    };
+    status("Taken", format!("from the next start of an app on, {when}"));
     Ok(())
 }
 
@@ -113,12 +122,18 @@ fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<
     let mut roots: Vec<&str> = exports.iter().map(String::as_str).collect();
     roots.retain(|name| natives::is_one(name));
     roots.push(MAIN);
+    roots.extend(WHILE_OPEN);
+    let own: Vec<&str> = project.own_crates.iter().map(String::as_str).collect();
+    let is_same_framework = base.about.framework == now.about.framework;
     let entrances = Entrances {
         roots: &roots,
         stay: &[FIRST_ON_APPLE, FIRST_ON_ANDROID],
         shared: &TOLD_TO_UPDATES,
+        own: &own,
+        is_for_open_apps: false,
     };
     let mut made = make(&before, &after, entrances)?;
+    made.patch.needs_a_start |= !is_same_framework;
     let classes = result.with_file_name(format!("{}-apk/classes", project.package));
     for root in &mut made.patch.roots {
         if natives::is_one(&root.name) {

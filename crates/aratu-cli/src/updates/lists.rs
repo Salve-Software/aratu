@@ -49,6 +49,7 @@ impl<'a> Folder<'a> {
             number,
             share: checked(share)?,
             is_withdrawn: false,
+            is_urgent: false,
         });
         let packed = self.secret.pack(&patch);
         self.write(&List::name_of_patch(&self.list.build, number), &packed)?;

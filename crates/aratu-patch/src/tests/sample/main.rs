@@ -380,6 +380,10 @@ fn main() {
         let entrance: extern "C" fn() = std::hint::black_box(show);
         return entrance();
     };
+    if std::env::args().len() > 2 {
+        show();
+        println!("and now");
+    }
     let bytes = std::fs::read(file).expect("the file of the patch");
     let patch = Patch::from_bytes(&bytes).expect("a patch");
     // SAFETY: the test made the patch for this program.

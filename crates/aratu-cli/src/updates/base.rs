@@ -11,11 +11,13 @@ use aratu_patch::make::{Build, number_of};
 use aratu_patch::{KIND, digits_of};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use super::kept::{self, Kept};
 use super::{Kind, parts, settings_of, trial};
+use crate::cache::files_in;
 use crate::command::run;
 use crate::output::{status, warn};
 use crate::project::Project;
@@ -33,7 +35,7 @@ pub(super) struct About {
     pub(super) is_for_store: bool,
     pub(super) profile: String,
     compiler: String,
-    framework: String,
+    pub(super) framework: String,
     takes: String,
     pub(super) parts: BTreeMap<String, String>,
 }
@@ -63,6 +65,22 @@ pub(crate) fn keep_build(project: &Project, kind: Kind<'_>, result: &Path) -> Re
     Ok(())
 }
 
+// One in a folder of this computer changes without another version.
+fn framework_of(project: &Project) -> Result<String> {
+    let version = &project.framework_version;
+    if project.framework_sources.is_empty() {
+        return Ok(version.clone());
+    }
+    let mut sum = Sha256::new();
+    for folder in &project.framework_sources {
+        for file in files_in(&folder.join("src"))? {
+            sum.update(fs::read(&file)?);
+        }
+    }
+    let digits = digits_of(&sum.finalize());
+    Ok(format!("{version} ({})", &digits[..12]))
+}
+
 pub(super) fn folder_of(project: &Project) -> PathBuf {
     project.target_directory.join("updates")
 }
@@ -77,7 +95,7 @@ impl Base {
                 is_for_store: kind.to == Destination::Store,
                 profile: kind.profile.into(),
                 compiler: compiler()?,
-                framework: project.framework_version.clone(),
+                framework: framework_of(project)?,
                 takes: KIND.into(),
                 parts: parts::parts_of(project, result)?,
             },

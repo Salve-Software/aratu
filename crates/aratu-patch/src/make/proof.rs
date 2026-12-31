@@ -45,9 +45,15 @@ struct Proof<'a, 'b> {
     count_of_pointers: usize,
     known: HashSet<(Here, usize)>,
     left: Vec<(Here, usize)>,
+    needs_a_start: bool,
 }
 
-pub(super) fn prove(between: &Between<'_, '_>, patch: &Patch) -> Result<usize, Impossible> {
+pub(super) struct Proven {
+    pub(super) parts: usize,
+    pub(super) needs_a_start: bool,
+}
+
+pub(super) fn prove(between: &Between<'_, '_>, patch: &Patch) -> Result<Proven, Impossible> {
     let mut proof = Proof {
         between,
         patch,
@@ -59,6 +65,7 @@ pub(super) fn prove(between: &Between<'_, '_>, patch: &Patch) -> Result<usize, I
         count_of_pointers: 0,
         known: HashSet::new(),
         left: Vec::new(),
+        needs_a_start: false,
     };
     proof.enter()?;
     while let Some((here, there)) = proof.left.pop() {
@@ -76,7 +83,10 @@ pub(super) fn prove(between: &Between<'_, '_>, patch: &Patch) -> Result<usize, I
     }
     let is_exact = proof.has_only_what_is_needed();
     is_exact.map_err(|told| Impossible(format!("the patch is not right: {told}")))?;
-    Ok(proof.known.len())
+    Ok(Proven {
+        parts: proof.known.len(),
+        needs_a_start: proof.needs_a_start,
+    })
 }
 
 impl<'a> Proof<'a, '_> {
@@ -96,6 +106,10 @@ impl<'a> Proof<'a, '_> {
         }) {
             let of_patch = roots.iter().find(|root| root.name == name);
             let of_store = before.named.get(name).map(|number| Here::Store(*number));
+            let place = self.between.store.place_of(name).and_then(Place::single);
+            if of_patch.is_some_and(|root| root.place != place.unwrap_or_default()) {
+                return Err(Impossible(format!("the store has {name} at another place")));
+            }
             let here = of_patch.map_or(of_store, |root| Some(Here::Function(root.function)));
             self.follow(Leads::To(here.ok_or_else(|| missing(name))?, there));
         }
@@ -319,6 +333,7 @@ impl<'a> Proof<'a, '_> {
         if own.end_of_app().is_some() && own.end_of_app() == other.end_of_app() {
             return Ok(());
         }
+        self.needs_a_start |= own.is_variable_of(self.between.entrances.own);
         if own.kind == Kind::Code {
             let is_as_told = self.store.is_as_told(number);
             is_as_told.map_err(|told| format!("{told} in the store"))?;

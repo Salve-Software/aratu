@@ -208,6 +208,7 @@ pub(crate) struct Project {
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
+    pub(crate) own_crates: BTreeSet<String>,
     pub(crate) folders_of_packages: BTreeSet<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
     pub(crate) resources: Vec<PathBuf>,
@@ -217,6 +218,7 @@ pub(crate) struct Project {
     pub(crate) android_sdks: AndroidSdks,
     pub(crate) framework: String,
     pub(crate) framework_version: String,
+    pub(crate) framework_sources: Vec<PathBuf>,
     pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
     pub(crate) privacy: Vec<PathBuf>,
@@ -258,6 +260,8 @@ impl Project {
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
+            own_crates: BTreeSet::new(),
+            framework_sources: Vec::new(),
             folders_of_packages: BTreeSet::new(),
             java: Vec::new(),
             resources: Vec::new(),
@@ -322,6 +326,14 @@ impl Project {
         }
         if package.source.is_none() {
             self.sources.push(directory.to_owned());
+            if is_of_framework(&package.name) {
+                self.framework_sources.push(directory.to_owned());
+            } else {
+                let targets = package.targets.iter();
+                let names = targets.filter(|target| target.is_lib() || target.is_bin());
+                let names = names.map(|target| target.name.replace('-', "_"));
+                self.own_crates.extend(names);
+            }
         }
         Ok(())
     }
@@ -369,6 +381,11 @@ fn precise_version_in(metadata: &Metadata) -> Option<String> {
         || version.clone(),
         |(_, commit)| format!("{version} ({commit})"),
     ))
+}
+
+fn is_of_framework(package: &str) -> bool {
+    let rest = package.strip_prefix(FRAMEWORK);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
 }
 
 // The tool and the framework speak to each other, and are only tried in the same version.
@@ -605,6 +622,8 @@ pub(crate) mod tests {
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
+            own_crates: BTreeSet::new(),
+            framework_sources: Vec::new(),
             folders_of_packages: BTreeSet::new(),
             java: Vec::new(),
             resources: Vec::new(),

@@ -7,6 +7,7 @@ use crate::key::{Key, NotSigned, Purpose, bytes_of, digits_of};
 
 const TITLE: &str = "aratu updates";
 const SIGNATURE: &str = "signature ";
+const URGENT: &str = "urgent";
 
 /// The patches for one build, the last one of which comes last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub struct Listed {
     pub share: u32,
     /// Whoever has it goes back.
     pub is_withdrawn: bool,
+    /// An app that is open takes it at once.
+    pub is_urgent: bool,
 }
 
 impl List {
@@ -59,6 +62,14 @@ impl List {
             .map(|patch| patch.number);
         numbers.max()
     }
+
+    /// Whether an app with the patch `from`, or with none, is to take `to` at once. A later one has what an urgent one
+    /// before it changed.
+    pub fn is_urgent(&self, from: Option<u32>, to: u32) -> bool {
+        let is_between = |number: u32| number <= to && from.is_none_or(|from| number > from);
+        let mut urgent = self.patches.iter().filter(|patch| patch.is_urgent);
+        urgent.any(|patch| !patch.is_withdrawn && is_between(patch.number))
+    }
 }
 
 // What a later version of the tool says beside this is passed over.
@@ -76,12 +87,16 @@ impl FromStr for List {
             match *words {
                 ["build", build] => list.build = bytes_of(build)?,
                 ["made", made] => list.made = made.parse().map_err(|_| Damaged)?,
-                ["patch", number, state] => {
+                ["patch", number, state, ref marks @ ..] => {
+                    if marks.iter().any(|mark| *mark != URGENT) {
+                        continue;
+                    }
                     let share = state.strip_suffix('%').map(str::parse);
                     list.patches.push(Listed {
                         number: number.parse().map_err(|_| Damaged)?,
                         share: share.transpose().map_err(|_| Damaged)?.unwrap_or(0),
                         is_withdrawn: state == "withdrawn",
+                        is_urgent: !marks.is_empty(),
                     });
                 }
                 _ => {}
@@ -104,11 +119,13 @@ impl List {
         let (build, made) = (digits_of(&self.build), self.made);
         let line = |patch: &Listed| {
             let Listed { number, share, .. } = patch;
-            if patch.is_withdrawn {
-                format!("patch {number} withdrawn\n")
+            let state = if patch.is_withdrawn {
+                "withdrawn".to_owned()
             } else {
-                format!("patch {number} {share}%\n")
-            }
+                format!("{share}%")
+            };
+            let mark = if patch.is_urgent { " urgent" } else { "" };
+            format!("patch {number} {state}{mark}\n")
         };
         let patches: String = self.patches.iter().map(line).collect();
         format!("{TITLE}\nbuild {build}\nmade {made}\n{patches}")
@@ -137,6 +154,7 @@ mod tests {
                     number,
                     share,
                     is_withdrawn,
+                    is_urgent: false,
                 })
                 .collect(),
         }
@@ -174,6 +192,21 @@ mod tests {
         let list = list(&[(1, 100, false), (2, 0, false), (3, 0, true)]);
         assert_eq!(list.best(Some(0), &[]), Some(1));
         assert_eq!(list.best(None, &[]), Some(2));
+    }
+
+    #[test]
+    fn a_later_one_is_as_urgent_as_those_before_it() {
+        let secret = SecretKeyOfApp::generate();
+        let mut list = list(&[(1, 100, false), (2, 100, false), (3, 100, false)]);
+        assert!(!list.is_urgent(None, 3));
+        list.patches[1].is_urgent = true;
+        let text = list.sign(&secret);
+        assert!(text.contains("\npatch 2 100% urgent\n"), "{text}");
+        let list = List::open(&text, &secret.key()).expect("a list");
+        let urgent = [(None, 3), (Some(1), 2), (Some(1), 3)];
+        assert!(urgent.iter().all(|(from, to)| list.is_urgent(*from, *to)));
+        let calm = [(None, 1), (Some(2), 3)];
+        assert!(!calm.iter().any(|(from, to)| list.is_urgent(*from, *to)));
     }
 
     #[test]

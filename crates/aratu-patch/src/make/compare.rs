@@ -12,8 +12,8 @@ pub(super) struct Compared {
     pub(super) twins: Vec<Vec<usize>>,
 }
 
-pub(super) fn compare(before: &Atoms<'_>, after: &Atoms<'_>) -> Compared {
-    let [of_store, of_new] = signs_of([before, after]);
+pub(super) fn compare(builds: [&Atoms<'_>; 2], anew: &[&str]) -> Compared {
+    let [of_store, of_new] = signs_of(builds, anew);
     let mut by_sign: HashMap<u64, Vec<usize>> = HashMap::new();
     for (number, sign) in of_store.iter().enumerate() {
         by_sign.entry(*sign).or_default().push(number);
@@ -31,8 +31,8 @@ impl Compared {
 }
 
 // Each round tells apart what leads to parts that the last one told apart, until one finds nothing more.
-fn signs_of(builds: [&Atoms<'_>; 2]) -> [Vec<u64>; 2] {
-    let known = Variables::of(builds);
+fn signs_of(builds: [&Atoms<'_>; 2], anew: &[&str]) -> [Vec<u64>; 2] {
+    let known = Variables::of(builds, anew);
     let mut signs = [0, 1].map(|build| {
         let atoms = builds[build].all.iter().enumerate();
         atoms
@@ -117,12 +117,13 @@ enum Identity<'a> {
 
 // Two variables are not the same one because they begin alike, nor are two constants that have names: somebody can ask
 // where they are. A number after a name is only good among the same ones.
-struct Variables<'a> {
+struct Variables<'a, 'b> {
     names: [HashMap<&'a str, Vec<&'a str>>; 2],
+    anew: &'b [&'b str],
 }
 
-impl<'a> Variables<'a> {
-    fn of(builds: [&Atoms<'a>; 2]) -> Self {
+impl<'a, 'b> Variables<'a, 'b> {
+    fn of(builds: [&Atoms<'a>; 2], anew: &'b [&'b str]) -> Self {
         let names = builds.map(|atoms| {
             let mut names: HashMap<_, Vec<_>> = HashMap::new();
             let variables = atoms.all.iter().filter(|atom| atom.is_one_of_its_own());
@@ -134,12 +135,15 @@ impl<'a> Variables<'a> {
             }
             names
         });
-        Self { names }
+        Self { names, anew }
     }
 
     fn identity_of(&self, atom: &Atom<'a>, place: (usize, usize)) -> Option<Identity<'a>> {
         if !atom.is_one_of_its_own() {
             return None;
+        }
+        if atom.is_variable_of(self.anew) && atom.can_be_anew() {
+            return Some(Identity::Alone(place.0, place.1));
         }
         let known = |name: &'a str| {
             let common = without_number(name);
