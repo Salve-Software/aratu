@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -57,6 +57,15 @@ calls by itself, an instruction that the interpreter does not know, a library th
 new part that nothing is seen to lead to. A linker can put all parts of a section one after another, and code finds
 them there without a name.
 
+**A patch is proven before anybody gets it.** Finding one takes several steps, and each could be wrong where nobody
+looks. So another part of the tool goes through the app as it is with the patch, from where it is entered, beside the
+new build as its linker left it. Each instruction has to be the same and lead to the same, and so has each constant and
+each variable that they come to. If one differs, or the patch has something that nothing leads to, there is no patch,
+and the tool tells where. It is not found by the way that the patch was made, but only by the two programs and the file.
+
+**The tests of the app come first.** The proof says that an app does with a patch what the new build does, and not
+that this is right. So `aratu patch` begins with `cargo test`. In an app of `aratu new` that uses each screen by itself.
+
 **A patch is signed**, and an app looks at the signature each time that it takes it in, not only as it arrives. So is
 the list that says which patches there are. It has a time, for nobody to show an app an older one.
 
@@ -74,6 +83,8 @@ the list that says which patches there are. It has a time, for nobody to show an
   almost all of it.
 - **Comparing sources**, and compiling only what changed. It would be quicker to make. It is wrong where one function
   is in another.
+- **Trying a patch on a phone** before it is written, instead of a proof. It would only see what somebody taps there. It
+  is still good to have it first oneself, with `--share 0`.
 
 ## Consequences
 
@@ -82,6 +93,13 @@ Measured with the example `mail`, and with a sample that the tests build:
 - Two builds are compared in 50 ms.
 - In `mail` for Android, another text changes 1 of 6,296 functions, and 9 are in the patch, which has 1 KB as it is
   fetched. One more button is 4 KB. A correction in `aratu-ui` changes 35, with 148 in the patch: 9 KB.
+- The proof takes 45 ms for 12,725 parts of an app, and 0.15 s for the 53,955 of the tests of `aratu-ui`. It held for
+  each of 25 pairs of builds, for Android, iOS and a Mac.
+- Of 60,000 damaged copies of a patch 17,036 could still be read, and the proof refused them all. Two that it let
+  through at first showed what it did not look at.
+- The program of the tests of `aratu-ui` in version 0.2.0 does with a patch what those of this version ask for: 1,869
+  tests pass, and none fails. The patch has 10,203 functions, as another version of a crate has other names in it. Each
+  version is checked in this way against the last one (`scripts/as_data.py --from`).
 - The sample with other functions, types, tables, closures, variables, values of threads and parts of the standard
   library that it never had shows the same with a patch as when it is built anew, on a Mac and on Android 17.
 - It needs a build with all crates as one (`lto = "fat"`, one unit), as `aratu new` sets it, and the same compiler as
@@ -108,8 +126,13 @@ Measured with the example `mail`, and with a sample that the tests build:
 - [Shorebird](https://docs.shorebird.dev/code-push/faq/) makes each patch from the release in the store, and an app
   takes it at its next start.
 
+- [Alive2](https://github.com/AliveToolkit/alive2) looks at what LLVM made of a program, each time that it makes
+  something, and not at LLVM: its plugin "tries to validate every IR-level transformation performed by LLVM". From here
+  comes that each patch is proven, and not the part of the tool that finds it.
+
 ## References
 
 - [ADR-0173](adr-0173-what-changed-in-an-app-comes-as-data.md), what runs them
 - `crates/aratu-patch/src/make/compare.rs`, `crates/aratu-patch/src/make/words.rs`,
-  `crates/aratu-patch/src/make/linked.rs`, `crates/aratu-patch/src/make/pack.rs`, `crates/aratu-patch/src/tests.rs`
+  `crates/aratu-patch/src/make/linked.rs`, `crates/aratu-patch/src/make/pack.rs`,
+  `crates/aratu-patch/src/make/proof.rs`, `crates/aratu-patch/src/tests.rs`

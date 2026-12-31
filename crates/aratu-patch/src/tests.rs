@@ -2,19 +2,26 @@
 
 mod builds;
 
+use std::cell::Cell;
 use std::fs;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::Patch;
-use crate::make::{Entrances, Impossible, Made, make};
+use crate::make::{Entrances, Impossible, Made, make, with_proofs};
 use builds::{Linked, builds, command_for, show};
 
+fn entrances() -> Entrances<'static> {
+    static ROOTS: LazyLock<[&str; 1]> = LazyLock::new(|| [show()]);
+    Entrances {
+        roots: &*ROOTS,
+        stay: &["_main", "main", "_start", "_start_c"],
+        shared: &[],
+    }
+}
+
 fn patch_from(store: &Linked, now: &Linked) -> Result<Made, Impossible> {
-    let entrances = Entrances {
-        roots: &[show()],
-        stay: &["_main", "main"],
-    };
-    make(&store.build(), &now.build(), entrances)
+    make(&store.build(), &now.build(), entrances())
 }
 
 fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
@@ -75,6 +82,18 @@ fn what_only_the_linker_collects_cannot_change() {
 }
 
 #[test]
+fn what_both_builds_know_by_its_name_stays_as_it_is() {
+    let [store, now, with_a_text, _] = builds();
+    let shared = Entrances {
+        shared: &["_BUOY", "BUOY"],
+        ..entrances()
+    };
+    let told = make(&store.build(), &now.build(), shared).expect_err("another buoy");
+    assert!(told.0.contains("BUOY"), "{told}");
+    make(&store.build(), &with_a_text.build(), shared).expect("the same buoy");
+}
+
+#[test]
 fn the_calls_of_a_patch_are_those_of_the_new_build() {
     let [store, now, ..] = builds();
     let patch = patch_from(store, now).expect("a patch").patch;
@@ -90,6 +109,32 @@ fn the_calls_of_a_patch_are_those_of_the_new_build() {
     }
     assert_eq!(next(), None, "{told}");
     assert!(told.starts_with("the program\n") && told.ends_with("the program\n"));
+}
+
+// Some damage changes nothing: another number of the patch, or the way to one of two functions that are alike.
+#[test]
+fn a_damaged_patch_is_refused_or_does_as_the_new_build() {
+    let [store, now, ..] = builds();
+    let patch = patch_from(store, now).expect("a patch").patch;
+    let expected = shown_by(now, None);
+    let [refused, other] = [Cell::new(0), Cell::new(0)];
+    let count = |cell: &Cell<u32>| cell.set(cell.get() + 1);
+    with_proofs(&store.build(), &now.build(), entrances(), |prove| {
+        prove(&patch).expect("it does as the new build");
+        aratu_damage::read_damaged(&patch.to_bytes(), |copy| {
+            let Ok(copy) = Patch::from_bytes(copy) else {
+                return;
+            };
+            if prove(&copy).is_err() {
+                count(&refused);
+            } else if copy != patch {
+                count(&other);
+                assert_eq!(shown_by(store, Some(&copy)), expected);
+            }
+        });
+    });
+    let [refused, other] = [refused, other].map(Cell::into_inner);
+    assert!(refused > 500 && other < 50, "{refused} and {other}");
 }
 
 #[test]

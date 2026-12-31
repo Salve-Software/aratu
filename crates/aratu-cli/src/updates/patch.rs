@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use aratu_patch::make::{Entrances, Made, exports_of, make};
@@ -17,12 +18,22 @@ use crate::symbols;
 const MAIN: &str = "_main";
 const FIRST_ON_APPLE: &str = "_aratu_main";
 const FIRST_ON_ANDROID: &str = "JNI_OnLoad";
+const TOLD_TO_UPDATES: [&str; 2] = ["_ARATU_BEGAN", "ARATU_BEGAN"];
 
-pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, share: u32) -> Result<()> {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Given {
+    pub(crate) share: u32,
+    pub(crate) is_tested: bool,
+}
+
+pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) -> Result<()> {
     let settings = settings_of(project)?.context("the app takes no updates")?;
     let base = Base::find(project, asked.platform, asked.base)?;
     base.check(project)?;
     let mut folder = Folder::open(project, settings, asked.folder, base.number()?)?;
+    if given.is_tested {
+        test(project)?;
+    }
     let kind = Kind {
         platform: asked.platform,
         to: base.destination(),
@@ -39,7 +50,9 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, share: u32) -> R
         status("Nothing", "changed in the code of the app");
         return Ok(());
     }
-    let (number, size) = folder.add(made.patch, share)?;
+    let told = "parts of the app, which does the same with the update as the new build";
+    status("Proved", format!("{} {told}", made.proven));
+    let (number, size) = folder.add(made.patch, given.share)?;
     keep_symbols(project, &base, &place, number)?;
     let told = format!(
         "{changed} of {} functions, and {} lead to them: {} KB",
@@ -48,6 +61,18 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, share: u32) -> R
         size.div_ceil(1024)
     );
     status("Changed", told);
+    Ok(())
+}
+
+fn test(project: &Project) -> Result<()> {
+    status("Testing", &project.package);
+    let mut cargo = Command::new("cargo");
+    cargo.args(["test", "--package", &project.package]);
+    let done = cargo.status().context("cannot run `cargo test`")?;
+    ensure!(
+        done.success(),
+        "the tests of the app do not pass, so nobody gets this update. `--no-tests` makes it without them"
+    );
     Ok(())
 }
 
@@ -84,6 +109,7 @@ fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<
     let entrances = Entrances {
         roots: &roots,
         stay: &[FIRST_ON_APPLE, FIRST_ON_ANDROID],
+        shared: &TOLD_TO_UPDATES,
     };
     let mut made = make(&before, &after, entrances)?;
     let classes = result.with_file_name(format!("{}-apk/classes", project.package));

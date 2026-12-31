@@ -8,7 +8,7 @@ use super::relocations::Sort;
 use crate::{OfSystem, To};
 
 const POINTER: u64 = 8;
-const HEADER_ON_APPLE: &str = "___dso_handle";
+pub(super) const HEADER_ON_APPLE: &str = "___dso_handle";
 
 // These come back twice, or take what they work on from a register of whoever calls them.
 fn is_called_in_its_own_way(name: &str) -> bool {

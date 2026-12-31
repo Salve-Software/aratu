@@ -3,6 +3,11 @@
     python3 -B scripts/as_data.py aratu-layout aratu-ui
     python3 -B scripts/as_data.py aratu-ui --only tests::stack
 
+With an older version, the program of its tests does those of now, by a patch with what changed since: as an app in a
+store does with an update. Linux has no room for new values of threads, so most crates need a Mac for that.
+
+    python3 -B scripts/as_data.py aratu-ui --from v0.2.0
+
 A test passes if it does as in the program itself. Nothing unwinds through data, so those that panic there as well are
 left out, and told (ADR-0173)."""
 
@@ -26,20 +31,33 @@ PANICKED_IN_SILENCE = "failed to initiate panic"
 LONGEST = 600
 
 
-def cargo(*arguments, **environment):
+def cargo(root, *arguments, **environment):
     command = ["cargo", *arguments, "--release", "--message-format=json-render-diagnostics"]
-    done = subprocess.run(command, cwd=ROOT, env=os.environ | environment, stdout=subprocess.PIPE, text=True)
+    done = subprocess.run(command, cwd=root, env=os.environ | environment, stdout=subprocess.PIPE, text=True)
     if done.returncode:
         sys.exit(done.returncode)
     return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
 
 
 def build_tool():
-    cargo("build", "-p", "aratu-as-data", CARGO_TARGET_DIR=str(TARGET / "tool"))
+    cargo(ROOT, "build", "-p", "aratu-as-data", CARGO_TARGET_DIR=str(TARGET / "tool"))
     return TARGET / "tool" / "release"
 
 
-def build_tests(package, tool):
+def sources_of(version):
+    """The sources of an older version, in a folder of their own."""
+    folder = TARGET / "sources" / version.replace("/", "-")
+    if not folder.exists():
+        archive = folder.with_suffix(".tar")
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "archive", "--output", str(archive), version], cwd=ROOT, check=True)
+        folder.mkdir()
+        subprocess.run(["tar", "-x", "-f", str(archive), "-C", str(folder)], check=True)
+        archive.unlink()
+    return folder
+
+
+def build_tests(package, tool, root=ROOT):
     """The unit tests of a crate, optimized as one, and what they were linked from beside them."""
     host = re.search(r"^host: (.*)$", subprocess.run(["rustc", "-vV"], capture_output=True, text=True).stdout, re.M)[1]
     name = host.upper().replace("-", "_")
@@ -47,7 +65,7 @@ def build_tests(package, tool):
     if not IS_APPLE:
         flags.append("-Clink-arg=-Wl,--build-id")
     built = cargo(
-        "test", "--no-run", "--lib", "-p", package,
+        root, "test", "--no-run", "--lib", "-p", package,
         CARGO_TARGET_DIR=str(TARGET), CARGO_PROFILE_RELEASE_LTO="fat", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1",
         AS_DATA_LINKER="cc", **{f"CARGO_TARGET_{name}_LINKER": str(tool / "as-data"), f"CARGO_TARGET_{name}_RUSTFLAGS": " ".join(flags)},
     )
@@ -57,13 +75,15 @@ def build_tests(package, tool):
 
 
 class Tests:
-    def __init__(self, program, folder, tool):
-        self.program, self.folder = program, folder
+    """The tests of a program, done by itself or by one with a patch, which can be an older one."""
+
+    def __init__(self, program, folder, tool, patched):
+        self.program, self.folder, self.patched = program, folder, patched
         self.as_data = {"AS_DATA": f"{program}.patch", LOADED_FIRST: str(tool / LIBRARY)}
 
     def run(self, *arguments, as_data=True):
         environment = os.environ | (self.as_data if as_data else {})
-        command = [str(self.program), *arguments]
+        command = [str(self.patched if as_data else self.program), *arguments]
         done = subprocess.run(command, cwd=self.folder, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=LONGEST)
         return done.returncode, done.stdout.decode(errors="replace")
 
@@ -103,12 +123,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("packages", nargs="+")
     parser.add_argument("--only", default="", help="a part of the names of the tests")
+    parser.add_argument("--from", dest="older", help="a tag or a commit, whose program gets a patch")
     chosen = parser.parse_args()
     tool, is_right = build_tool(), True
     for package in chosen.packages:
+        programs = []
+        if chosen.older:
+            programs.append(build_tests(package, tool, sources_of(chosen.older))[0])
         program, folder = build_tests(package, tool)
-        subprocess.run([str(tool / "as-data"), str(program)], check=True)
-        wrong, right, panics = Tests(program, folder, tool).failures(chosen.only)
+        programs.append(program)
+        subprocess.run([str(tool / "as-data"), *map(str, programs)], check=True)
+        wrong, right, panics = Tests(program, folder, tool, programs[0]).failures(chosen.only)
         for name, said in wrong:
             print(f"--- {name}\n{said[-2000:]}")
         print(f"{package}: {right} tests do the same as data, {len(wrong)} do not, {panics} panic by themselves")

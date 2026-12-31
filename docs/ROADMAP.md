@@ -314,6 +314,8 @@ The goals beyond the phases:
   (ADR-0175)
 - [x] The calls of a crash in what came as data, with their names (`crash.version`, ADR-0171)
 - [ ] The same tried on an iPhone, and by the review of Apple
+- [ ] Later, a platform for updates, for who has no place for the files or wants to see more: which phones have which
+  one, and how many went back. Until then they go to an address of whoever makes the app, which stays possible
 
 ## Phase 10 — Tooling and learning
 
