@@ -37,8 +37,9 @@ made it lose time, look at its pictures, and use its app: the numbers do not tel
 python3 bench/agents/start.py /tmp/agents native habits react-native
 ```
 
-makes a project of Expo, as `create-expo-app` does, and prints the same request. Its users begin there, with
-the libraries and the tests that it comes with. `report.py` tells nothing of what it compiled.
+makes a project of Expo, as `create-expo-app` does, and prints the same request. With `compose` it is one of
+Google's `android create`, and with `flutter` one of `flutter create`: both have to be in the `PATH`. Their users
+begin there, with the libraries and the tests that it comes with. `report.py` tells nothing of what they compiled.
 
 ## What is wrong in the finished app
 
