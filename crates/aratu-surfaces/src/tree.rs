@@ -311,13 +311,14 @@ impl<C: Compositor> SurfaceTree<C> {
         Ok(work)
     }
 
-    /// Frees the buffers that only frames in a row need, except where the next change is likely, and
-    /// puts what no longer moves back together.
-    pub fn rest(&mut self) -> Result<(), C::Error> {
+    /// Frees the buffers that only frames in a row need, and puts what no longer moves back together.
+    /// Returns whether it drew for that. If not, all looks as before, and can wait for the next frame.
+    pub fn rest(&mut self) -> Result<bool, C::Error> {
+        let mut has_drawn = false;
         if !self.arrangement.has_settled() {
             self.arrangement.settle();
             self.changes.clear();
-            self.draw_scene()?;
+            has_drawn = self.draw_scene()?.pixels > 0;
             self.show()?;
         }
         let mut changed_last = self.tiles().map(|tile| tile.drawn_in).max();
@@ -330,7 +331,7 @@ impl<C: Compositor> SurfaceTree<C> {
             }
         }
         self.spare.clear();
-        Ok(())
+        Ok(has_drawn)
     }
 
     fn tiles(&self) -> impl Iterator<Item = &Tile<C>> {
