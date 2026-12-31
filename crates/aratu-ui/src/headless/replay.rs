@@ -73,6 +73,15 @@ fn letters_of(taped: &Taped) -> Option<[PathBuf; 2]> {
     letters.iter().all(|file| file.is_file()).then_some(letters)
 }
 
+fn why_it_looks_other(taped: &Taped) -> &'static str {
+    if taped.letters.is_some() && letters_of(taped).is_none() {
+        "words are wider or narrower, as the letters of its phone are not beside the file. What was touched is \
+         found by what it says"
+    } else {
+        "the screen shows something else"
+    }
+}
+
 // An iPhone tells an app something before it has a window.
 fn has_room(view: &View) -> bool {
     view.width > 0.0 && view.height > 0.0
@@ -315,7 +324,7 @@ impl Replay {
         let is_shown = self.make(call, times);
         let was = moment.digest.filter(|_| is_shown);
         if was.is_some_and(|was| was != digest_of(self.scene())) {
-            self.note_difference("the screen shows something else".into());
+            self.note_difference(why_it_looks_other(&taped).into());
         }
         self.next += 1;
         true
@@ -417,8 +426,21 @@ impl Replay {
                     Call::Traced(*pointer, points.collect())
                 }
             },
+            Call::Act(id, action) => {
+                let id = self.number_now(*id, moment.touched.as_ref());
+                Call::Act(id, action.clone())
+            }
             other => other.clone(),
         }
+    }
+
+    fn number_now(&mut self, id: u64, acted_on: Option<&Touched>) -> u64 {
+        let Some(acted_on) = acted_on else { return id };
+        touches::find_id_again(acted_on, id).unwrap_or_else(|| {
+            let why = format!("a screen reader was on {acted_on}, which is no longer in sight");
+            self.lost.push(Difference { at: self.time, why });
+            id
+        })
     }
 
     fn finger(&self, pointer: Pointer) -> Finger {

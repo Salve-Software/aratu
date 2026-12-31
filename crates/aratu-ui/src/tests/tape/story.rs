@@ -15,7 +15,9 @@ fn a_story_has_what_was_touched_and_what_it_changed() {
     let told: Vec<String> = story.iter().map(ToString::to_string).collect();
     println!("{}", told.join("\n"));
     let whats: Vec<&str> = story.iter().map(|event| event.what.as_str()).collect();
-    assert!(whats[0].starts_with("the app opens, 300 × 400"));
+    let today = crate::Moment::now().date().to_string();
+    let opens = format!("the app opens, 300 × 400, at {today} ");
+    assert!(whats[0].starts_with(&opens), "{}", whats[0]);
     assert!(whats[1].starts_with("taps the text \"Add\" (crates/aratu-ui/src/tests/tape.rs:"));
     assert_eq!(story[1].came, ["Item 3"]);
     assert!(whats[2].starts_with("taps the field \"Name\""));

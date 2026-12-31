@@ -5,7 +5,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use aratu_scene::Scene;
 use aratu_shell::stage::Times;
-use aratu_shell::{Cx, Preferences, View};
+use aratu_shell::{AccessAction, Cx, Preferences, View};
 
 use super::arrivals::Arrival;
 use super::calls::{At, Call};
@@ -230,6 +230,19 @@ pub(crate) fn note_touch(scene: &Scene, at: [f32; 2]) {
         recording(|recorder| recorder.teller.tool_touched());
     } else if let Some(touched) = touches::touched(scene, at) {
         recording(|recorder| recorder.teller.touched(&touched));
+    }
+}
+
+pub(crate) fn note_action(id: u64, action: &AccessAction) {
+    let is_a_look = matches!(
+        action,
+        AccessAction::Reveal | AccessAction::SetFocusRing { .. }
+    );
+    if is_a_look || !is_recording() {
+        return;
+    }
+    if let Some(acted_on) = touches::with_id(id) {
+        recording(|recorder| recorder.teller.touched(&acted_on));
     }
 }
 

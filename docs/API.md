@@ -602,9 +602,14 @@ ask: begin its `repeat` where `prefers_reduced_motion()` is false.
 What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
-the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
-a database does, `aratu docs libraries` has a thread of its own.
+the first `await`.
+
+Somebody may search again before the answer has come, and the late one is not to come over the new one. Keep what was
+asked in a signal, and `fetch` it in an `effect`: it ends the request before.
+
+What takes longer than a frame, such as a large search or a file, goes in `background`: `aratu docs search` has one,
+which each letter that is typed begins again. For what stays open, as a database does, `aratu docs libraries` has a
+thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
@@ -980,9 +985,22 @@ pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
-another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
-in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
-out by itself is not in the file and is another one each time: a random number, the time of
+another one after each thing that happened. It is no text: a file that somebody sent is told by
+`aratu replay lost.aratu`. The letters of the phone are in `letters`, beside the sessions. Without them words
+are wider or narrower, which is told as the first difference, and all else is as it was.
+
+A session becomes a test. Copy it to `tests`, a folder beside `src`, and ask what the user should see:
+
+```rust
+let mut replay = Replay::open("tests/7-pixel-9.aratu", run);
+replay.play();
+assert_eq!(replay.find("Coffee").unwrap().state.checked, Some(true));
+```
+
+`play` fails if a finger does not find what it touched, and not because something else is on the screen: that is
+what the `assert` is for. Take the correction away once, to see the test fail.
+
+What the app finds out by itself is not in the file and is another one each time: a random number, the time of
 `SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
@@ -1065,7 +1083,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
 - `enum BarIcons { AsTheSystem, Light, Dark }`: The icons that a phone draws over an app: the clock and the signs at the top, and the buttons at the bottom.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32>, column: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32>, column: Option<u32> }`: An accessibility element. `frame` is left, top, width and height, `row` identifies the item it shows, and `scroller` is what scrolls it, in the same list. `role_name` is for a phone with no word for the role.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32>, columns: u32 }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right. A list has `rows` and a grid `columns`, which the `index` and `column` of an element are of.
 - `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.

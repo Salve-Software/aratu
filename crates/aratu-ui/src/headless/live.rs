@@ -7,6 +7,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+use aratu_shell::AccessAction;
 use aratu_shell::driver::Driver;
 use aratu_shell::{AppState, Appearance, Error, Input, Insets, Tick, View, Waker};
 
@@ -94,6 +96,24 @@ impl Phone {
         }
         self.run(VecDeque::new(), A_FEW_FRAMES);
     }
+}
+
+#[cfg(test)]
+pub(crate) fn tape_reader(
+    size: [f32; 2],
+    acts: impl IntoIterator<Item = (&'static str, AccessAction)>,
+    run: impl FnOnce() -> Result<(), Error>,
+) -> Lived {
+    live(size, run, |phone| {
+        phone.run(VecDeque::new(), A_FEW_FRAMES);
+        for (label, action) in acts {
+            let elements = phone.app.access();
+            let element = elements.iter().find(|element| element.label == label);
+            let id = element.expect(label).id;
+            phone.wants_frame |= phone.app.perform_access_action(id, action);
+            phone.run(VecDeque::new(), A_FEW_FRAMES);
+        }
+    })
 }
 
 /// What is left of an app that was used in real time: its tape, what a screen reader read at the end, and

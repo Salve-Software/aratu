@@ -1,11 +1,14 @@
-//! Tells what a finger touched by what a person would call it, to find the same on a screen that is another
-//! one: that of a new version of the app, or of a phone with other letters.
+//! Tells what a finger or a screen reader touched by what a person would call it, to find the same on a screen
+//! that is another one: that of a new version of the app, or of a phone with other letters.
 
 use std::fmt;
+use std::panic::Location;
 
 use aratu_scene::{Rect, Scene};
 
 use super::{Around, Host};
+use crate::element::source::is_of_app;
+use crate::host::links::{id_of_part, part_from_id};
 use crate::host::read;
 
 const LONGEST_NAME: usize = 60;
@@ -52,6 +55,27 @@ pub(crate) fn touched(scene: &Scene, at: [f32; 2]) -> Option<Touched> {
     })
 }
 
+pub(crate) fn with_id(id: u64) -> Option<Touched> {
+    let (element, _) = part_from_id(id);
+    read(|host| {
+        let is_there = host.is_there(element);
+        is_there.then(|| host.describe_touched(element.node))
+    })
+}
+
+// The number of an element is another one in another build, as a tool of development has elements too.
+pub(crate) fn find_id_again(was: &Touched, id: u64) -> Option<u64> {
+    if was.name.is_empty() || with_id(id).is_some_and(|here| here.is_like(was)) {
+        return Some(id);
+    }
+    let (_, part) = part_from_id(id);
+    read(|host| {
+        let (node, ..) = host.closest_to(was)?;
+        let element = host.node_ref(node);
+        Some(part.map_or(element.id(), |part| id_of_part(element, part)))
+    })
+}
+
 pub(crate) fn is_tool_touched(scene: &Scene, [x, y]: [f32; 2]) -> bool {
     cfg!(debug_assertions)
         && read(|host| {
@@ -65,8 +89,8 @@ pub(crate) fn find_again(scene: &Scene, was: &Touched, at: [f32; 2]) -> Option<[
         if was.name.is_empty() || host.is_still_at(scene, was, at) {
             return Some(at);
         }
-        let (frame, seen) = host.closest_to(was)?;
-        Some(inside(seen, same_part(at, was.frame, frame)))
+        let (_, target, seen) = host.closest_to(was)?;
+        Some(inside(seen, same_part(at, was.frame, target.frame)))
     })
 }
 
@@ -118,20 +142,27 @@ impl Host {
             .is_some_and(|here| here.is_like(was) && here.around == was.around)
     }
 
-    fn closest_to(&self, was: &Touched) -> Option<(Rect, Rect)> {
+    fn closest_to(&self, was: &Touched) -> Option<(usize, Touched, Rect)> {
         let mut targets = Vec::new();
         for (node, around) in self.roots() {
             self.targets_inside(node, around, &mut targets);
         }
         let known = targets
             .into_iter()
-            .map(|(node, seen)| (self.describe_touched(node), seen));
-        let alike = known.filter(|(target, _)| target.is_like(was));
-        let best = alike.max_by(|(one, _), (other, _)| {
+            .map(|(node, seen)| (node, self.describe_touched(node), seen));
+        let alike = known.filter(|(_, target, _)| target.is_like(was));
+        alike.max_by(|(_, one, _), (_, other, _)| {
             let is_nearer = || other.distance(was).total_cmp(&one.distance(was));
             (one.likeness(was).cmp(&other.likeness(was))).then_with(is_nearer)
-        });
-        best.map(|(target, seen)| (target.frame, seen))
+        })
+    }
+
+    // What a control of the framework is made of has the line on which the app made the control.
+    fn place_of(&self, node: usize) -> Option<&'static Location<'static>> {
+        let place = |node: usize| self.nodes.sources[node].place();
+        let mut around = self.ancestors(Some(node)).filter_map(place);
+        let of_app = around.find(|place| is_of_app(place.file()));
+        of_app.or_else(|| place(node))
     }
 
     fn is_target(&self, node: usize) -> bool {
@@ -165,7 +196,7 @@ impl Host {
         let around = others
             .into_iter()
             .find(|said| !said.is_empty() && *said != name);
-        let place = self.nodes.sources[node].place();
+        let place = self.place_of(node);
         let frame = self.to_window_rect(self.pane_of(node), self.nodes.frames[node]);
         Touched {
             kind: self.kind_of(node).to_owned(),
