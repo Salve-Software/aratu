@@ -369,7 +369,7 @@ impl Replay {
     }
 
     // An app that does something else has frames that the tape has not, as a phone would give it.
-    fn play_frames_until(&mut self, until: Duration) {
+    pub(super) fn play_frames_until(&mut self, until: Duration) {
         while self.is_another()
             && let Some(due) = self.due
             && due + TOO_NEAR < until
@@ -449,13 +449,20 @@ impl Replay {
         known.unwrap_or(Finger::Moved([0.0; 2]))
     }
 
+    pub(super) fn find_again(&self, touched: Option<&Touched>, at: [f32; 2]) -> Option<[f32; 2]> {
+        match touched.filter(|_| self.is_another()) {
+            Some(touched) => touches::find_again(self.scene(), touched, at),
+            None => Some(at),
+        }
+    }
+
     fn away_from(&mut self, touched: Option<&Touched>, at: [f32; 2]) -> [f32; 2] {
-        let Some(touched) = touched.filter(|_| self.is_another()) else {
-            return [0.0; 2];
-        };
-        if let Some([x, y]) = touches::find_again(self.scene(), touched, at) {
+        if let Some([x, y]) = self.find_again(touched, at) {
             return [x - at[0], y - at[1]];
         }
+        let Some(touched) = touched else {
+            return [0.0; 2];
+        };
         let why = format!("a finger touched {touched}, which is no longer in sight");
         self.lost.push(Difference { at: self.time, why });
         [0.0; 2]
