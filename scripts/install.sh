@@ -30,7 +30,8 @@ install() {
 
     parts="$(mktemp -d)"
     trap 'rm -rf "$parts"' EXIT
-    curl --fail --silent --show-error --location "$address" --output "$parts/packed" || fail "Cannot get $address"
+    curl --fail --silent --show-error --location --connect-timeout 20 --speed-limit 1 --speed-time 30 \
+        "$address" --output "$parts/packed" || fail "Cannot get $address"
     mkdir "$parts/tool"
     tar -xzf "$parts/packed" -C "$parts/tool"
     mv "$parts/tool"/aratu* "$folder/"
