@@ -173,7 +173,8 @@ The screens are the values of an enum, and a function returns the element of eac
 `components`, has the bar with a button to go back. What two screens share, such as what one chooses
 for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
 and `Deserialize` on the enum: the open screens come back after the system ended the app.
-`aratu docs trip` has a screen that asks another one for something.
+`aratu docs trip` has a screen that asks another one for something. `screens.current()` is the one on
+top: a message that comes in for the chat that is open is read already.
 
 ## animation
 

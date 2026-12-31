@@ -502,7 +502,8 @@ The screens are the values of an enum, and a function returns the element of eac
 `components`, has the bar with a button to go back. What two screens share, such as what one chooses
 for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
 and `Deserialize` on the enum: the open screens come back after the system ended the app.
-`aratu docs trip` has a screen that asks another one for something.
+`aratu docs trip` has a screen that asks another one for something. `screens.current()` is the one on
+top: a message that comes in for the chat that is open is read already.
 
 - `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open, and one without a `background` has the color behind the app, which `Config` has.
 - `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum.
@@ -514,6 +515,7 @@ and `Deserialize` on the enum: the open screens come back after the system ended
 - `.back_look(look: impl Fn(BackGesture) -> Option<BackLook>)`: Sets how screens that are not mounted yet look along the system's back gesture, in place of the transition. With `None` they stay still until it ends.
 - `.transition(transition: StackTransition)`: Sets how screens change, for those that are not mounted yet. They slide by default.
 - `.depth() -> usize`: Returns the number of open screens. Reactive.
+- `.current() -> T`: Returns the current screen, the one on top. Reactive.
 - `.push(screen: T)`: Opens a screen on top of the current one, with an animation.
 - `.pop() -> bool`: Closes the current screen, with an animation. Returns `false` when it is the first one.
 - `.pop_to_root() -> bool`: Goes back to the first screen, with a single animation.
