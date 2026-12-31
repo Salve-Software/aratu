@@ -10,6 +10,7 @@ mod background;
 mod bars;
 pub mod canvas;
 mod clock;
+mod clocks;
 mod curve;
 mod date;
 mod editing;

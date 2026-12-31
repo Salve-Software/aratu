@@ -274,7 +274,7 @@ Before there are words for it, a test sees the app mirrored with `Headless::set_
 ## dates
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
-and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
+when the app is opened again on another day, and after a flight. Keep a `Date` and a `Time` as they are, in `persisted`
 or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
 day is a set of days, and nothing has to be cleared at night. `day.weekday()` is 0 on a Monday.
 

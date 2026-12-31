@@ -10,7 +10,7 @@ use aratu_reactive::{Signal, signal, unowned};
 use crate::apps::Kept;
 use crate::locale::local_time;
 use crate::timer::Timer;
-use crate::{Date, clock, timer};
+use crate::{Date, clock, clocks, timer};
 
 const DAY_SECONDS: u64 = 86_400;
 
@@ -24,6 +24,7 @@ pub(crate) fn follow() {
     if !IS_READ.replace(true) {
         LAST_TOLD.with(|day| day.set_untracked(local_time().into()));
         wait_for_midnight();
+        clocks::follow();
     }
     LAST_TOLD.with(|day| day.get());
 }

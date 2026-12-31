@@ -102,6 +102,7 @@ pub use input::{
 pub use insets::Insets;
 pub use locale::{
     LocalTime, Locale, languages_of_user, local_time, locale, time_zone, utc_offset_at,
+    watch_clocks,
 };
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;

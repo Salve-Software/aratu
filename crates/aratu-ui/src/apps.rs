@@ -11,8 +11,8 @@ use crate::host::{drafts, environment, less_motion, sight};
 use crate::net::network;
 use crate::written::relative;
 use crate::{
-    animation, around, back, bars, clock, frame_time, host, language, link, phrases, place, saved,
-    settled, tape, task, timer, today, written,
+    animation, around, back, bars, clock, clocks, frame_time, host, language, link, phrases, place,
+    saved, settled, tape, task, timer, today, written,
 };
 
 // So that what one app names is never something else in another.
@@ -76,6 +76,7 @@ impl OpenApp {
         place::keep_per_app(&mut kept);
         network::keep_per_app(&mut kept);
         clock::keep_per_app(&mut kept);
+        clocks::keep_per_app(&mut kept);
         frame_time::keep_per_app(&mut kept);
         tape::keep_per_app(&mut kept);
         let appearance = Cell::new(None);
