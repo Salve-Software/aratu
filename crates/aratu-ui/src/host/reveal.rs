@@ -24,6 +24,7 @@ pub(super) enum Reveal {
     Nothing,
     Caret,
     Field,
+    FieldOverRisingKeyboard,
 }
 
 fn ends_of(part: Rect) -> [f32; 2] {
@@ -42,7 +43,13 @@ impl Way {
         }
     }
 
-    pub(super) fn place_that_shows(&self, part: Rect, view: Rect, covered: f32) -> f64 {
+    pub(super) fn place_that_shows(
+        &self,
+        part: Rect,
+        view: Rect,
+        covered: f32,
+        keeps_margin: bool,
+    ) -> f64 {
         let [from, length] = start_and_length(self.axis, part);
         let [start, end] = self.open_part(view, covered);
         let end = match self.axis {
@@ -50,11 +57,12 @@ impl Way {
             Axis::Vertical => end.max(start + length),
         };
         let from = f64::from(from) + self.base;
-        let in_sight = from + f64::from(length - end)..=from - f64::from(start);
+        let margin = REVEAL_MARGIN[self.axis as usize];
+        let kept = if keeps_margin { margin } else { 0.0 };
+        let in_sight = from + f64::from(length + kept - end)..=from - f64::from(start);
         if in_sight.contains(&self.scrolled) {
             return self.travel.clamp(self.scrolled);
         }
-        let margin = REVEAL_MARGIN[self.axis as usize];
         let margin = margin.min((end - start - length) / 2.0).max(0.0);
         let least = from + f64::from(length + margin - end);
         let most = from - f64::from(start + margin);
@@ -62,8 +70,8 @@ impl Way {
         self.travel.clamp(scrolled)
     }
 
-    fn reveal(&mut self, part: Rect, view: Rect, covered: f32) -> bool {
-        let scrolled = self.place_that_shows(part, view, covered);
+    fn reveal(&mut self, part: Rect, view: Rect, covered: f32, keeps_margin: bool) -> bool {
+        let scrolled = self.place_that_shows(part, view, covered, keeps_margin);
         if scrolled == self.scrolled {
             return false;
         }
@@ -79,6 +87,7 @@ impl Host {
             return;
         }
         let wanted = std::mem::take(&mut self.fields.revealing);
+        let is_rising = wanted == Reveal::FieldOverRisingKeyboard;
         let has_grown = |(around, height): (NodeRef, f32)| {
             self.is_alive(around) && self.nodes.frames[around.node].h > height
         };
@@ -95,7 +104,7 @@ impl Host {
             let pane = self.panes.of_layer.get(layer).unwrap_or(0);
             self.reveal_rect(pane, caret);
         }
-        if wanted == Reveal::Field {
+        if wanted >= Reveal::Field {
             let near = if is_joined {
                 ROOM_OF_A_NEW_ERROR
             } else {
@@ -105,7 +114,7 @@ impl Host {
             let kept = around.map(|(node, _)| (self.node_ref(node), self.nodes.frames[node].h));
             self.fields.revealed = kept;
             if let Some((node, part)) = around {
-                self.reveal_rect(self.pane_of(node), part);
+                self.reveal_over_keyboard(self.pane_of(node), part, is_rising);
             }
         }
     }
@@ -174,7 +183,11 @@ impl Host {
         self.view.1 - self.fields.keyboard_height - self.panes[pane].place.offset[1]
     }
 
-    pub(super) fn reveal_rect(&mut self, pane: usize, mut part_shown: Rect) {
+    pub(super) fn reveal_rect(&mut self, pane: usize, part: Rect) {
+        self.reveal_over_keyboard(pane, part, false);
+    }
+
+    fn reveal_over_keyboard(&mut self, pane: usize, mut part_shown: Rect, keeps_margin: bool) {
         let mut index = pane;
         while index != 0 {
             self.refresh_travel(index);
@@ -194,7 +207,7 @@ impl Host {
                 };
                 part_shown = seen(part_shown);
                 for way in pane.ways_mut() {
-                    has_moved |= way.reveal(part_shown, view, covered);
+                    has_moved |= way.reveal(part_shown, view, covered, keeps_margin);
                     let gone = (way.scrolled - way.base) as f32;
                     match way.axis {
                         Axis::Horizontal => part_shown.x -= gone,

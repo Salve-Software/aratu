@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21, amended 2026-12-25, 2026-12-27, 2026-12-28 and 2026-12-31
-**Version:** 2.4, the first keyboard on iOS 18
+**Version:** 2.5, a field that keeps apart from the keyboard
 
 ---
 
@@ -59,6 +59,10 @@ the frame makes room for, and goes out in this order:
 However long a frame takes, the keyboard waits for it. A slide that is turned goes on from where the
 content is. A slide by one step per frame makes a slow device slide in fewer steps, and in the same
 time.
+
+**A field goes with the keyboard from the moment that it gets near** (version 2.5). It keeps the 8 points
+between them in each step. It moved once it was covered, and by 8 points more than that, so with a keyboard
+that comes in many steps, as on Android, it went up in jumps of 8 points where the slide is slow.
 
 **Android: what the system moves.** When the input method hides itself, or control is refused, the
 whole way is told as it sets off, its curve and its start. A frame is drawn for where the keyboard

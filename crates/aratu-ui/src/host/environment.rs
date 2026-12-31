@@ -415,7 +415,7 @@ pub(crate) fn set_safe_area(mut insets: Insets) -> bool {
         with(|host| {
             let covers_more = insets.bottom > host.fields.keyboard_height;
             if covers_more && !host.is_dragging() {
-                host.fields.revealing = Reveal::Field;
+                host.fields.revealing = Reveal::FieldOverRisingKeyboard;
             }
             host.fields.keyboard_height = insets.bottom;
             host.fields.blink_from = clock::now();
