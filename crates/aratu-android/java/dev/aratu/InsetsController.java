@@ -438,19 +438,25 @@ final class InsetsController {
         }
 
         @Override
-        public void onCancelled(WindowInsetsAnimationController controller) {
-            if (release(controller) && controller == null) {
+        public void onCancelled(WindowInsetsAnimationController ended) {
+            boolean cameBeforeItBegan = control == this && controller == null && ended == null;
+            if (cameBeforeItBegan) {
+                asyncHandler.post(this::leaveItToSystem);
+            }
+            release(ended);
+        }
+
+        private void leaveItToSystem() {
+            if (control == null) {
                 requestKeyboard(targetVisible);
             }
         }
 
-        private boolean release(WindowInsetsAnimationController ended) {
-            boolean isCurrent = control == this && ended == controller;
-            if (isCurrent) {
+        private void release(WindowInsetsAnimationController ended) {
+            if (control == this && ended == controller) {
                 control = null;
                 asyncHandler.post(InsetsController.this::reportInsetsAtRest);
             }
-            return isCurrent;
         }
     }
 }

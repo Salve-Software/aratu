@@ -2,11 +2,14 @@ package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 /** Shows and hides the keyboard of the `chat` example, whose field goes up and down with it. */
 public final class KeyboardTest extends AppTest {
     private static final int MOST_UNDER_FIELD = 160;
+    private static final int LATEST_BACK_MILLIS = 320;
+    private static final int STEP_MILLIS = 40;
 
     public KeyboardTest() {
         super("dev.aratu.chat");
@@ -34,6 +37,19 @@ public final class KeyboardTest extends AppTest {
         waitForKeyboard("the app shows it", true);
         press("Emoji");
         waitForKeyboard("and hides it again", false);
+        testHurriedUser();
+    }
+
+    private void testHurriedUser() {
+        String process = shell("pidof " + app);
+        for (int millis = 0; millis <= LATEST_BACK_MILLIS; millis += STEP_MILLIS) {
+            click(field());
+            waitFor("the keyboard", () -> keyboard() == null ? null : field());
+            SystemClock.sleep(millis);
+            ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+            waitForKeyboard("it turns round, " + millis + " ms into its way up", false);
+        }
+        checkEquals("the app is the same", process, shell("pidof " + app));
     }
 
     private AccessibilityNodeInfo field() {

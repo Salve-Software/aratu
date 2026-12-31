@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21, amended 2026-12-25, 2026-12-27, 2026-12-28 and 2026-12-31
-**Version:** 2.5, a field that keeps apart from the keyboard
+**Version:** 2.6, a way back while the keyboard comes
 
 ---
 
@@ -74,6 +74,10 @@ it by itself later. The activity asks for control only once an `OnControllableIn
 tells that the window has it, and otherwise for the keyboard to be shown or hidden. Before, it
 waited for the answer from then on: the back key did not hide the keyboard, and one that came up in
 two steps ended over the field.
+
+It also takes a control back before that began, when it hides the keyboard by itself, and tells so in the
+middle of it. Whoever asks it for another motion right there gets an exception. On Android 15 an app **closed**
+by that if the user went back while the keyboard was on its way up (version 2.6). So the activity asks after it.
 
 The system lets go of a hidden keyboard's surface some half a second after it is gone. If the app is
 bringing it back by then, the one it holds is replaced by another with no word: all stands still
