@@ -289,3 +289,74 @@ fn only_what_tells_how_far_it_went_is_followed() {
     assert_eq!(testing::followed_scrollers(), 1);
     drop(app);
 }
+
+fn photos_that_fly(name: usize) -> Element {
+    let photos = (0..14).map(move |at| {
+        let photo = row().size(10.0, 10.0).background(BLUE);
+        let photo = photo.shared_element(move || (name, at), crate::Spring::default());
+        let row = row().height(30.0).shrink(0.0).background(GREEN);
+        row.child(text(format!("Row {at} of {name}"))).child(photo)
+    });
+    scroll().fill().children(photos)
+}
+
+#[test]
+fn the_way_of_a_screen_is_played_with_photos_in_every_tab() {
+    let (screens, selected) = (Stack::new(0), signal(0));
+    let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+        stack(screens, move |screen| {
+            if screen != 0 {
+                return column().fill().background(RED).child(text("Details"));
+            }
+            column()
+                .fill()
+                .child(row().flex(1.0).child(tabs(selected, TABS, photos_that_fly)))
+        })
+    });
+    for tab in (0..TABS).rev() {
+        selected.set(tab);
+        app.settle();
+    }
+    screens.push(1);
+    app.advance(FRAME);
+    assert!(!app.needs_frames());
+}
+
+#[test]
+fn a_shared_element_in_a_hidden_tab_is_in_its_place_once_a_screen_is_played() {
+    let (screens, selected, handle) = (Stack::new(0), signal(0), element_ref());
+    let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+        stack(screens, move |screen| {
+            if screen != 0 {
+                return column().fill().background(RED).child(text("Details"));
+            }
+            let page = move |name: usize| {
+                let photo = row().size(10.0, 10.0).background(BLUE);
+                let photo = photo.shared_element(move || name, crate::Spring::default());
+                let photo = if name == 1 {
+                    photo.reference(handle)
+                } else {
+                    photo
+                };
+                column()
+                    .fill()
+                    .child(row().height(30.0).shrink(0.0))
+                    .child(photo)
+            };
+            column()
+                .fill()
+                .child(row().flex(1.0).child(tabs(selected, 2, page)))
+        })
+    });
+    selected.set(1);
+    app.settle();
+    selected.set(0);
+    app.settle();
+    let node = handle.node().expect("it is mounted");
+    screens.push(1);
+    app.advance(FRAME);
+    assert!(!app.needs_frames());
+    app.settle();
+    let painted_before_it_is_asked = testing::painted_frame(node);
+    assert_eq!(Some(painted_before_it_is_asked), handle.frame());
+}
