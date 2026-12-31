@@ -18,7 +18,7 @@ use super::hosted::{self, Around};
 use super::keyboard_row::KeyboardRow;
 #[cfg(hosted)]
 use super::status_bar;
-use super::{Responder, VIEW, View, app_of, bars, drags, editor, menu, pen};
+use super::{Responder, VIEW, View, app_of, bars, drags, editor, keyboard, menu, pen};
 use crate::clock::instant;
 #[cfg(hosted)]
 use crate::host::AppState;
@@ -190,6 +190,11 @@ define_class!(
                 ask_host(|host| host.native_view_at(at).or_else(|| host.glass_at(at))).flatten()
             });
             let hit = view.and_then(|(view, at)| view.hit(at, event));
+            if hit.as_deref().is_some_and(keyboard::takes_text)
+                && let Some(_turn) = app_of(self).begin_turn()
+            {
+                keyboard::await_keyboard();
+            }
             // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
             hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })
         }
