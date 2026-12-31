@@ -46,6 +46,7 @@ final class InsetsController {
     private final Native app;
     private final Window window;
     private final Handler asyncHandler;
+    private final Runnable tellNativeField;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
     private Insets insets;
     private Insets lastSent;
@@ -56,10 +57,12 @@ final class InsetsController {
     private boolean isKeyboardControllable;
     private boolean keyboardVisible;
 
-    InsetsController(Activity activity, Native app, Handler asyncHandler) {
+    InsetsController(
+            Activity activity, Native app, Handler asyncHandler, Runnable tellNativeField) {
         this.activity = activity;
         this.app = app;
         this.asyncHandler = asyncHandler;
+        this.tellNativeField = tellNativeField;
         window = activity.getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backGesture = BackGesture.forKeyboard(activity, app, this);
@@ -167,7 +170,7 @@ final class InsetsController {
     }
 
     private void slideWithSystem() {
-        boolean slides = !KeyboardOfView.IS_NEEDED && ValueAnimator.areAnimatorsEnabled()
+        boolean slides = ValueAnimator.areAnimatorsEnabled()
                 && window.getCurrentFocus() instanceof NativeViewSurface;
         if (!slides || lastSent == null || control != null || !animations.isEmpty()) {
             return;
@@ -184,15 +187,8 @@ final class InsetsController {
         return insets.bottom > bottomBarInset() ? insets.bottom : 0;
     }
 
-    private void tellNativeField() {
-        View focused = window.getCurrentFocus();
-        if (focused instanceof NativeViewSurface) {
-            ((NativeViewSurface) focused).tellField();
-        }
-    }
-
     private void send(Insets insets) {
-        tellNativeField();
+        tellNativeField.run();
         lastSent = insets;
         int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
         app.insetsChanged(sides, bottomBarInset());
@@ -216,7 +212,7 @@ final class InsetsController {
             curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
         }
         long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
-        tellNativeField();
+        tellNativeField.run();
         app.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
     }
 

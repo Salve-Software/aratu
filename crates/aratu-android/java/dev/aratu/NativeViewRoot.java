@@ -189,8 +189,8 @@ final class NativeViewRoot extends FrameLayout {
 
     private void takeFocus() {
         removeCallbacks(takeFocus);
-        if (takesFocus && !host.surfaceView.isFocused()) {
-            host.surfaceView.requestFocus();
+        if (takesFocus && !host.standIn.isFocused()) {
+            host.standIn.requestFocus();
         }
     }
 

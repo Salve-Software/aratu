@@ -191,7 +191,8 @@ public final class AratuDelegate {
     }
 
     private void addViews() {
-        insets = new InsetsController(activity, app, asyncHandler);
+        insets = new InsetsController(
+                activity, app, asyncHandler, () -> nativeViews.tellField());
         editor = new Editor(activity, app, insets);
         activity.addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         nativeViews = new NativeViews(activity, app, this::reportConfiguration);

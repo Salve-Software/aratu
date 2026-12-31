@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12-22
 **Version:** 1.6 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
-2026-12-31: the keyboard on Android 11, and a field that is low on the screen)
+2026-12-31: the keyboard on Android 11 and 12, and a field that is low on the screen)
 
 ---
 
@@ -71,13 +71,14 @@ content is moved by those (version 1.5). It is a guess of when the slide begins,
 whose maker chose other times shows it. The keyboard of the app's own fields is moved by the app, and is not
 guessed ([ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md)).
 
-**On Android 11 the surface of a view stands in for it** (version 1.4). The window of a view gets the
-focus of the system since Android 12. Before that the surface keeps it, in the window of the activity, and
-the view asks for the keyboard in vain: a field of a web page had its caret and no keyboard. So the surface
-says that it speaks for the view (`checkInputConnectionProxy`), hands the field of the view to the keyboard,
-and shows and hides it when the view asks. The system does not say which call it is about, so that is told
-by the stack, as for a popup. Keys go on to the view, and a tap does not wait there for a focus that never
-comes, which took 0.4 seconds each time. `KeyboardOfView` has all of it, and does nothing from Android 12 on.
+**Before Android 13 a view of the activity stands in for the native one** (version 1.4 for Android 11, and
+1.6 for 12). The keyboard comes only for the window of the activity there: a field of a web page had its
+caret and no keyboard. On Android 12 the window of a view can have the focus of the system, but gets no
+keyboard by that, and on Android 11 it never has it. So a view around the surface has the focus, and says
+that it speaks for the one in it (`checkInputConnectionProxy`). It hands the field to the keyboard, and shows
+and hides that when the view asks. The system does not say which call it is about, so that is told by the
+stack, as for a popup. Keys go on to the view, and a tap does not wait there for a focus that never comes,
+which took 0.4 seconds each time. `KeyboardOfView` has all of it, and is not there from Android 13 on.
 
 **A native view on Android gets no focus by itself** (version 1.6). A phone on which a key was used is not in
 touch mode, and there a window that comes gives the focus to its first view that takes one. A page of the web

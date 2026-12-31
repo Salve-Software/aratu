@@ -1,6 +1,7 @@
 package dev.aratu;
 
 import android.os.Build;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -8,32 +9,49 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /**
- * Shows the keyboard of a native view on Android 11, where the window of the view never has the focus.
- * The surface has it instead, in the window of the activity, and does there what the view asks for.
+ * Shows the keyboard of a native view before Android 13, where only the window of the activity can.
+ * It is around the surface of the view, has the focus for it, and does what the view asks for.
  */
-final class KeyboardOfView {
-    static final boolean IS_NEEDED = Build.VERSION.SDK_INT < Build.VERSION_CODES.S;
+final class KeyboardOfView extends FrameLayout {
+    static final boolean IS_NEEDED = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU;
 
-    private final View surface;
-    private final View root;
+    private final NativeViewHost host;
     private boolean isAskedFor;
 
-    KeyboardOfView(View surface, View root) {
-        this.surface = surface;
-        this.root = root;
-        if (IS_NEEDED) {
-            InputMethodManager system = root.getContext().getSystemService(InputMethodManager.class);
-            root.getViewTreeObserver().addOnGlobalFocusChangeListener(
-                    (before, now) -> system.restartInput(surface));
+    KeyboardOfView(NativeViewHost host) {
+        super(host.surfaceView.getContext());
+        this.host = host;
+        addView(host.surfaceView);
+        setFocusableInTouchMode(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        InputMethodManager system = getContext().getSystemService(InputMethodManager.class);
+        host.root.getViewTreeObserver().addOnGlobalFocusChangeListener(
+                (before, now) -> system.restartInput(this));
+    }
+
+    @Override
+    public boolean onCheckIsTextEditor() {
+        return host.isInField();
+    }
+
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo info) {
+        InputConnection connection = host.connectField(info);
+        if (connection == null && isAskedFor) {
+            setShown(false);
         }
+        boolean endsByItself = connection != null && host.root.findFocus() instanceof TextView;
+        return endsByItself ? new FieldConnection(connection) : connection;
     }
 
     // The system asks this in each call of a view that is not the field, and does not say in which.
-    boolean isFor(View view) {
-        boolean isInside = IS_NEEDED && view.getWindowToken() == root.getWindowToken();
+    @Override
+    public boolean checkInputConnectionProxy(View view) {
+        boolean isInside = view.getWindowToken() == host.root.getWindowToken();
         if (isInside && isAskedToShow()) {
             setShown(true);
         }
@@ -50,26 +68,23 @@ final class KeyboardOfView {
         return false;
     }
 
-    InputConnection follow(View focused, InputConnection connection) {
-        if (IS_NEEDED && connection == null && isAskedFor) {
-            setShown(false);
-        }
-        boolean endsByItself = IS_NEEDED && connection != null && focused instanceof TextView;
-        return endsByItself ? new FieldConnection(connection) : connection;
-    }
-
     private void setShown(boolean isShown) {
         isAskedFor = isShown;
-        surface.post(this::update);
+        post(this::update);
     }
 
     private void update() {
-        WindowInsetsController keyboard = surface.getWindowInsetsController();
+        WindowInsetsController keyboard = getWindowInsetsController();
         if (keyboard != null && isAskedFor) {
             keyboard.show(WindowInsets.Type.ime());
         } else if (keyboard != null) {
             keyboard.hide(WindowInsets.Type.ime());
         }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return host.root.dispatchKeyEvent(event) || super.dispatchKeyEvent(event);
     }
 
     private final class FieldConnection extends InputConnectionWrapper {
