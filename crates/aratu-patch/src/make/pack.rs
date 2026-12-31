@@ -256,7 +256,7 @@ impl<'a, 'b> Packer<'a, 'b> {
             ..
         } = self.between;
         let atom = self.atom(number);
-        if compared.is_changed[number] {
+        if compared.is_changed[number] || atom.is_cut_out() {
             return Ok(None);
         }
         let twin = compared.twins[number].map(|twin| &before.all[twin]);

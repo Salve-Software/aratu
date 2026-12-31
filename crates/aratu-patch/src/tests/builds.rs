@@ -78,7 +78,8 @@ fn write_project(folder: &Path) {
     };
     let of_main = format!(
         "[dependencies]\naratu-patch = {{ path = \"{}\" }}\npier = {{ path = \"pier\" }}\n\
-         [workspace]\n[profile.release]\nlto = \"fat\"\ncodegen-units = 1\npanic = \"abort\"\n",
+         [workspace]\n[profile.release]\nlto = \"fat\"\ncodegen-units = 1\npanic = \"abort\"\n\
+         [profile.release.package.pier]\nopt-level = \"z\"\n",
         own.display()
     );
     let linker = folder.join("linker.sh");

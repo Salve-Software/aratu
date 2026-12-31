@@ -47,14 +47,20 @@ pub(super) struct Atoms<'a> {
 }
 
 impl<'a> Atom<'a> {
-    // A name that is only counted is of something else in another build.
     pub(super) fn name(&self) -> Option<&'a str> {
         let names = self.names.iter().copied();
-        names.filter(|name| !is_number(name)).min()
+        names.filter(|name| !is_only_counted(name)).min()
     }
 
     pub(super) fn own_alignment(&self) -> u64 {
         1 << (self.inside | self.alignment).trailing_zeros()
+    }
+
+    // A compiler cuts what many functions have in common out of them. It is no function: it takes its registers and its
+    // stack from wherever it is called, and nobody else can call it.
+    pub(super) fn is_cut_out(&self) -> bool {
+        let is_one = |name: &&str| name.trim_start_matches('_').starts_with(CUT_OUT);
+        self.names.iter().any(is_one)
     }
 
     pub(super) fn told(&self) -> String {
@@ -63,9 +69,11 @@ impl<'a> Atom<'a> {
     }
 }
 
-fn is_number(name: &str) -> bool {
+const CUT_OUT: &str = "OUTLINED_FUNCTION_";
+
+fn is_only_counted(name: &str) -> bool {
     const COUNTED: [&str; 6] = [
-        "OUTLINED_FUNCTION_",
+        CUT_OUT,
         "alloc_",
         "anon.",
         "switch.table.",
