@@ -52,6 +52,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-pdf`           | PDF documents: the pages, which the system draws, and a view of them | ui, system, android |
 | `aratu-interpreter`   | runs functions that came as data among those of the program   | nothing              |
 | `aratu-patch`         | what changed between two builds, and how an app takes it in   | interpreter          |
+| `aratu-updates`       | fetches what changed in the app, begins with it, and goes back | patch, ui           |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
 | `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |
 | `aratu-dylib`         | the framework as one library, for apps that reload            | aratu                |

@@ -773,6 +773,59 @@ identifier of the app, where both find what was given. Before it goes to a phone
 wants to know that group, and the identifier of the app with `.Widgets` behind, which has a profile of its own:
 `aratu docs sdks`. A widget in Swift is told there too.
 
+## updates
+
+What changed in the code of an app reaches the phones without a store: a text, an error of yours, of a crate or of
+Aratu itself. Each phone fetches only the functions that changed, and has them from the next start of the app on.
+There is nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints what else
+`Cargo.toml` needs:
+
+```sh
+aratu updates key
+```
+
+```toml
+[package.metadata.aratu.updates]
+address = "https://github.com/you/boats/releases/download/updates"
+key = "a4dc1dd47ad3e7729987b28aa1bae1c8785f688c107d8e4a3fa9d1f2751644cc"
+```
+
+`address` is any place that gives out files, such as a release on GitHub. The other half of the key is in `~/.aratu`,
+or where `ARATU_UPDATES_KEY` says. Keep a copy where nobody else sees it: who has it can change what the app does, and
+without it the app in the store takes no update any more.
+
+`aratu build ios --store`, or `android --store`, also leaves a file that ends in `.base` in `target/updates`. **Keep it
+for each version that you publish**, as an update is made from what changed since then. To correct that version,
+change the code, leave the version in `Cargo.toml` as it is, and make one for each system:
+
+```sh
+aratu patch android --share 10
+aratu patch ios --share 10
+gh release upload updates updates/* --clobber
+```
+
+`--base` takes the file of an earlier build. Ten of a hundred phones get this update, and `aratu updates share android
+3 100` gives number 3 to all of them. `aratu updates withdraw android 3` has those who took it go back, and `aratu
+updates list android` tells how it stands. Each changes a file in `updates`, which goes to the address again. An app
+looks there 5 seconds after it opened, and as somebody comes back to it after half an hour.
+
+An app that breaks with an update goes back by itself: after one panic, or two starts that ended within 5 seconds. It
+never takes that one again, and waits for the next.
+
+`--share 0` is an update for nobody but a phone where the app has called `updates::take_early(true)`, as for those who
+work on it. So it can be tried with the app of the store before anybody else has it.
+
+`updates::running()` is the number of the update that the app runs with, for a page that tells its version, and
+`updates::waiting()` that of one that is there from the next start on. `updates::look().await` looks now. An app of
+`cargo` or `aratu run` gets none. In a test `updates::arrive(4)` is one that waits, and `updates::run_with(Some(3))`
+one that runs.
+
+`aratu patch` tells what cannot come this way and needs a version in the store: Java and Swift, permissions, another
+library, and what else is in `AndroidManifest.xml` or `Info.plist`. Pictures of the system for the app, such as its
+icon, and the widgets of an iPhone stay as in the store. The compiler has to be that of the build in the store, and
+the code that changed runs slower than the rest: a loop over all pixels of a photo is better left for the store. What
+an update keeps on the phone has to be of use to the app of the store too, as a phone can go back to that.
+
 ## camera
 
 `open_camera().await` is the camera of the system, for one photo. Android may end the app while that is open, so ask in
