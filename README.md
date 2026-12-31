@@ -314,6 +314,7 @@ small scenes and in the list.
 | `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
 | `aratu-widgets` | what an app shows on the home screen of a phone |
 | `aratu-web` | the web view |
+| `aratu-interpreter` | runs functions that came as data among those of the program |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |
 | `aratu-shell` | windows, input and frame scheduling on each platform |
