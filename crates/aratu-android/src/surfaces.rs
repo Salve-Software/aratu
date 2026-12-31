@@ -191,7 +191,9 @@ impl SurfaceControl {
     /// Creates a surface over the content of a window.
     pub fn over_window(window: &Window, name: &CStr) -> io::Result<Self> {
         // SAFETY: the window is alive, and the name is a C string.
-        Self::new(unsafe { ASurfaceControl_createFromWindow(window.raw(), name.as_ptr()) })
+        Self::new(unsafe {
+            ASurfaceControl_createFromWindow(window.raw_parent_of_others(), name.as_ptr())
+        })
     }
 
     /// Creates a surface that is on no screen until it is put inside of another. Returns `None` before
@@ -250,9 +252,9 @@ impl Drop for SurfaceTransaction {
 }
 
 impl SurfaceTransaction {
-    /// Returns `None` before Android 12, whose surfaces cannot be moved one inside another.
+    /// Returns `None` before Android 13, whose windows take no surfaces of others.
     pub fn new() -> Option<Self> {
-        let placing = placing()?;
+        let placing = placing().filter(|_| timeline_setter().is_some())?;
         // SAFETY: it has no arguments.
         let raw = NonNull::new(unsafe { ASurfaceTransaction_create() })?;
         Some(Self {

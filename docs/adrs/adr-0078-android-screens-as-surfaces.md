@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-31
-**Version:** 1.11
+**Version:** 1.12
 
 ---
 
@@ -134,14 +134,17 @@ fewest bytes, and nothing is written in it. It comes after the first frame, whic
 **The first frame is drawn before there is a window** (version 1.1, ADR-0033). Drawing needs buffers
 only. The surfaces are made when the window comes, which is all that is left to do by then.
 
-`Backend::Vulkan` draws everything with Vulkan, and `Backend::Layers` nothing. Before Android 12 a
-surface cannot be placed inside of another, and Vulkan draws everything too.
+`Backend::Vulkan` draws everything with Vulkan, and `Backend::Layers` nothing. Before Android 13 Vulkan
+draws everything too: on 11 a surface cannot be placed inside of another, and on 12 none goes in a window.
 
-**A window of Android 12 to 14 takes no surfaces** (version 1.11). Since 12 its own surface comes from a queue
-in the app, which the compositor does not know, and until 15 `ASurfaceControl_createFromWindow` returns nothing
-for it. So Vulkan draws, for as long as the window is there. Before this version it handed the screen back to
-the surfaces after two seconds of calm, and **each app closed** at the next touch. No error of the surfaces ends
-an app anymore: Vulkan takes over from them, and keeps the screen.
+**On Android 13 and 14 the surfaces go in one that Java puts in the window** (version 1.12). Since 12 the
+surface of a window comes from a queue in the app, which the compositor does not know, and until 15
+`ASurfaceControl_createFromWindow` returns nothing for it. But a window has a root, and since 13
+`AttachedSurfaceControl` puts a surface of the app in that. `SurfaceParent` has one, and ours are inside of it.
+
+**No error of the surfaces ends an app** (version 1.11). Vulkan takes over from them, and keeps the screen. It
+used to hand the screen back after two seconds of calm also where a window takes no surfaces, and so **each app
+closed** at the next touch on Android 12 to 14.
 
 ## Alternatives Considered
 
@@ -163,6 +166,8 @@ an app anymore: Vulkan takes over from them, and keeps the screen.
   put twenty surfaces together in each frame. Phones have planes for a few.
 - **No buffer in the window, or one of a pixel.** No touches, or surfaces a thousand times too
   large.
+- **A `SurfaceView` as the parent on Android 12**, which has no other way. It is there only after the first layout of
+  the views, and the first frame would wait for it. It was not tried.
 
 ## Consequences
 
@@ -218,8 +223,9 @@ surfaces of an hour before, with 3 repetitions:
 - **The loupe comes about 100 ms after the selection** on the emulator, where Vulkan has to start
   for it.
 - **An app that needed Vulkan once keeps some of its memory:** 7 MB on the emulator, in the driver.
-- **On Android 12 to 14 an app takes what it did before this decision**: the processor time and the memory of the
-  column for Vulkan, and a start that waits for the GPU.
+- **On the emulator of Android 14** the same inbox takes 10 ms of processor time a second with surfaces and 54 with
+  Vulkan, 19.5 and 26.0 MB, and is there after 275 and 445 ms (medians of 5, taking turns). On 11 and 12 an app takes
+  what Vulkan does.
 - **The compositor has more surfaces to put together.** A phone with too few planes for them uses
   the GPU for it. No phone was at hand to measure that. A whole window takes the slow cores of an M4
   0.6 to 2.8 ms to draw (ADR-0077), which is the nearest we have to a cheap phone.

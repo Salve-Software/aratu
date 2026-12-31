@@ -60,8 +60,12 @@ const NATIVES: [NativeMethod; 41] = [
         )
     },
     native_method! { fn memory_low() },
-    native_method! { fn surface_created(surface: android.view.Surface) },
-    native_method! { fn surface_changed(surface: android.view.Surface) },
+    native_method! {
+        fn surface_created(surface: android.view.Surface, parent: android.view.Surface)
+    },
+    native_method! {
+        fn surface_changed(surface: android.view.Surface, parent: android.view.Surface)
+    },
     native_method! { fn surface_redraw_needed() },
     native_method! { fn surface_destroyed() },
     native_method! {
@@ -294,19 +298,21 @@ fn surface_created<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
     surface: JObject<'local>,
+    parent: JObject<'local>,
 ) -> Result<()> {
-    surface_changed(env, app, surface)
+    surface_changed(env, app, surface, parent)
 }
 
 fn surface_changed<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
     surface: JObject<'local>,
+    parent: JObject<'local>,
 ) -> Result<()> {
     let Some(inbox) = inbox_of(env, &app)? else {
         return Ok(());
     };
-    let Some(window) = Window::from_surface(env, &surface) else {
+    let Some(window) = Window::from_surfaces(env, &surface, &parent) else {
         return Ok(());
     };
     if inbox.has_window(&window) {

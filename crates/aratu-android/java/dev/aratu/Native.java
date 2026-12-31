@@ -56,9 +56,9 @@ final class Native {
 
     native void memoryLow();
 
-    native void surfaceCreated(Surface surface);
+    native void surfaceCreated(Surface surface, Surface parent);
 
-    native void surfaceChanged(Surface surface);
+    native void surfaceChanged(Surface surface, Surface parent);
 
     native void surfaceRedrawNeeded();
 
