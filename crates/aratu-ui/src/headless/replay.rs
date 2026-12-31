@@ -73,6 +73,15 @@ fn letters_of(taped: &Taped) -> Option<[PathBuf; 2]> {
     letters.iter().all(|file| file.is_file()).then_some(letters)
 }
 
+fn why_it_looks_other(taped: &Taped) -> &'static str {
+    if taped.letters.is_some() && letters_of(taped).is_none() {
+        "words are wider or narrower, as the letters of its phone are not beside the file. What was touched is \
+         found by what it says"
+    } else {
+        "the screen shows something else"
+    }
+}
+
 // An iPhone tells an app something before it has a window.
 fn has_room(view: &View) -> bool {
     view.width > 0.0 && view.height > 0.0
@@ -315,7 +324,7 @@ impl Replay {
         let is_shown = self.make(call, times);
         let was = moment.digest.filter(|_| is_shown);
         if was.is_some_and(|was| was != digest_of(self.scene())) {
-            self.note_difference("the screen shows something else".into());
+            self.note_difference(why_it_looks_other(&taped).into());
         }
         self.next += 1;
         true

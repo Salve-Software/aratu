@@ -136,6 +136,21 @@ fn each_session_has_the_letters_of_its_own_phone() {
 }
 
 #[test]
+fn letters_that_are_not_beside_the_file_are_told() {
+    let own = a_visit();
+    let end = own.iter().position(|byte| *byte == b'\n').expect("a line");
+    let line =
+        r#"{"aratu_session":1,"letters":["letters/A.ttf","letters/B.ttf"],"system":"android"}"#;
+    let sent = [line.as_bytes(), &own[end..]].concat();
+    let why = |tape: &[u8]| {
+        let replay = played(tape, next_version);
+        replay.difference().expect("another screen").why.clone()
+    };
+    assert!(why(&sent).contains("the letters of its phone are not beside"));
+    assert_eq!(why(&own), "the screen shows something else");
+}
+
+#[test]
 fn what_is_no_session_is_told() {
     let error = |tape: &[u8]| Replay::of(tape, shop_app).err().unwrap_or_default();
     assert!(error(b"").contains("no session"));
