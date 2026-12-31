@@ -103,5 +103,7 @@ root is made before the old one is gone:
   app, and hand it on with `provide`.
 - That goes for a library in C as well, if it is linked into the crate. SQLite is on Android, and two copies of it
   [do not know of each other's locks](https://www.sqlite.org/howtocorrupt.html#multiple_copies_of_sqlite_linked_into_the_same_application).
-  With `journal_mode = WAL` the rows that one version wrote were gone in the next. With `DELETE`, where
-  `cfg!(debug_assertions)`, they stay. An app that is shipped has one copy, and `WAL` is right there.
+  With `journal_mode = WAL` the rows that one version wrote were gone in the next. With `DELETE` they stay, but the
+  file breaks if both versions write at the same time, as while the old one has work left. So where
+  `cfg!(debug_assertions)`, take `DELETE` and turns: a lock of a file (`flock`) around each piece of work. An app that
+  is shipped has one copy, and `WAL` is right there.
