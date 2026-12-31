@@ -1,0 +1,15 @@
+[package]
+name = "aratu-interpreter"
+description = "Runs functions of ARM64 that came as data, among those of the program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+object = { version = "0.41", default-features = false, features = ["elf", "macho", "read_core", "std"] }
+
+[lints]
+workspace = true
