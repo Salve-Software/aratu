@@ -17,7 +17,9 @@ build the framework, and that is done when you begin to write.
    `tests`, have every function that there is, with what it does and what to know first. The screens,
    such as `rows`, `form`, `server` and `chart`, are code to begin from: print those that are like
    what you have to make.
-3. `aratu docs <word>` prints what there is about a word, as in `aratu docs keyboard`.
+3. `aratu docs <word>` prints what there is about a word, as in `aratu docs keyboard`. For several names,
+   `aratu docs persisted menu_item toast`, it prints how each is called and what it returns, which is
+   quicker than to look for them in the sources.
 
 ## What is where
 
