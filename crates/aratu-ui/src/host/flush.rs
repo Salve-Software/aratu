@@ -378,7 +378,7 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         return 0;
     }
     set_display_scale(scale);
-    publish_signals();
+    publish_signals(false);
     if is_baked() && read(|host| host.moves_panes(width, height, scale)) {
         unbake();
         with(|host| host.motions.skip_frames = SETTLE_FRAMES);
@@ -442,7 +442,7 @@ fn changes_late(scene: &mut Scene) -> bool {
         refresh_keys();
         start_animations() || start_flights(scene) || retry_tracks()
     };
-    has_started || publish_signals() || tell_sight(scene)
+    has_started || publish_signals(true) || tell_sight(scene)
 }
 
 // Returns whether something is not where it was placed.
