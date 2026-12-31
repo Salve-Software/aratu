@@ -17,24 +17,24 @@ pub(super) fn functions() -> &'static BTreeMap<u64, usize> {
     FUNCTIONS.get_or_init(|| {
         let file = fs::read(env::current_exe().expect("this program")).expect("its file");
         let object = object::File::parse(&*file).expect("a program");
-        let code = object
-            .sections()
-            .find(|section| section.kind() == SectionKind::Text)
-            .expect("its code");
+        let is_known = |symbol: &object::Symbol<'_, '_>| {
+            let name = symbol.name().unwrap_or_default();
+            name.trim_start_matches('_') == PLACE_IN_CODE
+        };
+        let known = object.symbols().find(is_known);
+        let known = known.expect("a place in the code").address();
+        let has_it = |section: &object::Section<'_, '_>| {
+            let is_inside =
+                (section.address()..section.address() + section.size()).contains(&known);
+            section.kind() == SectionKind::Text && is_inside
+        };
+        let code = object.sections().find(has_it).expect("its code");
         let (from, to) = (code.address(), code.address() + code.size());
         let inside = object.symbols().filter(ObjectSymbol::is_definition);
         let starts: BTreeSet<u64> = inside
             .filter_map(|symbol| Some(symbol.address()).filter(|at| (from..to).contains(at)))
             .collect();
-        let is_known = |symbol: &object::Symbol<'_, '_>| {
-            let name = symbol.name().unwrap_or_default();
-            name.trim_start_matches('_') == PLACE_IN_CODE
-        };
-        let known = object
-            .symbols()
-            .find(is_known)
-            .expect("a place in the code");
-        let slide = place_in_code().wrapping_sub(known.address());
+        let slide = place_in_code().wrapping_sub(known);
         let ends = starts.iter().skip(1).copied().chain([to]);
         let sizes = starts
             .iter()
