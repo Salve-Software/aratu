@@ -1,5 +1,7 @@
 //! How days and numbers are written in the language and region of the user, or in those of a tag.
 
+use std::ffi::CStr;
+
 use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
 use jni::{Env, jni_sig, jni_str};
 
@@ -22,15 +24,18 @@ pub fn tags_of_user() -> Option<Vec<String>> {
 }
 
 /// Returns the name of the time zone of the user, from where the C library has it too.
-#[expect(unsafe_code, reason = "the C library has the properties of the system")]
 pub fn time_zone() -> Option<String> {
-    let mut name = [0_u8; libc::PROP_VALUE_MAX as usize];
-    let property = c"persist.sys.timezone";
+    property(c"persist.sys.timezone")
+}
+
+/// Returns a property of the system, such as `ro.build.version.release`.
+#[expect(unsafe_code, reason = "the C library has the properties of the system")]
+pub fn property(name: &CStr) -> Option<String> {
+    let mut value = [0_u8; libc::PROP_VALUE_MAX as usize];
     // SAFETY: both texts are valid during the call, and no property is longer than the second one.
-    let length =
-        unsafe { libc::__system_property_get(property.as_ptr(), name.as_mut_ptr().cast()) };
-    let name = name.get(..usize::try_from(length).ok()?)?;
-    (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
+    let length = unsafe { libc::__system_property_get(name.as_ptr(), value.as_mut_ptr().cast()) };
+    let value = value.get(..usize::try_from(length).ok()?)?;
+    (!value.is_empty()).then(|| String::from_utf8_lossy(value).into_owned())
 }
 
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where
