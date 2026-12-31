@@ -171,7 +171,7 @@ final class NativeViewRoot extends FrameLayout {
             postDelayed(takeFocus, HOLD_MILLIS);
         } else if (action == MotionEvent.ACTION_UP && !isForApp) {
             takeFocus();
-            if (takesFocus && !hasWindowFocus()) {
+            if (takesFocus && !hasWindowFocus() && !KeyboardOfView.IS_NEEDED) {
                 holdTouches(FOCUS_TIMEOUT_MILLIS);
             }
         }

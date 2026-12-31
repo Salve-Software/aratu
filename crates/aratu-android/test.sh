@@ -71,7 +71,7 @@ fi
 drive form TextMenuTest KeysTest LifeTest
 drive samples LottieTest
 drive samples BoardTest
-drive views TouchTest MenuTest
+drive views TouchTest MenuTest FieldTest
 drive shopping WidgetTest
 
 # The same apps in an activity that is not of Aratu, on the main thread or on one of their own.
@@ -97,6 +97,6 @@ for on_main_thread in true false; do
     host "$on_main_thread" mail BackKeyTest AccessibilityTest
     host "$on_main_thread" form KeysTest LifeTest
     host "$on_main_thread" notes AnswerTest TogetherTest
-    host "$on_main_thread" views TouchTest MenuTest
+    host "$on_main_thread" views TouchTest MenuTest FieldTest
     host "$on_main_thread" components AppearanceTest
 done
