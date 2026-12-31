@@ -149,6 +149,9 @@ impl Stack {
                 }
                 if let Some(holder) = layer.holder_mut() {
                     let before = holder.place_in_stack();
+                    if before.is_none() {
+                        holder.set_level(0);
+                    }
                     let put = pile.put(holder.outermost(), before, *place);
                     holder.set_place_in_stack(Some(put));
                 }
