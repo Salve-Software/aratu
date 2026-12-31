@@ -6,6 +6,7 @@ use std::{fmt, ptr};
 
 use aratu_interpreter::{self as interpreter, Place, Program};
 
+use crate::build::build_of;
 use crate::patch::{Data, OfSystem, Patch, To};
 
 #[cfg(target_vendor = "apple")]
@@ -29,6 +30,8 @@ pub struct Loaded {
 /// Why a patch does not become a part of the program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
+    /// It is for another build of the program.
+    OtherBuild,
     Code(interpreter::Refused),
     /// The system has nothing with this name.
     Missing(String),
@@ -37,6 +40,7 @@ pub enum Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::OtherBuild => write!(f, "the patch is for another build of the app"),
             Self::Code(refused) => write!(f, "{refused}"),
             Self::Missing(name) => write!(f, "the system has no {name}"),
         }
@@ -70,10 +74,14 @@ impl Data {
 }
 
 impl Patch {
-    /// Makes the patch a part of the program that begins at `program`. That is of the build that the patch is for, and
-    /// has run none of the functions in it.
+    /// Makes the patch a part of the program that begins at `program`. That is this very one, and has run none of the
+    /// functions of the patch.
     #[doc(hidden)]
     pub unsafe fn load(&self, program: *const u8) -> Result<Loaded, Refused> {
+        // SAFETY: the caller promises that the program is there.
+        if unsafe { build_of(program) } != Some(&self.build) {
+            return Err(Refused::OtherBuild);
+        }
         let libraries = self.libraries.iter().map(|name| open(name));
         let mut places = vec![EVERYWHERE];
         places.extend(libraries.collect::<Result<Vec<_>, _>>()?);

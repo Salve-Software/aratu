@@ -101,6 +101,8 @@ fn write_project(folder: &Path) {
         fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
         fs::write(file, content).expect("a file");
     }
+    let versions = own.join("../../Cargo.lock");
+    fs::copy(versions, folder.join("Cargo.lock")).expect("the versions of all packages");
     let done = Command::new("chmod").arg("755").arg(&linker).status();
     assert!(done.is_ok_and(|status| status.success()));
 }

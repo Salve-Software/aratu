@@ -7,6 +7,8 @@ pub use aratu_interpreter::Way;
 /// What changed in a program, for one build of it alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Patch {
+    /// A later one has a larger number.
+    pub number: u32,
     /// What the linker calls that build.
     pub build: Vec<u8>,
     pub roots: Vec<Root>,

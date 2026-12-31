@@ -352,6 +352,7 @@ impl<'a, 'b> Packer<'a, 'b> {
                 .filter(|atom| atom.kind == Kind::Code)
                 .count(),
             patch: Patch {
+                number: 0,
                 build: store.build.clone(),
                 roots,
                 functions: self.functions,

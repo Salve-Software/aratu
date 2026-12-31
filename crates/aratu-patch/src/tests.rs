@@ -62,7 +62,9 @@ fn what_did_not_change_needs_no_patch() {
 
 #[test]
 fn a_patch_is_written_and_read_the_same() {
-    let [store, now, _] = builds();
+    let [store, now, with_a_text] = builds();
     let patch = patch_from(store, now).expect("a patch").patch;
     assert_eq!(Patch::from_bytes(&patch.to_bytes()), Ok(patch));
+    let small = patch_from(store, with_a_text).expect("a patch").patch;
+    aratu_damage::read_damaged(&small.to_bytes(), |copy| drop(Patch::from_bytes(copy)));
 }

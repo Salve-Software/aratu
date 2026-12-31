@@ -9,6 +9,7 @@ const PLACES: u64 = 4;
 impl Patch {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Writer(KIND.to_vec());
+        out.number(self.number.into());
         out.bytes(&self.build);
         out.all(&self.libraries, |out, name| out.bytes(name.as_bytes()));
         out.all(&self.of_system, |out, one| {
@@ -38,6 +39,7 @@ impl Patch {
         if read.take(KIND.len())? != KIND {
             return Err(Damaged);
         }
+        let number = read.small()?;
         let build = read.bytes()?.to_vec();
         let libraries = read.all(Reader::text)?;
         let of_system = read.all(|read| {
@@ -67,6 +69,7 @@ impl Patch {
             })
         })?;
         let patch = Self {
+            number,
             build,
             roots,
             functions,
