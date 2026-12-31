@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -39,7 +39,8 @@ once, with registers of its own, so a result has the same bits. Those with a num
 are done one lane at a time.
 
 **What is not known is refused**, before anything runs. The tests give each instruction of their own program, and each
-one for vectors that the assembler knows, to the processor and to the interpreter, with the same registers.
+one for vectors that the assembler knows, to the processor and to the interpreter, with the same registers. And
+`scripts/as_data.py` runs the tests of other crates with every one of their functions as data.
 
 ## Alternatives Considered
 
@@ -55,6 +56,9 @@ one for vectors that the assembler knows, to the processor and to the interprete
   treat what is no number as the processor does.
 
 ## Consequences
+
+All of the 1,853 tests of `aratu-ui` that end do so with each of its 15,758 functions as data, too, in 57 s instead of
+30. The other 57 panic by themselves.
 
 Measured on an M4 with the example `mail`, built as for a store, with all of its code optimized as one:
 

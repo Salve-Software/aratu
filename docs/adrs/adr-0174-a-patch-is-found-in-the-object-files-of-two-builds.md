@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -38,8 +38,12 @@ put variables next to each other to reach them by one address. One more function
 for Android this costs 136 bytes.
 
 **Everything else is that of the program**: functions and variables by the address that the linker gave them, and
-constants wherever the program has the same bytes. A function that only leads to others is in the patch without its
-instructions, as the program has those too.
+constants wherever the program has the same bytes.
+
+**Instructions that the program has are not in the patch.** Most of a function that changed is as it was, and one that
+only leads to others is so as a whole. So a function is told in pieces: its new instructions, and where the program has
+the others, in whichever of its functions. The linker has written addresses into those. The patch has an address only
+where it has to be another one. Version 1.0 had each function as a whole.
 
 **A patch is always for the build in the store**, and never for the patch before. A phone that missed three of them
 takes one. The number that a linker gives to each build is in the patch, and another build refuses it.
@@ -62,6 +66,8 @@ the list that says which patches there are. It has a time, for nobody to show an
 - **Writing the address of the new function over that of the old one**, in the tables of the program. Fewer functions
   would be data. Those pages are locked once the program is loaded, and whether an iPhone lets an app open them again
   is up to the next system.
+- **Each changed function as a whole.** A correction in `aratu-ui` that is 9 KB now was 179 KB then, and the app had
+  almost all of it.
 - **Comparing sources**, and compiling only what changed. It would be quicker to make. It is wrong where one function
   is in another.
 
@@ -70,9 +76,8 @@ the list that says which patches there are. It has a time, for nobody to show an
 Measured with the example `mail`, and with a sample that the tests build:
 
 - Two builds are compared in 50 ms.
-- Another text changes 1 of 1,487 functions of the sample, and 2 are in the patch, which has 5 KB. In `mail` for
-  Android, another text or one more button changes 1 of 6,296, and 9 are in the patch: 35 KB packed. A correction in
-  `aratu-ui` changes 35, with 148 in it: 179 KB.
+- In `mail` for Android, another text changes 1 of 6,296 functions, and 9 are in the patch, which has 1 KB as it is
+  fetched. One more button is 4 KB. A correction in `aratu-ui` changes 35, with 148 in the patch: 9 KB.
 - The sample with other functions, types, tables, closures, variables, values of threads and parts of the standard
   library that it never had shows the same with a patch as when it is built anew, on a Mac and on Android 17.
 - It needs a build with all crates as one (`lto = "fat"`, one unit), as `aratu new` sets it, and the same compiler as
@@ -87,6 +92,10 @@ Measured with the example `mail`, and with a sample that the tests build:
   with the kernel's binary code after applying the patch (post)", since these differences "already express what we
   actually care about". From here comes that object files are compared, with every function in a section of its own. It
   puts a jump into the old function, which an app cannot do.
+- [Courgette](https://www.chromium.org/developers/design-documents/software-updates-courgette/) of Chromium makes
+  updates small, although "even a small source code change causes a disproportional number of byte level changes": it
+  "uses a primitive disassembler to find the internal pointers" and leaves them out of the comparison. From here comes
+  that instructions are compared without their addresses. It makes a whole program of that again, which here nobody may.
 - [kpatch](https://github.com/dynup/kpatch) does the same with `create-diff-object`. Of variables it says that "patches
   which modify statically allocated data are not directly supported". Here they are, since all that leads to one comes
   along.
@@ -98,4 +107,5 @@ Measured with the example `mail`, and with a sample that the tests build:
 ## References
 
 - [ADR-0173](adr-0173-what-changed-in-an-app-comes-as-data.md), what runs them
-- `crates/aratu-patch/src/make/compare.rs`, `crates/aratu-patch/src/make/pack.rs`, `crates/aratu-patch/src/tests.rs`
+- `crates/aratu-patch/src/make/compare.rs`, `crates/aratu-patch/src/make/words.rs`,
+  `crates/aratu-patch/src/make/linked.rs`, `crates/aratu-patch/src/make/pack.rs`, `crates/aratu-patch/src/tests.rs`

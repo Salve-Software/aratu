@@ -1969,8 +1969,8 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## updates: What changed in the code of the app, without a store, in `aratu::updates`, with the feature `updates`
 
 What changed in the code of an app reaches the phones without a store: a text, an error of yours, of a crate or of
-Aratu itself. Each phone fetches only the functions that changed, and has them from the next start of the app on.
-There is nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints what else
+Aratu itself. Each phone fetches a few KB with what changed, and has it from the next start of the app on. There is
+nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints what else
 `Cargo.toml` needs:
 
 ```sh
