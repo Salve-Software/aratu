@@ -124,6 +124,8 @@ enum Command {
             help = "How many of a hundred apps take it"
         )]
         share: u32,
+        #[arg(long, help = "Make it without running the tests of the app first")]
+        no_tests: bool,
     },
     #[command(about = "Has a key for the updates of the app, and says who takes which of them")]
     Updates {
@@ -364,9 +366,14 @@ fn execute(command: Command) -> Result<()> {
             platform,
             asked,
             share,
+            no_tests,
         } => {
             let project = Project::load(asked.package.as_deref())?;
-            updates::patch::make_update(&project, &asked.asked(platform), share)
+            let given = updates::patch::Given {
+                share,
+                is_tested: !no_tests,
+            };
+            updates::patch::make_update(&project, &asked.asked(platform), given)
         }
         Command::Updates { what } => execute_for_updates(&what),
         Command::Push {

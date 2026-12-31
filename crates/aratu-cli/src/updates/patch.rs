@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use aratu_patch::make::{Entrances, Made, exports_of, make};
@@ -30,6 +31,9 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     let base = Base::find(project, asked.platform, asked.base)?;
     base.check(project)?;
     let mut folder = Folder::open(project, settings, asked.folder, base.number()?)?;
+    if given.is_tested {
+        test(project)?;
+    }
     let kind = Kind {
         platform: asked.platform,
         to: base.destination(),
@@ -46,7 +50,9 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
         status("Nothing", "changed in the code of the app");
         return Ok(());
     }
-    let (number, size) = folder.add(made.patch, share)?;
+    let told = "parts of the app, which does the same with the update as the new build";
+    status("Proved", format!("{} {told}", made.proven));
+    let (number, size) = folder.add(made.patch, given.share)?;
     keep_symbols(project, &base, &place, number)?;
     let told = format!(
         "{changed} of {} functions, and {} lead to them: {} KB",
@@ -55,6 +61,18 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
         size.div_ceil(1024)
     );
     status("Changed", told);
+    Ok(())
+}
+
+fn test(project: &Project) -> Result<()> {
+    status("Testing", &project.package);
+    let mut cargo = Command::new("cargo");
+    cargo.args(["test", "--package", &project.package]);
+    let done = cargo.status().context("cannot run `cargo test`")?;
+    ensure!(
+        done.success(),
+        "the tests of the app do not pass, so nobody gets this update. `--no-tests` makes it without them"
+    );
     Ok(())
 }
 
