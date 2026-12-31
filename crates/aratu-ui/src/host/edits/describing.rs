@@ -93,7 +93,7 @@ impl Host {
         let words = words.map(|new| self.swap_words(node, new));
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
-        self.keep_padding_as_said(node, element);
+        self.settle_padding(node, element);
         self.lie_as_said(node, element);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
         let has_box = self.read_own_again(node, element, field);
@@ -217,7 +217,7 @@ impl Host {
         }
         let rules = element.take_rules();
         self.set_node_layout(self.node_ref(node), element.layout, rules);
-        self.keep_padding_as_said(node, element);
+        self.settle_padding(node, element);
         self.lie_as_said(node, element);
         if let Some(words) = words {
             if let Some(before) = self.nodes.tree.first_child(node) {

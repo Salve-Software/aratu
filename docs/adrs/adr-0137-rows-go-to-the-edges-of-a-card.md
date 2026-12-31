@@ -49,8 +49,12 @@ jumped by 16 points as a bar with the progress of a download came under it.
 
 The padding of a row in such a column grows as that of one in the column around, also in a `show` or an
 `each` of it (version 1.2). The column knows that padding only once it is put in another, so the rows that
-it has by then grow at that moment, and the others as they are made. Before that the words of a row in the
+it has by then wait for it, and the others read it as they are made. Before that the words of a row in the
 column of a helper began at the edge of the screen.
+
+The column around says its padding once all of it is described, so one that is set after its children counts
+too. By then it is also known whether its rows cover that padding at all: a column that is reversed, that
+wraps, or whose padding follows a signal keeps them in it, and they do not get it twice.
 
 **A padding that follows a signal is not covered.** It is the notch or the status bar of a phone, and what is
 under those cannot be read. What scrolls keeps the padding above and under its content in any case.

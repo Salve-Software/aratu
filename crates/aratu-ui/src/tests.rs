@@ -78,6 +78,7 @@ mod resumable;
 mod rich;
 mod row_anchor;
 mod rows;
+mod rows_in_columns;
 mod screen;
 mod scroll;
 mod scroll_to;

@@ -83,6 +83,7 @@ impl SidesLater {
 }
 
 // What a column has for its rows, also for those that come later.
+#[derive(Clone)]
 struct ForRows {
     sides: [f32; 2],
     later: Option<Rc<SidesLater>>,
@@ -95,24 +96,37 @@ pub(super) enum RowsThatWait {
 }
 
 impl ForRows {
-    fn fit_now_or_when_shown(self, child: &mut Element) {
-        if let Some(show) = &mut child.show {
-            let build = Rc::clone(&show.build);
-            show.build = Rc::new(move || {
-                let mut child = build();
-                self.fit(&mut child);
-                child
-            });
-        } else {
-            self.fit(child);
-        }
-    }
-
     fn sides(&self) -> [f32; 2] {
         self.later.as_ref().map_or(self.sides, |later| later.get())
     }
 
     fn fit(&self, child: &mut Element) {
+        if child.show.is_some() {
+            self.fit_once_shown(child);
+        } else {
+            self.fit_now(child);
+        }
+    }
+
+    fn fit_once_shown(&self, child: &mut Element) {
+        let around = if child.lies_as_children() {
+            Some(self.clone())
+        } else {
+            child.for_rows()
+        };
+        if let Some(around) = around
+            && let Some(show) = &mut child.show
+        {
+            let build = Rc::clone(&show.build);
+            show.build = Rc::new(move || {
+                let mut child = build();
+                around.fit(&mut child);
+                child
+            });
+        }
+    }
+
+    fn fit_now(&self, child: &mut Element) {
         let kind = child.edges.kind;
         let least_sides = self.sides();
         if matches!(kind, Kind::ToEdges | Kind::Row) && child.has_fixed_padding() {
@@ -217,13 +231,19 @@ impl Element {
         rare.is_some_and(|rare| rare.sides_follow || rare.padding.is_some() && !scrolls)
     }
 
+    pub(crate) fn joins_as_children(&self) -> bool {
+        let rare = self.rare_layout.as_ref();
+        self.edges.go_by_children()
+            && self.shows_only_children()
+            && rare.is_none_or(|rare| !rare.width_follows)
+    }
+
     // A column with no padding of its own lies as what it shows, so its rows cover the padding of the
     // column around it (ADR-0137).
     fn lies_as_children(&self) -> bool {
-        self.edges.go_by_children()
-            && self.shows_only_children()
+        self.joins_as_children()
+            && self.lets_rows_cover()
             && self.has_fixed_padding()
-            && self.lies_in_a_column()
             && Side::PADDINGS
                 .iter()
                 .all(|side| self.layout.length(*side) == Length::Points(0.0))
@@ -231,33 +251,40 @@ impl Element {
             && self.layout.length(Side::Width) == Length::Auto
     }
 
-    fn lies_in_a_column(&self) -> bool {
+    fn lets_rows_cover(&self) -> bool {
         let style = &self.layout;
-        style.direction == Axis::Vertical && !style.wraps && !style.reversed
+        let is_column = style.direction == Axis::Vertical && !style.wraps && !style.reversed;
+        is_column && !self.keeps_padding()
     }
 
     #[cold]
     pub(super) fn fit_row(&mut self, child: &mut Self) -> Option<RowsThatWait> {
         self.edges.follow_children();
-        let Some(mut around) = self.for_rows() else {
-            return self.wait_for_sides(child);
-        };
-        if around.line.is_some() && self.children.end_in_no_row() {
-            around.line = None;
+        if child.show.is_none()
+            && !child.lies_as_children()
+            && let Some(mut around) = self.for_rows()
+        {
+            around.line = around.line.filter(|_| !self.children.end_in_no_row());
+            around.fit(child);
+            if around.sides != [0.0; 2] {
+                return None;
+            }
         }
-        around.fit_now_or_when_shown(child);
-        None
+        self.wait_for_sides(child)
     }
 
     fn wait_for_sides(&mut self, child: &mut Self) -> Option<RowsThatWait> {
-        if !self.has_fixed_padding() || self.layout.direction != Axis::Vertical {
+        if !self.lets_rows_cover() {
             return None;
-        }
-        if child.show.is_some() || child.lies_as_children() && child.waits_for_sides() {
-            self.later_rows().fit_now_or_when_shown(child);
         }
         if child.show.is_some() {
+            let mut around = self.later_rows();
+            around.line = around.line.filter(|_| !self.children.end_in_no_row());
+            around.fit(child);
             return None;
+        }
+        if child.lies_as_children() && child.waits_for_sides() {
+            self.later_rows().fit(child);
         }
         if matches!(child.edges.kind, Kind::ToEdges | Kind::Row) && child.has_fixed_padding() {
             return Some(RowsThatWait::Itself);
@@ -283,7 +310,7 @@ impl Element {
         ForRows {
             sides: [0.0; 2],
             later: Some(self.sides_later()),
-            line: None,
+            line: self.edges.divides_rows.then(|| self.color_of_lines()),
         }
     }
 
@@ -292,10 +319,7 @@ impl Element {
         child: impl Fn(T) -> Self + 'static,
     ) -> impl Fn(T) -> Self + 'static {
         self.edges.follow_children();
-        let around = self.for_rows().or_else(|| {
-            let may_wait = self.has_fixed_padding() && self.layout.direction == Axis::Vertical;
-            may_wait.then(|| self.later_rows())
-        });
+        let around = self.lets_rows_cover().then(|| self.later_rows());
         move |item| {
             let mut child = child(item);
             if let Some(around) = &around {
@@ -303,6 +327,23 @@ impl Element {
             }
             child
         }
+    }
+
+    // A padding may be set after the children, so it counts once all of the column is said.
+    pub(crate) fn take_rows_to_raise(&mut self) -> Option<(Vec<u32>, [f32; 2])> {
+        let sides = self.side_padding();
+        if sides == [0.0; 2] || !self.lets_rows_cover() {
+            return None;
+        }
+        let rare = self.rare_layout.as_mut()?;
+        if let Some(later) = &rare.sides_later {
+            later.sides.set(sides);
+        }
+        Some((std::mem::take(&mut rare.rows_later), sides))
+    }
+
+    fn side_padding(&self) -> [f32; 2] {
+        [Side::PaddingLeft, Side::PaddingRight].map(|side| self.points(side))
     }
 
     fn waits_for_sides(&self) -> bool {
@@ -316,9 +357,9 @@ impl Element {
 
     #[inline]
     fn for_rows(&mut self) -> Option<ForRows> {
-        let sides = [Side::PaddingLeft, Side::PaddingRight].map(|side| self.points(side));
+        let sides = self.side_padding();
         let divides_rows = self.edges.divides_rows;
-        if !divides_rows && sides == [0.0; 2] || self.layout.direction != Axis::Vertical {
+        if !divides_rows && sides == [0.0; 2] || !self.lets_rows_cover() {
             return None;
         }
         let line = divides_rows.then(|| self.color_of_lines());
