@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -102,9 +103,9 @@ public final class MediaTest extends ServicesTest {
         SystemClock.sleep(OUT_OF_SIGHT_MILLIS);
         check("it goes on out of sight", audio.isMusicActive());
         check("in a service in the foreground", service().contains("isForeground=true"));
-        shell("cmd media_session dispatch pause");
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE);
         await("the button of headphones pauses it", () -> !audio.isMusicActive());
-        shell("cmd media_session dispatch play");
+        press(KeyEvent.KEYCODE_MEDIA_PLAY);
         await("the button plays it again", audio::isMusicActive);
     }
 
