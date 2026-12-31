@@ -29,6 +29,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Scanner;
 
 /** Uses any app as a person does, by commands of one line over a socket, and tells what is on the screen. */
 public final class Hand extends Instrumentation {
@@ -251,9 +252,10 @@ public final class Hand extends Instrumentation {
         return "ok";
     }
 
-    private String shell(String command) throws java.io.IOException {
-        try (InputStream said = new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))) {
-            return new String(said.readAllBytes(), StandardCharsets.UTF_8);
+    private String shell(String command) {
+        InputStream said = new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command));
+        try (Scanner reader = new Scanner(said, "UTF-8").useDelimiter("\\A")) {
+            return reader.hasNext() ? reader.next() : "";
         }
     }
 

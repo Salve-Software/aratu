@@ -7,11 +7,14 @@ import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 
+import java.util.function.Supplier;
+
 /** Scrolls the page of the `browser` example, and opens one that does not load. */
 public final class PageTest extends BrowserTest {
     private static final String WAY_UP = "Scroll to the top";
     private static final String LAST_LINK = "Back to the top";
     private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
+    private static final String NAME = "Heron";
     private static final int TIMES_OPENED = 2;
     private static final int LEAST_HEIGHT = 500;
     private static final int MARGIN = 20;
@@ -23,8 +26,10 @@ public final class PageTest extends BrowserTest {
             waitFor("the page to fill its place", () -> isInPlace(page()) ? page() : null);
             Rect title = boundsOf(waitFor("its title", () -> findText("The mangrove")));
             check("it is not enlarged: " + toPoints(title.left), title.left < toPixels(MARGIN + 4));
+            SystemClock.sleep(SETTLING_MILLIS);
+            check("it is at its top", findText(WAY_UP) == null);
         }
-        testBack();
+        PlainKeyboard.during(this, this::testBack);
         waitFor("all of the page", () -> findText(LAST_LINK));
         waitFor("no way up at the top", () -> findText(WAY_UP) == null ? page() : null);
         waitFor("the way up", () -> {
@@ -49,8 +54,12 @@ public final class PageTest extends BrowserTest {
     private void testBack() {
         readAllWindows();
         AccessibilityNodeInfo address = field(false);
-        tapInPage(() -> findFirst(node -> node.isEditable() && !node.equals(address)));
+        Supplier<AccessibilityNodeInfo> field = () ->
+                findFirst(node -> node.isEditable() && !node.equals(address));
+        tapInPage(field);
         waitFor("the keyboard", () -> keyboard() == null ? null : page());
+        PlainKeyboard.write(NAME);
+        waitFor("what is typed", () -> textOf(field.get()).equals(NAME) ? page() : null);
         press(KeyEvent.KEYCODE_BACK);
         waitFor("no keyboard", () -> keyboard() == null ? page() : null);
         check("back hides the keyboard of a page", true);

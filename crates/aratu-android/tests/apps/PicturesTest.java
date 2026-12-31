@@ -5,6 +5,7 @@ import android.content.ClipboardManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Build;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -62,11 +63,13 @@ public final class PicturesTest extends ServicesTest {
         open("Save a ticket");
         waitFor("word of it", () -> findText("Among your photos"));
         String where = " --where owner_package_name='" + app + "'";
-        String photos = shell("content query --uri " + PHOTOS
-                + " --projection relative_path:width:_display_name" + where);
+        boolean isMeasured = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+        String photos = shell("content query --uri " + PHOTOS + " --projection relative_path:"
+                + (isMeasured ? "width:" : "") + "_display_name" + where);
         shell("content delete --uri " + PHOTOS + where);
-        checkEquals("the photos of the user", "Row: 0 relative_path=Pictures/Aratu Services/, width="
-                + toPixels(POINTS_WIDE) + ", _display_name=Ticket.png", photos.trim());
+        String width = isMeasured ? "width=" + toPixels(POINTS_WIDE) + ", " : "";
+        checkEquals("the photos of the user", "Row: 0 relative_path=Pictures/Aratu Services/, "
+                + width + "_display_name=Ticket.png", photos.trim());
     }
 
     private void share() {

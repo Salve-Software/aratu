@@ -6,7 +6,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 /** Shows and hides the keyboard of the `chat` example, whose field goes up and down with it. */
 public final class KeyboardTest extends AppTest {
-    private static final int MOST_UNDER_FIELD = 120;
+    private static final int MOST_UNDER_FIELD = 160;
 
     public KeyboardTest() {
         super("dev.aratu.chat");

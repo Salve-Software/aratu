@@ -3,6 +3,7 @@ package dev.aratu.tests;
 import android.app.UiAutomation;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -41,7 +42,8 @@ public final class TouchTest extends AppTest {
                 shell("dumpsys activity " + app).contains(UNHELD_POINTERS));
         testWheel();
         waitFor("the pages", this::lineOfLongPage);
-        for (boolean isDirect : new boolean[] {false, true}) {
+        boolean mayBeDirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+        for (boolean isDirect : mayBeDirect ? new boolean[] {false, true} : new boolean[] {false}) {
             this.isDirect = isDirect;
             check(isDirect ? "touches go straight to the views" : "touches are passed on", true);
             if (isDirect) {

@@ -2,7 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.3 (2026-12-26: menus, the back key, the wheel and the first size of views on Android)
+**Version:** 1.4 (2026-12-26: menus, the back key, the wheel and the first size of views on Android;
+2026-12-31: the keyboard on Android 11)
 
 ---
 
@@ -55,6 +56,16 @@ Android a native view gets the focus if it takes it in touch mode, and only at t
 While a field of the app is edited, touches are passed on by the app: the system would give the
 focus to any window that is touched. The keyboard obeys only the window that asked for it, so the
 back key hides that of a native view through the view.
+
+**On Android 11 the surface of a view stands in for it** (version 1.4). The window of a view gets the
+focus of the system since Android 12. Before that the surface keeps it, in the window of the activity, and
+the view asks for the keyboard in vain: a field of a web page had its caret and no keyboard. So the surface
+says that it speaks for the view (`checkInputConnectionProxy`), hands the field of the view to the keyboard,
+and shows and hides it when the view asks. The system does not say which call it is about, so that is told
+by the stack, as for a popup. Keys go on to the view, and a tap does not wait there for a focus that never
+comes, which took 0.4 seconds each time. `KeyboardOfView` has all of it, and does nothing from Android 12 on.
+Nor does that window know of touches there, and it gave the focus to its view as it came: a page that had
+been loaded by then went on to its last link. So no view gets the focus by itself.
 
 **The back key of Android gets to the app also while a native view has the focus.** The system
 passes it on from the window of the view since Android 15, and before that `BackOfView` does.

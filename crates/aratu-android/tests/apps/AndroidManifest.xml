@@ -49,12 +49,27 @@
                 <action android:name="android.service.autofill.AutofillService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".PlainKeyboard"
+            android:exported="true"
+            android:label="A plain keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/plain_keyboard" />
+        </service>
     </application>
     <instrumentation
         android:name=".ActionsTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".AccessibilityTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".FieldTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".MenuTest"

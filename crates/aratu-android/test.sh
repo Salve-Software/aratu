@@ -25,7 +25,9 @@ in_app="$(sh "$root/scripts/apk.sh" "$out/InApp.apk" "$here/examples/in_app/Andr
     "$here/java" "$root/target/$target/release/examples/libin_app.so")"
 "$adb" install -r "$in_app" >/dev/null
 "$adb" logcat -c
-"$adb" shell am start -W -n dev.aratu.inapp/dev.aratu.AratuActivity >/dev/null
+# Before Android 13 an app has no folder for temporary files unless it is told one.
+"$adb" shell am start -W -n dev.aratu.inapp/dev.aratu.AratuActivity \
+    --esa aratu.environment TMPDIR=/data/data/dev.aratu.inapp/cache >/dev/null
 output=""
 for _ in $(seq 60); do
     output="$("$adb" logcat -d -v raw -s RustStdoutStderr)"
@@ -71,7 +73,7 @@ fi
 drive form TextMenuTest KeysTest LifeTest
 drive samples LottieTest
 drive samples BoardTest
-drive views TouchTest MenuTest
+drive views TouchTest MenuTest FieldTest
 drive shopping WidgetTest
 
 # The same apps in an activity that is not of Aratu, on the main thread or on one of their own.
@@ -97,6 +99,6 @@ for on_main_thread in true false; do
     host "$on_main_thread" mail BackKeyTest AccessibilityTest
     host "$on_main_thread" form KeysTest LifeTest
     host "$on_main_thread" notes AnswerTest TogetherTest
-    host "$on_main_thread" views TouchTest MenuTest
+    host "$on_main_thread" views TouchTest MenuTest FieldTest
     host "$on_main_thread" components AppearanceTest
 done
