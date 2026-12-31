@@ -46,7 +46,9 @@ final class InsetsController {
     private final Native app;
     private final Window window;
     private final Handler asyncHandler;
+    private final Runnable tellNativeField;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
+    private final AnimationCallback heardMotions = new AnimationCallback();
     private Insets insets;
     private Insets lastSent;
     private boolean hidesBars;
@@ -56,10 +58,12 @@ final class InsetsController {
     private boolean isKeyboardControllable;
     private boolean keyboardVisible;
 
-    InsetsController(Activity activity, Native app, Handler asyncHandler) {
+    InsetsController(
+            Activity activity, Native app, Handler asyncHandler, Runnable tellNativeField) {
         this.activity = activity;
         this.app = app;
         this.asyncHandler = asyncHandler;
+        this.tellNativeField = tellNativeField;
         window = activity.getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backGesture = BackGesture.forKeyboard(activity, app, this);
@@ -68,7 +72,7 @@ final class InsetsController {
             update(all);
             return view.onApplyWindowInsets(all);
         });
-        window.getDecorView().setWindowInsetsAnimationCallback(new AnimationCallback());
+        window.getDecorView().setWindowInsetsAnimationCallback(heardMotions);
         window.getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
             isKeyboardControllable = (types & WindowInsets.Type.ime()) != 0;
             if (control != null) {
@@ -86,6 +90,13 @@ final class InsetsController {
 
     void setBarsHidden(boolean areHidden) {
         hidesBars = true;
+        View decor = window.getDecorView();
+        decor.setWindowInsetsAnimationCallback(null);
+        moveBars(areHidden);
+        decor.setWindowInsetsAnimationCallback(heardMotions);
+    }
+
+    private void moveBars(boolean areHidden) {
         WindowInsetsController bars = window.getInsetsController();
         if (bars != null && areHidden) {
             bars.setSystemBarsBehavior(
@@ -167,7 +178,7 @@ final class InsetsController {
     }
 
     private void slideWithSystem() {
-        boolean slides = !KeyboardOfView.IS_NEEDED && ValueAnimator.areAnimatorsEnabled()
+        boolean slides = ValueAnimator.areAnimatorsEnabled()
                 && window.getCurrentFocus() instanceof NativeViewSurface;
         if (!slides || lastSent == null || control != null || !animations.isEmpty()) {
             return;
@@ -184,15 +195,8 @@ final class InsetsController {
         return insets.bottom > bottomBarInset() ? insets.bottom : 0;
     }
 
-    private void tellNativeField() {
-        View focused = window.getCurrentFocus();
-        if (focused instanceof NativeViewSurface) {
-            ((NativeViewSurface) focused).tellField();
-        }
-    }
-
     private void send(Insets insets) {
-        tellNativeField();
+        tellNativeField.run();
         lastSent = insets;
         int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
         app.insetsChanged(sides, bottomBarInset());
@@ -216,7 +220,7 @@ final class InsetsController {
             curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
         }
         long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
-        tellNativeField();
+        tellNativeField.run();
         app.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
     }
 
@@ -442,19 +446,25 @@ final class InsetsController {
         }
 
         @Override
-        public void onCancelled(WindowInsetsAnimationController controller) {
-            if (release(controller) && controller == null) {
+        public void onCancelled(WindowInsetsAnimationController ended) {
+            boolean cameBeforeItBegan = control == this && controller == null && ended == null;
+            if (cameBeforeItBegan) {
+                asyncHandler.post(this::leaveItToSystem);
+            }
+            release(ended);
+        }
+
+        private void leaveItToSystem() {
+            if (control == null) {
                 requestKeyboard(targetVisible);
             }
         }
 
-        private boolean release(WindowInsetsAnimationController ended) {
-            boolean isCurrent = control == this && ended == controller;
-            if (isCurrent) {
+        private void release(WindowInsetsAnimationController ended) {
+            if (control == this && ended == controller) {
                 control = null;
                 asyncHandler.post(InsetsController.this::reportInsetsAtRest);
             }
-            return isCurrent;
         }
     }
 }

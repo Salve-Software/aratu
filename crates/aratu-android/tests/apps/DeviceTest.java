@@ -43,7 +43,9 @@ public final class DeviceTest extends ServicesTest {
                 .anyMatch(window -> window.contains("KEEP_SCREEN_ON"));
     }
 
+    // A new phone covers the first app without bars with a note on how to get them back.
     private void testBars() {
+        shell("settings put secure immersive_mode_confirmations confirmed");
         reveal("Hide the bars");
         List<String> places = places();
         check("the clock is above the app", hasStatusBar());

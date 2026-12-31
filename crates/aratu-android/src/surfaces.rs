@@ -298,8 +298,10 @@ impl SurfaceTransaction {
         unsafe { ASurfaceTransaction_setZOrder(self.change(), surface.raw(), order) };
     }
 
+    /// Shows a surface as clearly as this, from 0 to 1.
     pub fn set_opacity(&mut self, surface: &SurfaceControl, opacity: f32) {
-        // SAFETY: the transaction and the surface are alive.
+        let opacity = opacity.clamp(0.0, 1.0);
+        // SAFETY: the transaction and the surface are alive. The system ends the app for other opacities.
         unsafe { ASurfaceTransaction_setBufferAlpha(self.change(), surface.raw(), opacity) };
     }
 

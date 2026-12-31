@@ -1,7 +1,6 @@
 package dev.aratu;
 
 import android.app.Activity;
-import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
@@ -18,15 +17,12 @@ import java.util.List;
  */
 final class NativeViewSurface extends SurfaceView {
     private final NativeViewHost host;
-    private final KeyboardOfView keyboard;
     private WindowInsets windowInsets;
 
     NativeViewSurface(Activity activity, NativeViewHost host) {
         super(activity);
         this.host = host;
-        keyboard = new KeyboardOfView(this, host.root);
-        setFocusable(true);
-        setFocusableInTouchMode(true);
+        setFocusableInTouchMode(!KeyboardOfView.IS_NEEDED);
     }
 
     @Override
@@ -37,11 +33,7 @@ final class NativeViewSurface extends SurfaceView {
 
     // The keyboard obeys the window that it is for, which is that of the view.
     WindowInsetsController keyboardController() {
-        return (KeyboardOfView.IS_NEEDED ? this : host.root).getWindowInsetsController();
-    }
-
-    void tellField() {
-        host.tellField();
+        return host.root.getWindowInsetsController();
     }
 
     void takeFocus() {
@@ -52,26 +44,12 @@ final class NativeViewSurface extends SurfaceView {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        View focused = host.root.findFocus();
-        return focused != null && focused.onCheckIsTextEditor();
+        return host.isInField();
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        View focused = host.root.findFocus();
-        return keyboard.follow(
-                focused, focused == null ? null : focused.onCreateInputConnection(info));
-    }
-
-    @Override
-    public boolean checkInputConnectionProxy(View view) {
-        return keyboard.isFor(view);
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        boolean isForView = KeyboardOfView.IS_NEEDED && host.root.dispatchKeyEvent(event);
-        return isForView || super.dispatchKeyEvent(event);
+        return host.connectField(info);
     }
 
     void forwardInsets() {

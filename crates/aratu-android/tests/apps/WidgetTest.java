@@ -66,6 +66,7 @@ public final class WidgetTest extends AppTest {
             }
             isDrawnAnewInAnotherTimeZone();
             showsWhatTheAppHas();
+            readAllWindows();
             check("a tap opens the app", onMainThread(() -> shown().performClick()));
             waitFor("the app", () -> findText("Shopping"));
             if (HAS_BOTH_LOOKS_AND_LINKS) {

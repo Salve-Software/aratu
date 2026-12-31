@@ -255,6 +255,12 @@ final class NativeViews {
         }
     }
 
+    void tellField() {
+        for (NativeViewHost host : hosts.values()) {
+            host.tellField();
+        }
+    }
+
     private void returnFocusToTouchedView() {
         if (touched != null && touched.surfaceView.isFocused()) {
             touched.surfaceView.takeFocus();

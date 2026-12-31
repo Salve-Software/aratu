@@ -2,7 +2,6 @@ package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Bitmap;
-import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -18,6 +17,9 @@ public final class RestTest extends AppTest {
     private static final int BUTTONS_OF_SYSTEM = 64;
     private static final int STEP = 5;
     private static final int ALIKE = 10;
+    private static final int MOST_OTHERS_PERCENT = 1;
+
+    private final Rect changed = new Rect();
 
     public RestTest() {
         super("dev.aratu.mail");
@@ -45,26 +47,31 @@ public final class RestTest extends AppTest {
         Rect rows = boundsOf(waitFor("the list", this::list));
         rows.bottom -= toPixels(BUTTONS_OF_SYSTEM);
         Bitmap before = takePicture();
-        check("rows are drawn " + when, findOther(before, null, rows) != null);
+        check("rows are drawn " + when, countOthers(before, null, rows) > 0);
         SystemClock.sleep(REST_MILLIS);
-        Point other = findOther(before, takePicture(), rows);
-        check("a rest changes nothing" + (other == null ? "" : ": " + other), other == null);
+        int others = countOthers(before, takePicture(), rows);
+        check("a rest changes nothing: " + others + " in " + changed.toShortString(),
+                others * STEP * STEP * 100 < rows.width() * rows.height() * MOST_OTHERS_PERCENT);
     }
 
     private AccessibilityNodeInfo list() {
         return findFirst(node -> node.getCollectionInfo() != null);
     }
 
-    private static Point findOther(Bitmap one, Bitmap other, Rect place) {
+    // The edge of a letter is a little darker or lighter in the other way to draw.
+    private int countOthers(Bitmap one, Bitmap other, Rect place) {
         int first = brightness(one.getPixel(place.left, place.top));
+        int others = 0;
+        changed.setEmpty();
         for (int y = place.top; y < place.bottom; y += STEP) {
             for (int x = place.left; x < place.right; x += STEP) {
                 int expected = other == null ? first : brightness(other.getPixel(x, y));
                 if (Math.abs(brightness(one.getPixel(x, y)) - expected) > ALIKE) {
-                    return new Point(x, y);
+                    others++;
+                    changed.union(x, y);
                 }
             }
         }
-        return null;
+        return others;
     }
 }
