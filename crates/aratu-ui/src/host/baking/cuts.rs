@@ -50,6 +50,19 @@ pub(super) fn cuts_in(places: &[Placement]) -> Vec<u32> {
     (0..steps.len()).filter(leaps).map(|at| at as u32).collect()
 }
 
+// Where a layer that shows is gone at once and stays so, as a screen that another one covers. What moves
+// beside it may go on for longer.
+pub(super) fn last_cut(places: &[Placement]) -> Option<u32> {
+    if places.last()?.opacity > 0.0 {
+        return None;
+    }
+    let shown = places.iter().rposition(|place| place.opacity > 0.0)?;
+    let step = |from: usize| Step::between(&places[from], &places[from + 1]);
+    let before = shown.checked_sub(1).map(step).unwrap_or_default();
+    let is_at_once = step(shown).leaps_beside(before, Step::default());
+    is_at_once.then_some(shown as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use aratu_scene::Transform;
@@ -87,6 +100,21 @@ mod tests {
             cuts_in(&[0.2, 0.2, 0.6, 0.6].map(|part| at(0.0, part))),
             [1]
         );
+    }
+
+    #[test]
+    fn what_is_gone_at_once_leaps_there_and_what_fades_out_does_not() {
+        let last_cut_of = |parts: &[f32]| {
+            let places: Vec<_> = parts.iter().map(|part| at(0.0, *part)).collect();
+            last_cut(&places)
+        };
+        assert_eq!(last_cut_of(&[1.0, 1.0, 1.0, 0.0]), Some(2));
+        assert_eq!(last_cut_of(&[1.0, 1.0, 0.0, 0.0, 0.0]), Some(1));
+        assert_eq!(last_cut_of(&[0.4, 0.4, 0.0, 0.0]), Some(1));
+        assert_eq!(last_cut_of(&[0.6, 0.0]), Some(0));
+        for other in [&[0.0][..], &[1.0, 0.5, 0.25, 0.0], &[0.0, 1.0, 1.0]] {
+            assert_eq!(last_cut_of(other), None, "{other:?}");
+        }
     }
 
     #[test]
