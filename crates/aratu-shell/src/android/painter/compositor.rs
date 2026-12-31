@@ -1,6 +1,7 @@
 //! Shows the groups and the tiles of a scene as surfaces over the window.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use aratu_android::{
@@ -13,6 +14,8 @@ use super::helper::Helper;
 use super::state::lock;
 
 pub(super) type SharedTransaction = Arc<Mutex<SurfaceTransaction>>;
+
+static HAS_WINDOW_REFUSED: AtomicBool = AtomicBool::new(false);
 
 pub(super) struct WindowCompositor {
     window: Option<SurfaceControl>,
@@ -56,7 +59,7 @@ impl Surface for Pixels<'_> {
 
 impl WindowCompositor {
     pub(super) fn is_supported() -> bool {
-        SurfaceTransaction::new().is_some()
+        !HAS_WINDOW_REFUSED.load(Ordering::Relaxed) && SurfaceTransaction::new().is_some()
     }
 
     // Before `set_window` it only has buffers, and surfaces after `start_off_screen`.
@@ -78,7 +81,8 @@ impl WindowCompositor {
     }
 
     pub(super) fn set_window(&mut self, window: &Window) -> io::Result<()> {
-        let surface = SurfaceControl::over_window(window, c"aratu")?;
+        let surface = SurfaceControl::over_window(window, c"aratu")
+            .inspect_err(|_| HAS_WINDOW_REFUSED.store(true, Ordering::Relaxed))?;
         let mut transaction = lock(&self.transaction);
         transaction.set_order(&surface, 1);
         transaction.set_visible(&surface, true);
