@@ -1,0 +1,25 @@
+[package]
+name = "aratu-patch"
+description = "What changed in an app since a store gave it out, as a file: found in two builds, and made part of the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Makes a patch from two builds, which only a tool does.
+make = ["dep:memchr", "dep:object"]
+
+[dependencies]
+aratu-interpreter.workspace = true
+memchr = { version = "2.7", optional = true }
+object = { version = "0.41", default-features = false, features = ["archive", "elf", "macho", "read_core", "std", "unaligned"], optional = true }
+
+[dev-dependencies]
+memchr = "2.7"
+object = { version = "0.41", default-features = false, features = ["archive", "elf", "macho", "read_core", "std", "unaligned"] }
+
+[lints]
+workspace = true

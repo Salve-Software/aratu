@@ -1,0 +1,78 @@
+//! Finds what changed between two builds of an app, and makes a patch of it.
+
+mod atoms;
+mod compare;
+mod objects;
+mod pack;
+mod program;
+mod region;
+mod relocations;
+
+use std::fmt;
+
+use crate::Patch;
+
+/// A build of an app: what its linker got, which are object files and archives of them, and what it made of them,
+/// with the names of its functions.
+#[derive(Clone, Debug, Default)]
+pub struct Build<'a> {
+    pub objects: Vec<&'a [u8]>,
+    pub program: &'a [u8],
+}
+
+/// Where an app is entered: by the functions that a patch can take the place of, and by those that stay as they are
+/// although they lead there, as the one that loads the patch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Entrances<'a> {
+    pub roots: &'a [&'a str],
+    pub stay: &'a [&'a str],
+}
+
+/// A patch, and the names of the functions in it by their numbers.
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub patch: Patch,
+    pub functions: Vec<String>,
+    /// Those that changed themselves. The others only lead to them.
+    pub changed: Vec<String>,
+    /// How many functions the app has.
+    pub all: usize,
+}
+
+/// Why there is no patch for what changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Impossible(pub String);
+
+impl fmt::Display for Impossible {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for Impossible {}
+
+impl From<object::Error> for Impossible {
+    fn from(error: object::Error) -> Self {
+        Self(format!("a file of the build cannot be read: {error}"))
+    }
+}
+
+/// Finds what `now` has that differs from the build that is in the store. A patch without functions says that nothing
+/// of what the app does changed.
+pub fn make(
+    store: &Build<'_>,
+    now: &Build<'_>,
+    entrances: Entrances<'_>,
+) -> Result<Made, Impossible> {
+    let before = objects::read(&store.objects)?;
+    let after = objects::read(&now.objects)?;
+    let compared = compare::compare(&before, &after);
+    pack::pack(&pack::Between {
+        before: &before,
+        after: &after,
+        compared: &compared,
+        store: &program::Program::read(store.program)?,
+        now: &program::Program::read(now.program)?,
+        entrances,
+    })
+}
