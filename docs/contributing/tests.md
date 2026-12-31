@@ -101,7 +101,8 @@ What `aratu patch` brings to an app is run by an interpreter. `python3 -B script
 tests of a crate with **each of its functions as data**, and expects the same of them. So whatever the framework does is
 a test of the interpreter, too. Nothing unwinds through data, so tests that panic are left out, and told. It takes a
 minute for a small crate, and ten for `aratu-ui`. Run that one after a change of `aratu-interpreter` or `aratu-patch`:
-the CI does it for a version.
+the CI does it for a version. Parts of the interpreter are only there in an optimized build, so its own tests need one
+as well: `cargo test --release -p aratu-interpreter`.
 
 ## Apps without a window
 
