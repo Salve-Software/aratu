@@ -17,6 +17,8 @@ use object::macho::{
 };
 use object::{Relocation, RelocationFlags};
 
+use crate::Way;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Sort {
     Whole,
@@ -97,6 +99,19 @@ impl Sort {
             Self::Apart => 7,
             Self::Unknown => 8,
             Self::OfThread(part) => 9 + part as u32,
+        }
+    }
+
+    pub(super) fn is_of_place(self) -> bool {
+        matches!(self, Self::PageOfPlace | Self::InPageOfPlace)
+    }
+
+    pub(super) fn way(self) -> Option<Way> {
+        match self {
+            Self::Whole => Some(Way::Whole),
+            Self::Page | Self::PageOfPlace => Some(Way::Page),
+            Self::InPage | Self::InPageOfPlace => Some(Way::InPage),
+            _ => None,
         }
     }
 

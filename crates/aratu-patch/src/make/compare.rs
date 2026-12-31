@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::atoms::{Atom, Atoms, Kind, Target};
+use super::atoms::{Atom, Atoms, Kind, Reference, Target};
 
 const NO_EFFECT: [u8; 4] = 0xd503_201f_u32.to_le_bytes();
 
@@ -62,7 +62,7 @@ fn sign_alone(atom: &Atom<'_>, identity: Option<Identity<'_>>) -> u64 {
         end.hash(&mut hasher);
         return hasher.finish();
     }
-    let content = without_what_fills_it(atom);
+    let content = atom.without_what_fills_it();
     (atom.kind, atom.is_for_system, size, content, identity).hash(&mut hasher);
     for reference in &atom.references {
         (reference.at, reference.sort, reference.away).hash(&mut hasher);
@@ -96,7 +96,7 @@ pub(super) fn is_another([before, after]: [&Atoms<'_>; 2], number: usize) -> boo
 fn is_other_part(builds: [&Atoms<'_>; 2], numbers: [usize; 2]) -> bool {
     let [one, other] = [0, 1].map(|build| &builds[build].all[numbers[build]]);
     let is_alike = one.references.len() == other.references.len()
-        && without_what_fills_it(one) == without_what_fills_it(other);
+        && one.without_what_fills_it() == other.without_what_fills_it();
     let mut pairs = one.references.iter().zip(&other.references);
     !is_alike
         || pairs.any(|(one, other)| match (one.to, other.to) {
@@ -168,16 +168,32 @@ impl Atom<'_> {
     pub(super) fn is_one_of_its_own(&self) -> bool {
         has_a_size(self) || self.kind == Kind::Constant && self.name().is_some()
     }
-}
 
-fn without_what_fills_it<'b>(atom: &'b Atom<'_>) -> &'b [u8] {
-    let mut content = &*atom.content;
-    if atom.kind == Kind::Code {
-        while let Some(shorter) = content.strip_suffix(&NO_EFFECT) {
-            content = shorter;
-        }
-        return content;
+    pub(super) fn is_alike(&self, other: &Atom<'_>) -> bool {
+        let is_same = |(own, other): (&Reference<'_>, &Reference<'_>)| {
+            (own.at, own.sort, own.away) == (other.at, other.sort, other.away)
+        };
+        let name = |atom: &Atom<'_>| {
+            let own = atom.name().filter(|_| atom.is_one_of_its_own());
+            own.map(|name| without_number(name).to_owned())
+        };
+        (self.kind, self.is_for_system) == (other.kind, other.is_for_system)
+            && (!has_a_size(self) || self.size == other.size)
+            && self.without_what_fills_it() == other.without_what_fills_it()
+            && self.references.len() == other.references.len()
+            && self.references.iter().zip(&other.references).all(is_same)
+            && name(self) == name(other)
     }
-    let end = content.iter().rposition(|byte| *byte != 0);
-    &content[..end.map_or(0, |last| last + 1)]
+
+    fn without_what_fills_it(&self) -> &[u8] {
+        let mut content = &*self.content;
+        if self.kind == Kind::Code {
+            while let Some(shorter) = content.strip_suffix(&NO_EFFECT) {
+                content = shorter;
+            }
+            return content;
+        }
+        let end = content.iter().rposition(|byte| *byte != 0);
+        &content[..end.map_or(0, |last| last + 1)]
+    }
 }

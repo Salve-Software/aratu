@@ -10,7 +10,9 @@ mod lead;
 mod linked;
 mod objects;
 mod pack;
+mod placed;
 mod program;
+mod proof;
 mod reach;
 mod region;
 mod relocations;
@@ -54,6 +56,8 @@ pub struct Made {
     pub changed: Vec<String>,
     /// How many functions the app has.
     pub all: usize,
+    /// How many parts of the new build were looked at beside those that an app with the patch has.
+    pub proven: usize,
 }
 
 /// Why there is no patch for what changed.
@@ -102,26 +106,53 @@ pub fn exports_of(program: &[u8]) -> Result<Vec<String>, Impossible> {
 }
 
 /// Finds what `now` has that differs from the build that is in the store. A patch without functions says that nothing
-/// of what the app does changed.
+/// of what the app does changed. One that would do something else than `now` is never given back.
 pub fn make(
     store: &Build<'_>,
     now: &Build<'_>,
     entrances: Entrances<'_>,
 ) -> Result<Made, Impossible> {
+    look_between(store, now, entrances, |between| {
+        between.refuse_other_entrances()?;
+        between.refuse_what_nobody_leads_to()?;
+        let made = pack::pack(between)?;
+        Ok(Made {
+            proven: proof::prove(between, &made.patch)?,
+            ..made
+        })
+    })
+}
+
+fn look_between<R>(
+    store: &Build<'_>,
+    now: &Build<'_>,
+    entrances: Entrances<'_>,
+    find: impl FnOnce(&pack::Between<'_, '_>) -> Result<R, Impossible>,
+) -> Result<R, Impossible> {
     let before = objects::read(&store.objects)?;
     let after = objects::read(&now.objects)?;
-    let compared = compare::compare(&before, &after);
-    let between = pack::Between {
+    find(&pack::Between {
         before: &before,
         after: &after,
-        compared: &compared,
+        compared: &compare::compare(&before, &after),
         store: &program::Program::read(store.program)?,
         now: &program::Program::read(now.program)?,
         entrances,
-    };
-    between.refuse_other_entrances()?;
-    between.refuse_what_nobody_leads_to()?;
-    pack::pack(&between)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn with_proofs(
+    store: &Build<'_>,
+    now: &Build<'_>,
+    entrances: Entrances<'_>,
+    find: impl FnOnce(&dyn Fn(&Patch) -> Result<usize, Impossible>),
+) {
+    let done = look_between(store, now, entrances, |between| {
+        find(&|patch| proof::prove(between, patch));
+        Ok(())
+    });
+    done.expect("two builds");
 }
 
 /// Makes a patch of a program that has all of its functions, to try the interpreter with them.

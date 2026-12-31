@@ -374,7 +374,8 @@ unsafe extern "C" {
 
 fn main() {
     let Some(file) = std::env::args().nth(1) else {
-        return show();
+        let entrance: extern "C" fn() = std::hint::black_box(show);
+        return entrance();
     };
     let bytes = std::fs::read(file).expect("the file of the patch");
     let patch = Patch::from_bytes(&bytes).expect("a patch");
