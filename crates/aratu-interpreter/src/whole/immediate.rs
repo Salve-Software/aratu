@@ -5,8 +5,6 @@ use crate::cpu::{Cpu, flags_of_logic, read_from, sum, written_to};
 use crate::decode::Here;
 use crate::op::{Op, Word, straight};
 
-const PAGE: u64 = 0xfff;
-
 fn set(cpu: &mut Cpu, op: &Op) {
     cpu.set(op.d, op.number);
 }
@@ -45,7 +43,7 @@ fn exclusive_or<const IS_WIDE: bool>(cpu: &mut Cpu, op: &Op) {
 
 pub(crate) fn decode(word: Word, here: Here) -> Option<Op> {
     match word.bits(25, 23) {
-        0b000 | 0b001 => Some(address(word, here)),
+        0b000 | 0b001 => address(word, here),
         0b010 => Some(add_or_subtract(word)),
         0b100 => logic(word),
         0b101 => move_wide(word),
@@ -63,14 +61,14 @@ pub(crate) fn constant(register: u8, value: u64) -> Op {
     }
 }
 
-fn address(word: Word, here: Here) -> Op {
-    let away = word.signed(23, 5) << 2 | i64::from(word.bits(30, 29));
-    let from = here.address();
-    let address = word.by_width(
-        (from & !PAGE).wrapping_add_signed(away << 12),
-        from.wrapping_add_signed(away),
-    );
-    constant(written_to(word.d()), address)
+// A function has only the place of its own instructions without a reference, for its tables of jumps.
+fn address(word: Word, here: Here) -> Option<Op> {
+    let away = word.signed(23, 5);
+    let is_inside = !word.has(31) && word.bits(30, 29) == 0 && here.has(away);
+    (is_inside || here.leads_away).then(|| {
+        let address = here.address().wrapping_add_signed(4 * away);
+        constant(written_to(word.d()), address)
+    })
 }
 
 fn add_or_subtract(word: Word) -> Op {

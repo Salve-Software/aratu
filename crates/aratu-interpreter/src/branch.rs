@@ -50,6 +50,11 @@ fn call(cpu: &mut Cpu, at: At) -> At {
     at.next()
 }
 
+fn call_inside(cpu: &mut Cpu, at: At) -> At {
+    cpu.set(LINK, at.next().address());
+    at.away(at.op().number)
+}
+
 fn call_function(cpu: &mut Cpu, at: At) -> At {
     cpu.set(LINK, at.next().address());
     At::from_address(at.op().number)
@@ -126,7 +131,7 @@ fn read_thread_pointer(cpu: &mut Cpu, op: &Op) {
 
 pub(crate) fn decode(word: Word, here: Here) -> Option<Op> {
     if is_direct(word) {
-        return Some(direct(word, here));
+        return direct(word, here);
     }
     if matches!(word.bits(30, 25), 0b011010 | 0b011011) {
         return on_register(word, here);
@@ -176,11 +181,12 @@ pub(crate) fn to_function(word: Word, first: u64) -> Op {
     }
 }
 
-fn direct(word: Word, here: Here) -> Op {
-    let away = word.signed(25, 0);
-    let is_call = word.has(31);
-    let inside = inside(jump, away, here).filter(|_| !is_call);
-    inside.unwrap_or_else(|| to_address(word, here.address().wrapping_add_signed(4 * away)))
+fn direct(word: Word, here: Here) -> Option<Op> {
+    if here.leads_away {
+        return Some(to_address(word, 0));
+    }
+    let run = if word.has(31) { call_inside } else { jump };
+    inside(run, word.signed(25, 0), here)
 }
 
 fn inside(run: Run, away: i64, here: Here) -> Option<Op> {

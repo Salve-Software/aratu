@@ -12,7 +12,7 @@ use crate::cpu::{Cpu, LINK, STACK};
 use crate::op::At;
 use crate::program;
 
-const ENTRIES: usize = 4096;
+pub(crate) const ENTRIES: usize = 4096;
 const ENTRY: u64 = 8;
 const FRAME: u8 = 29;
 const ENTERED: u8 = 17;

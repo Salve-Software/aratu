@@ -84,7 +84,7 @@ impl Copied {
         let is_known = |function: &u64| {
             Program::check(&[Function {
                 words: words(*function),
-                references: &[],
+                references: &self.references(*function),
             }])
             .is_ok()
         };
