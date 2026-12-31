@@ -27,7 +27,7 @@ use anyhow::Result;
 use crate::cargo::{Output, Toolchain};
 use crate::command::run;
 use crate::project::Project;
-use crate::{Destination, order, symbols};
+use crate::{Destination, linker, order, symbols};
 
 use package::Contents;
 use sdk::{Sdk, tool};
@@ -52,13 +52,13 @@ fn abi_of(target: &str) -> &'static str {
     }
 }
 
-fn linker(sdk: &Sdk, target: &str) -> Result<PathBuf> {
+fn clang(sdk: &Sdk, target: &str) -> Result<PathBuf> {
     Ok(tool(&sdk.compilers()?, &format!("{target}{MIN_SDK}-clang")))
 }
 
 pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
     let sdk = Sdk::find()?;
-    let (compilers, clang) = (sdk.compilers()?, linker(&sdk, target)?);
+    let (compilers, clang) = (sdk.compilers()?, clang(&sdk, target)?);
     let variable = target.replace('-', "_");
     Ok(Toolchain {
         target: Some(target),
@@ -83,7 +83,8 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
 pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
     let sdk = Sdk::find()?;
     let mut toolchain = toolchain(ARM)?;
-    order::link_in_order(&mut toolchain, ARM, linker(&sdk, ARM)?)?;
+    linker::stand_before(&mut toolchain, ARM, clang(&sdk, ARM)?)?;
+    order::link_in_order(&mut toolchain, ARM);
     if to == Destination::AnotherApp {
         toolchain.features.push(FEATURE_OF_A_LIBRARY);
     }

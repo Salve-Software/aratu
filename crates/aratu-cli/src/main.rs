@@ -15,6 +15,7 @@ mod doctor;
 mod icon;
 mod languages;
 mod launch;
+mod linker;
 mod new;
 mod order;
 mod other_commands;
@@ -196,8 +197,8 @@ enum Destination {
 
 fn main() -> ExitCode {
     report::tell_of_own_panics();
-    let done = match order::linker() {
-        Some(linker) => order::link(&linker),
+    let done = match linker::asked_for() {
+        Some(linker) => linker::link(&linker),
         None => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
     };
     match done {
