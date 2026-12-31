@@ -41,6 +41,48 @@ const fn squares() -> [u32; 400] {
     all
 }
 
+// These are told apart by where they are, and have the same in them.
+static PORT: u8 = 0;
+static STARBOARD: u8 = 0;
+#[cfg(is_after)]
+static ASTERN: u8 = 0;
+
+#[inline(never)]
+fn side_of(mark: &u8) -> &'static str {
+    match mark {
+        mark if std::ptr::eq(mark, &PORT) => "port",
+        mark if std::ptr::eq(mark, &STARBOARD) => "starboard",
+        _ => "neither",
+    }
+}
+
+// They begin alike, and one of them is read from its middle on, too.
+const NORTH: &[u64; 12] = &[31, 41, 59, 26, 53, 58, 1, 2, 3, 4, 5, 6];
+const DEPTHS: &[u64; 12] = &[31, 41, 59, 26, 53, 58, 97, 93, 23, 84, 62, 64];
+const SOUTH: &[u64; 12] = &[31, 41, 59, 26, 53, 58, 6, 5, 4, 3, 2, 1];
+
+#[inline(never)]
+fn show_north() {
+    println!("{NORTH:?}");
+}
+
+#[inline(never)]
+fn show_past_the_middle() {
+    println!("{:?}", &DEPTHS[6..]);
+}
+
+#[inline(never)]
+fn show_south() {
+    println!("{SOUTH:?}");
+}
+
+#[inline(never)]
+fn deeper(depths: &[u64; 12], more: u64) -> [u64; 12] {
+    let mut depths = *depths;
+    depths[3] += if cfg!(is_after) { more * 2 } else { more };
+    depths
+}
+
 fn log(text: impl Into<String>) {
     LOG.lock().expect("one thread at a time").push(text.into());
 }
@@ -247,6 +289,9 @@ fn show_all() {
     pier::note("second");
     println!("{:?} {}", pier::noted(), pier::count_on_thread(2));
     println!("{:?} {:?}", on_threads(), berths());
+    [show_north, show_past_the_middle, show_south].map(|show| show());
+    println!("{:?}", deeper(DEPTHS, 5));
+    println!("{}", side_of(if cfg!(is_after) { &STARBOARD } else { &PORT }));
     show_what_is_new();
     println!("{:?}", LOG.lock().expect("one thread at a time"));
 }
@@ -256,7 +301,7 @@ fn show_what_is_new() {}
 
 #[cfg(is_after)]
 fn show_what_is_new() {
-    println!("{}", what_the_program_never_did(987_654_321));
+    println!("{} {}", what_the_program_never_did(987_654_321), side_of(&ASTERN));
     let mut only_now = ONLY_NOW.lock().expect("one thread at a time");
     only_now.insert(4, "four".into());
     println!("{:?}", *only_now);

@@ -19,6 +19,7 @@ pub(super) struct Atom<'a> {
     pub(super) kind: Kind,
     pub(super) section: &'a str,
     pub(super) is_for_system: bool,
+    pub(super) has_tables: bool,
     pub(super) content: Cow<'a, [u8]>,
     pub(super) size: u64,
     pub(super) alignment: u64,
@@ -104,68 +105,5 @@ impl Atoms<'_> {
                 reference.to = Target::Atom(*number);
             }
         }
-    }
-
-    pub(super) fn split_nameless(&mut self) {
-        let mut cuts: HashMap<usize, Vec<u64>> = HashMap::new();
-        for reference in self.all.iter().flat_map(|atom| &atom.references) {
-            if let Target::Atom(number) = reference.to
-                && is_nameless(&self.all[number])
-                && (1..self.all[number].size as i64).contains(&reference.away)
-            {
-                cuts.entry(number).or_default().push(reference.away as u64);
-            }
-        }
-        let mut parts: HashMap<usize, Vec<(u64, usize)>> = HashMap::new();
-        for (number, mut places) in cuts {
-            places.sort_unstable();
-            places.dedup();
-            let mut starts = vec![(0, number)];
-            for place in places.into_iter().rev() {
-                let part = self.all[number].split_off(place);
-                starts.push((place, self.all.len()));
-                self.all.push(part);
-            }
-            starts.sort_unstable();
-            parts.insert(number, starts);
-        }
-        for reference in self.all.iter_mut().flat_map(|atom| &mut atom.references) {
-            if let Target::Atom(number) = reference.to
-                && let Some(starts) = parts.get(&number)
-            {
-                let away = reference.away.max(0) as u64;
-                let (place, part) = starts[starts.partition_point(|(place, _)| *place <= away) - 1];
-                reference.to = Target::Atom(part);
-                reference.away -= place as i64;
-            }
-        }
-    }
-}
-
-fn is_nameless(atom: &Atom<'_>) -> bool {
-    atom.names.is_empty() && atom.kind == Kind::Constant && atom.references.is_empty()
-}
-
-impl Atom<'_> {
-    fn split_off(&mut self, at: u64) -> Self {
-        let cut = (at as usize).min(self.content.len());
-        let rest = match &mut self.content {
-            Cow::Borrowed(content) => {
-                let (first, rest) = content.split_at(cut);
-                *content = first;
-                Cow::Borrowed(rest)
-            }
-            Cow::Owned(content) => Cow::Owned(content.split_off(cut)),
-        };
-        let part = Self {
-            names: Vec::new(),
-            content: rest,
-            size: self.size - at,
-            inside: self.inside + at,
-            references: Vec::new(),
-            ..*self
-        };
-        self.size = at;
-        part
     }
 }

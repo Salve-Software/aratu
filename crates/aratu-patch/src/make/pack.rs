@@ -273,7 +273,7 @@ impl<'a, 'b> Packer<'a, 'b> {
         Ok(To::System(number as u32))
     }
 
-    // Any copy of a constant is as good, so it is looked for by what is in it.
+    // Any copy of a constant without a name is as good, so it is looked for by what is in it.
     fn place_in_store(&self, number: usize) -> Result<Option<u64>, Impossible> {
         let Between {
             before,
@@ -292,9 +292,10 @@ impl<'a, 'b> Packer<'a, 'b> {
                 let pointers: Vec<u64> = atom.references.iter().map(|one| one.at).collect();
                 let has_it = |place: &u64| store.has(*place, &atom.content, &pointers);
                 let mut places = places.filter_map(|(_, place)| place.single());
+                let is_any_as_good = pointers.is_empty() && !atom.is_one_of_its_own();
                 let find = || store.find(&atom.content, atom.own_alignment());
                 let place = places.find(has_it);
-                Ok(place.or_else(|| pointers.is_empty().then(find)?))
+                Ok(place.or_else(|| is_any_as_good.then(find)?))
             }
             _ => match places.next() {
                 Some((name, Place::Many)) => Err(named_twice(name)),

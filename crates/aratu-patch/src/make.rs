@@ -7,6 +7,7 @@ mod pack;
 mod program;
 mod region;
 mod relocations;
+mod tables;
 
 use std::fmt;
 
