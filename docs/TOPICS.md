@@ -805,6 +805,10 @@ aratu patch ios --share 10
 gh release upload updates updates/* --clobber
 ```
 
+Nobody gets an update that breaks something the tool can see. `aratu patch` runs `cargo test` first, where the test
+`explorer` uses each screen by itself (`aratu docs explorer`). Then it proves that the app does with the update what the
+new build does, down to each instruction. If either fails, no file is written. `--no-tests` leaves the tests out.
+
 `--base` takes the file of an earlier build. Ten of a hundred phones get this update, and `aratu updates share android
 3 100` gives number 3 to all of them. `aratu updates withdraw android 3` has those who took it go back, and `aratu
 updates list android` tells how it stands. Each changes a file in `updates`, which goes to the address again. An app
