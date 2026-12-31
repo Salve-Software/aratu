@@ -117,6 +117,29 @@ fn a_baked_animation_is_over_when_its_track_is() {
 }
 
 #[test]
+fn a_spring_that_fades_past_full_is_baked_as_a_layer_can_show_it() {
+    let lit = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let card = row()
+        .size(100.0, 40.0)
+        .background(RED)
+        .opacity(move || lit.get());
+    mount(&mut scene, column().fill().child(card), 400.0, 800.0, 1.0);
+    animate(lit, 1.0, Spring::new(2.0, 0.3));
+
+    assert!(baking::bake(&mut scene));
+
+    let [(_, track)] = &tracks(&scene)[..] else {
+        panic!("one layer fades");
+    };
+    let shown: Vec<f32> = track.places().iter().map(|place| place.opacity).collect();
+    assert!(
+        shown.iter().all(|opacity| (0.0..=1.0).contains(opacity)),
+        "{shown:?}"
+    );
+}
+
+#[test]
 fn an_animation_that_does_more_than_move_stays_on_frames() {
     let square = || row().size(10.0, 10.0).background(RED);
     type Other = fn(Signal<f32>) -> Element;

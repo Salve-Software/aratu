@@ -607,6 +607,7 @@ impl Host {
     }
 
     pub(super) fn set_opacity(&mut self, pane: usize, opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
             self.place_again(pane);
