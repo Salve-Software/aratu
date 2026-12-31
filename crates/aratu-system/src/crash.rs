@@ -19,7 +19,7 @@ use std::panic::{self, PanicHookInfo};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, Once, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -190,23 +190,27 @@ async fn noting_that_it_tells<T>(tell: impl Future<Output = T>) -> T {
     .await
 }
 
+// An app that goes on with an update can have put a hook of its own in the place of this one.
 fn keep_panics(folder: &Path) {
-    static HOOK: Once = Once::new();
-    HOOK.call_once(|| {
-        let ask = thread::Builder::new().name("aratu-facts".into());
-        let _ = ask.spawn(|| {
-            facts();
-            #[cfg(all(target_os = "android", feature = "updates"))]
-            if let Some(number) = update() {
-                exits::note_update(number);
-            }
-        });
-        let (file, before) = (folder.join(FILE), panic::take_hook());
-        panic::set_hook(Box::new(move |told| {
-            keep(&file, tries_until_now(), &crash_of(told).to_lines());
-            before(told);
-        }));
+    static KEPT_WITH: Mutex<Option<Option<u32>>> = Mutex::new(None);
+    let now = update();
+    let mut kept_with = KEPT_WITH.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept_with.replace(now) == Some(now) {
+        return;
+    }
+    let ask = thread::Builder::new().name("aratu-facts".into());
+    let _ = ask.spawn(|| {
+        facts();
+        #[cfg(all(target_os = "android", feature = "updates"))]
+        if let Some(number) = update() {
+            exits::note_update(number);
+        }
     });
+    let (file, before) = (folder.join(FILE), panic::take_hook());
+    panic::set_hook(Box::new(move |told| {
+        keep(&file, tries_until_now(), &crash_of(told).to_lines());
+        before(told);
+    }));
 }
 
 // An app that breaks as it tells of a crash would never open again if it had to tell of that one too.
