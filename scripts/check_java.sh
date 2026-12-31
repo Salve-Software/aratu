@@ -10,7 +10,7 @@ platform="$(ls -d "$sdk"/platforms/android-* | grep -v beta | sort -V | tail -n 
 out="target/java-check"
 
 mkdir -p "$out"
-find crates/aratu-android/tests bench/android -name '*.java' >"$out/sources.txt"
+find crates/aratu-android/tests bench/android bench/agents -name '*.java' >"$out/sources.txt"
 for manifest in $(grep -L '^sdks = ' crates/*/Cargo.toml); do
     java="${manifest%/Cargo.toml}/java"
     [ ! -d "$java" ] || find "$java" -name '*.java' >>"$out/sources.txt"
