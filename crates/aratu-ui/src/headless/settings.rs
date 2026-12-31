@@ -162,8 +162,8 @@ impl Headless {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Date, Headless, Locale, Time, column, display_scale, is_screen_reader_on, local_time,
-        locale, row, signal, text,
+        Date, Headless, Locale, Moment, Time, column, display_scale, is_screen_reader_on,
+        local_time, locale, row, signal, text,
     };
 
     #[test]
@@ -202,6 +202,14 @@ mod tests {
 
         let _another_phone = Headless::new(40.0, 30.0, 1.0, || row().fill());
         assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
+    }
+
+    #[test]
+    fn what_is_made_before_the_app_of_a_test_is_of_the_same_day() {
+        let (sent, day) = (Moment::now(), Date::today());
+        let _app = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert_eq!((Moment::now(), Date::today()), (sent, day));
+        assert_eq!(day.to_string(), "2026-01-15");
     }
 
     #[test]

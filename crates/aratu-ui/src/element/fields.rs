@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use aratu_layout::{Align, Axis, Length, Side};
-use aratu_reactive::{Ignorable, Signal, untrack};
+use aratu_reactive::{Ignorable, Signal, memo, untrack};
 use aratu_scene::Rgba;
 use aratu_shell::{Autofill, Capitalize, Cx, Keyboard, ReturnKey};
 
@@ -12,6 +12,7 @@ use super::lists::{horizontal_scroll, scroll};
 use super::props::{IntoProp, Prop};
 use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
+use crate::host::environment::{window_safe_area, window_size};
 use crate::host::fields::caret::CARET_WIDTH;
 use crate::host::fields::field::mask;
 use crate::host::fields::hooks::{self, FormHooks};
@@ -20,6 +21,8 @@ use crate::host::labels::height_of_rows;
 use crate::host::text_input;
 use crate::kept_text::Keeper;
 use crate::selection::Selection;
+
+const MOST_OF_WHAT_IS_LEFT: f32 = 0.6;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
@@ -120,9 +123,9 @@ impl FieldSpec {
     }
 }
 
-fn room_for_rows(text: &TextSpec) -> impl Fn(u32) -> Length + 'static {
+fn room_for_rows(text: &TextSpec) -> impl Fn(u32) -> f32 + 'static {
     let (style, max_scale) = (text.style(), text.max_scale);
-    move |count| Length::Points(height_of_rows(style, max_scale, count))
+    move |count| height_of_rows(style, max_scale, count)
 }
 
 /// A one-line text field that edits `value`. It takes the style properties of `text`.
@@ -339,24 +342,38 @@ fn single_line(mut words: Element, is_hint: bool) -> Element {
     inside
 }
 
-fn auto_height(mut words: Element, least: u32, rows: impl Fn(u32) -> Length + 'static) -> Element {
+fn auto_height(mut words: Element, least: u32, rows: impl Fn(u32) -> f32 + 'static) -> Element {
     (words.layout.grow, words.layout.shrink) = (1.0, 1.0.into());
     words.layout.set(Side::MinWidth, Length::Points(0.0));
-    words.update_layout(move |style| style.set(Side::MinHeight, rows(least)));
+    words.update_layout(move |style| style.set(Side::MinHeight, Length::Points(rows(least))));
     words
+}
+
+fn most_lines_over_the_keyboard(line: f32) -> u32 {
+    let ([_, height], covered) = (window_size(), window_safe_area());
+    if height <= 0.0 {
+        return u32::MAX;
+    }
+    let left = height - covered.top - covered.bottom;
+    (left * MOST_OF_WHAT_IS_LEFT / line.max(1.0)) as u32
 }
 
 fn scrolling_lines(
     words: Element,
     [least, most]: [u32; 2],
-    rows: impl Fn(u32) -> Length + 'static,
+    rows: impl Fn(u32) -> f32 + 'static,
 ) -> Element {
     let mut inside = scroll().child(words);
     inside.layout.grow = 1.0;
     inside.layout.set(Side::MinWidth, Length::Points(0.0));
+    let heights = memo(move || {
+        let most = most.min(most_lines_over_the_keyboard(rows(1))).max(least);
+        [least, most].map(&rows)
+    });
     inside.update_layout(move |style| {
-        style.set(Side::MinHeight, rows(least));
-        style.set(Side::MaxHeight, rows(most.max(least)));
+        let [least, most] = heights.get().map(Length::Points);
+        style.set(Side::MinHeight, least);
+        style.set(Side::MaxHeight, most);
     });
     inside
 }

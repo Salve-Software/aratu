@@ -94,6 +94,10 @@ fn millis_shown_in_test() -> i64 {
     })
 }
 
+fn is_of_test_or_before_its_app() -> bool {
+    clock::is_of_test() || !tape::is_taped() && user::is_test_program()
+}
+
 fn local_time_at(seconds: i64) -> LocalTime {
     let day = Date::from_days_since_epoch(seconds.div_euclid(DAY_SECONDS) as i32);
     let seconds = seconds.rem_euclid(DAY_SECONDS);
@@ -108,7 +112,7 @@ fn local_time_at(seconds: i64) -> LocalTime {
 }
 
 pub(crate) fn utc_offset_at(seconds: i64) -> i32 {
-    if clock::is_of_test() {
+    if is_of_test_or_before_its_app() {
         OFFSET_OF_TEST.get()
     } else {
         let part_of_a_day = seconds.div_euclid(LEAST_SECONDS_WITH_AN_OFFSET);
@@ -118,7 +122,7 @@ pub(crate) fn utc_offset_at(seconds: i64) -> i32 {
 }
 
 pub(crate) fn name_of_time_zone() -> String {
-    if clock::is_of_test() {
+    if is_of_test_or_before_its_app() {
         NAME_OF_TEST.with_borrow(Clone::clone)
     } else {
         fact(|| "time zone".into(), aratu_shell::time_zone)
@@ -129,7 +133,7 @@ pub(crate) fn unix_millis() -> i64 {
     if let Some(time) = TIME_APART.get() {
         return time;
     }
-    if clock::is_of_test() {
+    if is_of_test_or_before_its_app() {
         return millis_shown_in_test() - i64::from(OFFSET_OF_TEST.get()) * 1_000;
     }
     if let Some(taped) = tape::unix_millis() {
@@ -145,7 +149,7 @@ pub(crate) fn unix_millis() -> i64 {
 /// 10:00, and `Headless::set_local_time` changes that.
 pub fn local_time() -> LocalTime {
     let is_apart = TIME_APART.get().is_some();
-    if clock::is_of_test() && !is_apart {
+    if is_of_test_or_before_its_app() && !is_apart {
         local_time_at(millis_shown_in_test().div_euclid(1_000))
     } else if is_apart || tape::is_taped() {
         let now = unix_millis().div_euclid(1_000);
