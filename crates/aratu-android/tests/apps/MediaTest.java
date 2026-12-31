@@ -30,6 +30,8 @@ public final class MediaTest extends ServicesTest {
     private static final long PAUSE_OF_FILM_MILLIS = 300;
     private static final int LENGTH_OF_DRAG = 300;
     private static final int HEARD_BY_NOBODY = 0;
+    private static final boolean MAY_ASK_FROM_BEHIND =
+            Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM;
 
     private AudioManager audio;
 
@@ -45,7 +47,10 @@ public final class MediaTest extends ServicesTest {
             testInSight();
             testOutOfSight();
             testButtonsOutside();
-            testAnotherApp();
+            if (MAY_ASK_FROM_BEHIND) {
+                testAnotherApp();
+            }
+            testStop();
             testFilm();
             testEnd();
         } finally {
@@ -114,9 +119,7 @@ public final class MediaTest extends ServicesTest {
         await("its button pauses it", () -> !audio.isMusicActive());
         pressOutside("Play");
         await("its button plays it", audio::isMusicActive);
-        ui.performGlobalAction(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                ? AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE
-                : AccessibilityService.GLOBAL_ACTION_BACK);
+        shell("cmd statusbar collapse");
     }
 
     private void pressOutside(String label) {
@@ -152,6 +155,9 @@ public final class MediaTest extends ServicesTest {
         await("it is silent for a voice", () -> !audio.isMusicActive());
         audio.abandonAudioFocusRequest(briefly);
         await("it goes on by itself after it", audio::isMusicActive);
+    }
+
+    private void testStop() {
         comeBackToApp();
         open(SEA);
         await("the app stops it", () -> !audio.isMusicActive());
