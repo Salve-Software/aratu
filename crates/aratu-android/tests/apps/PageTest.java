@@ -26,6 +26,8 @@ public final class PageTest extends BrowserTest {
             waitFor("the page to fill its place", () -> isInPlace(page()) ? page() : null);
             Rect title = boundsOf(waitFor("its title", () -> findText("The mangrove")));
             check("it is not enlarged: " + toPoints(title.left), title.left < toPixels(MARGIN + 4));
+            SystemClock.sleep(SETTLING_MILLIS);
+            check("it is at its top", findText(WAY_UP) == null);
         }
         PlainKeyboard.during(this, this::testBack);
         waitFor("all of the page", () -> findText(LAST_LINK));

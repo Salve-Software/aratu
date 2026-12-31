@@ -64,6 +64,8 @@ says that it speaks for the view (`checkInputConnectionProxy`), hands the field 
 and shows and hides it when the view asks. The system does not say which call it is about, so that is told
 by the stack, as for a popup. Keys go on to the view, and a tap does not wait there for a focus that never
 comes, which took 0.4 seconds each time. `KeyboardOfView` has all of it, and does nothing from Android 12 on.
+Nor does that window know of touches there, and it gave the focus to its view as it came: a page that had
+been loaded by then went on to its last link. So no view gets the focus by itself.
 
 **The back key of Android gets to the app also while a native view has the focus.** The system
 passes it on from the window of the view since Android 15, and before that `BackOfView` does.
