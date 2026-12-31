@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use aratu_layout::{Align, Arrange, Justify, Length, Side, Style};
+use aratu_reactive::untrack;
 use aratu_shell::Insets;
 
 use super::Element;
@@ -16,15 +17,26 @@ pub(crate) struct RareLayout {
     pub(crate) updates: Vec<LayoutUpdate>,
     pub(crate) padding: Option<LayoutUpdate>,
     pub(crate) sides_follow: bool,
+    pub(crate) width_follows: bool,
     pub(crate) hidden: Option<Box<dyn Fn() -> bool>>,
     pub(crate) rules: Option<Rc<dyn Arrange>>,
     pub(crate) color_of_lines: Option<ReadColor>,
+    pub(crate) rows_later: Vec<u32>,
+    pub(crate) sides_later: Option<Rc<super::edges::SidesLater>>,
 }
 
 impl Element {
     pub(super) fn update_layout(&mut self, update: impl Fn(&mut Style) + 'static) {
         let rare = self.rare_layout.get_or_insert_default();
         rare.updates.push(Box::new(update));
+    }
+
+    fn follow(&mut self, side: Side, length: impl Fn() -> Length + 'static) {
+        let has_width = side == Side::Width && untrack(&length) != Length::Auto;
+        self.update_layout(move |style| style.set(side, length()));
+        if has_width {
+            self.rare_layout.get_or_insert_default().width_follows = true;
+        }
     }
 
     fn layout_prop<T: 'static, Kind>(
@@ -103,9 +115,7 @@ impl Element {
     ) -> Self {
         match value.into_prop().0 {
             Prop::Fixed(value) => self.layout.set(side, unit(value)),
-            Prop::Reactive(value) => {
-                self.update_layout(move |style| style.set(side, unit(value())));
-            }
+            Prop::Reactive(value) => self.follow(side, move || unit(value())),
         }
         self
     }
@@ -121,9 +131,7 @@ impl Element {
         self.floats |= matches!(side, Side::Left | Side::Top | Side::Right | Side::Bottom);
         match length.into_prop().0 {
             Prop::Fixed(length) => self.layout.set(side, length),
-            Prop::Reactive(length) => {
-                self.update_layout(move |style| style.set(side, length()));
-            }
+            Prop::Reactive(length) => self.follow(side, length),
         }
         self.float_if_pulled()
     }

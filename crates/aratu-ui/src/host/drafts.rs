@@ -6,7 +6,7 @@ pub(super) mod state;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_layout::{Arrange, Joins, Style};
+use aratu_layout::{Arrange, Joins, Length, Side, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 
 use super::bindings::{Binding, ColorOf, Pose};
@@ -68,6 +68,10 @@ impl Children {
         })
     }
 
+    pub(crate) fn last(&self) -> Option<u32> {
+        self.ends.map(|[_, last]| last)
+    }
+
     pub(crate) fn take_ends(&mut self) -> Option<[usize; 2]> {
         let ends = self.ends.take()?;
         Some(ends.map(|end| end as usize))
@@ -124,6 +128,10 @@ impl Children {
         self.ends = with_node.or(ends);
         pushed
     }
+}
+
+pub(crate) fn raise_side_padding(rows: &[u32], least: [f32; 2]) {
+    with(|host| host.raise_side_padding(rows, least));
 }
 
 impl Drop for Children {
@@ -550,6 +558,7 @@ impl Host {
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) {
+        element.fit_what_it_shows();
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
         if element.rare_layout.is_some() {
@@ -572,19 +581,40 @@ impl Host {
         if let Some(rules) = element.take_rules() {
             self.nodes.tree.arrange(node, Some(rules));
         }
-        self.keep_padding_as_said(node, element);
+        self.settle_padding(node, element);
     }
 
-    pub(super) fn keep_padding_as_said(&mut self, node: usize, element: &Element) {
+    pub(super) fn settle_padding(&mut self, node: usize, element: &mut Element) {
         if element.keeps_padding() {
             self.nodes.tree.keep_padding(node);
+        } else if let Some((rows, sides)) = element.take_rows_to_raise() {
+            self.raise_side_padding(&rows, sides);
+        }
+    }
+
+    fn raise_side_padding(&mut self, rows: &[u32], least: [f32; 2]) {
+        for row in rows.iter().map(|row| *row as usize) {
+            let mut style = self.nodes.tree.style(row);
+            let mut grows = false;
+            for (side, least) in [Side::PaddingLeft, Side::PaddingRight]
+                .into_iter()
+                .zip(least)
+            {
+                if matches!(style.length(side), Length::Points(own) if own < least) {
+                    style.set(side, Length::Points(least));
+                    grows = true;
+                }
+            }
+            if grows {
+                self.nodes.tree.restyle(row, style);
+            }
         }
     }
 
     #[inline(never)]
     pub(super) fn lie_as_said(&mut self, node: usize, element: &Element) {
         let tree = &mut self.nodes.tree;
-        if element.edges.go_by_children() && element.shows_only_children() {
+        if element.joins_as_children() {
             tree.join_as_children(node);
         } else {
             tree.join(node, element.edges.joins());

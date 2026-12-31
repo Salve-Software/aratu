@@ -237,3 +237,18 @@ fn a_card_of_one_of_some_states_has_its_padding_for_the_others() {
     app.settle();
     assert_eq!(frame(&app, "One")[..3], [0.0, TOP, 320.0]);
 }
+
+#[test]
+fn lines_begin_at_the_words_of_a_card_whose_padding_is_set_last() {
+    let mut app = screen(|| {
+        card()
+            .padding_horizontal(0.0)
+            .child(list_row("One"))
+            .child(list_row("Two"))
+            .padding_horizontal(24.0)
+    });
+    let words = LEFT + 24.0;
+    assert_eq!(frame(&app, "Two")[0], words);
+    let line = line_at(&mut app, TOP + 52.0);
+    assert_eq!(line, Some([words, LEFT + WIDTH - 1.0]));
+}
