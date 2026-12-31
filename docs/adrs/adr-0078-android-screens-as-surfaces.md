@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-31
-**Version:** 1.13
+**Version:** 1.14
 
 ---
 
@@ -80,6 +80,12 @@ show through each other. So each button and label of the page had a group of its
 end that is not seen does not count, and layers that are both gone by then are said to go together. The
 track holds the page as it is until it is gone, and does not pass through half of its opacity, which was
 see-through again for one step of 8 ms.
+
+**What looks as before waits for the next frame** (version 1.14). A second after the last frame the groups of what no
+longer moves come back together. Often nothing is drawn for that: a surface leaves, and others are ordered anew.
+SurfaceFlinger still made a frame of it, and that one took 21 ms of processor time after each page that opened or
+closed, where one of the slide takes 3 (emulator of Android 17). The change stays in the transaction now, and goes with
+the next frame that has something to show, unless something was drawn for it or it gives memory back.
 
 **The compositor scales, too** (version 1.2). A layer that a track takes to another size, as a card
 that comes or a button that is pressed, is drawn once, in the larger of the two, and shown smaller,

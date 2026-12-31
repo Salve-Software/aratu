@@ -362,6 +362,11 @@ impl SurfaceTransaction {
         }
     }
 
+    /// Returns whether the memory of a buffer is free again once it is applied.
+    pub fn frees_memory(&self) -> bool {
+        !self.replaced.is_empty()
+    }
+
     /// Shows the changes. With the number of a `Timeline` that is not before the frame that it is for,
     /// and the system can tell whether it was late. Without one it is as soon as it can.
     pub fn apply(&mut self, timeline: Option<i64>) {
