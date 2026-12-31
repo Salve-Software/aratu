@@ -17,6 +17,7 @@ addr2line = { version = "0.27", default-features = false, features = ["loader", 
 anyhow = "1"
 aratu-dev.workspace = true
 aratu-image.workspace = true
+aratu-patch = { workspace = true, features = ["make"] }
 cargo_metadata = "0.23"
 clap = { version = "4.5", features = ["derive"] }
 notify = "9"

@@ -30,6 +30,7 @@ mod session;
 mod sessions;
 mod sqlite;
 mod symbols;
+mod updates;
 mod watch;
 mod web_links;
 mod widgets;
@@ -38,7 +39,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::project::Project;
 
@@ -111,6 +112,24 @@ enum Command {
         )]
         library: bool,
     },
+    #[command(about = "Makes an update of what changed since a build of the app, which takes it")]
+    Patch {
+        platform: Platform,
+        #[command(flatten)]
+        asked: OfUpdates,
+        #[arg(
+            long,
+            value_name = "PERCENT",
+            default_value_t = 100,
+            help = "How many of a hundred apps take it"
+        )]
+        share: u32,
+    },
+    #[command(about = "Has a key for the updates of the app, and says who takes which of them")]
+    Updates {
+        #[command(subcommand)]
+        what: Updates,
+    },
     #[command(
         about = "Sends the app on a simulator or an emulator a notification, as its server does"
     )]
@@ -181,6 +200,65 @@ enum Command {
     Other(Vec<String>),
 }
 
+#[derive(Args)]
+struct OfUpdates {
+    #[arg(short, long, help = "The package of the app, in a workspace")]
+    package: Option<String>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "The build that the app in the store is [default: the last one of `aratu build`]"
+    )]
+    base: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        help = "Where the files for the address of the updates are [default: `updates`]"
+    )]
+    to: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Updates {
+    #[command(about = "Makes the key of the app, and prints what `Cargo.toml` needs")]
+    Key {
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+    },
+    #[command(about = "Lists the updates for a build of the app")]
+    List {
+        platform: Platform,
+        #[command(flatten)]
+        asked: OfUpdates,
+    },
+    #[command(about = "Has more or fewer apps take an update")]
+    Share {
+        platform: Platform,
+        number: u32,
+        #[arg(help = "How many of a hundred apps take it")]
+        percent: u32,
+        #[command(flatten)]
+        asked: OfUpdates,
+    },
+    #[command(about = "Has the apps that took an update go back at their next start")]
+    Withdraw {
+        platform: Platform,
+        number: u32,
+        #[command(flatten)]
+        asked: OfUpdates,
+    },
+}
+
+impl OfUpdates {
+    fn asked(&self, platform: Platform) -> updates::Asked<'_> {
+        updates::Asked {
+            platform,
+            base: self.base.as_deref(),
+            folder: self.to.as_deref(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Platform {
     Desktop,
@@ -216,6 +294,33 @@ fn pair(text: &str) -> Result<(String, String), String> {
     Ok((name.into(), value.into()))
 }
 
+fn execute_for_updates(what: &Updates) -> Result<()> {
+    match what {
+        Updates::Key { package } => updates::keys::write_key(&Project::load(package.as_deref())?),
+        Updates::List { platform, asked } => {
+            let project = Project::load(asked.package.as_deref())?;
+            updates::lists::tell(&project, &asked.asked(*platform))
+        }
+        Updates::Share {
+            platform,
+            number,
+            percent,
+            asked,
+        } => {
+            let project = Project::load(asked.package.as_deref())?;
+            updates::lists::share(&project, &asked.asked(*platform), *number, *percent)
+        }
+        Updates::Withdraw {
+            platform,
+            number,
+            asked,
+        } => {
+            let project = Project::load(asked.package.as_deref())?;
+            updates::lists::withdraw(&project, &asked.asked(*platform), *number)
+        }
+    }
+}
+
 fn execute(command: Command) -> Result<()> {
     match command {
         Command::New { path, identifier } => new::create(&path, identifier),
@@ -246,10 +351,24 @@ fn execute(command: Command) -> Result<()> {
                 (_, true) => Destination::AnotherApp,
                 _ => Destination::Devices,
             };
-            let path = build::build(&project, platform, to, &profile)?;
+            let kind = updates::Kind {
+                platform,
+                to,
+                profile: &profile,
+            };
+            let path = build::build(&project, kind)?;
             println!("{}", path.display());
             Ok(())
         }
+        Command::Patch {
+            platform,
+            asked,
+            share,
+        } => {
+            let project = Project::load(asked.package.as_deref())?;
+            updates::patch::make_update(&project, &asked.asked(platform), share)
+        }
+        Command::Updates { what } => execute_for_updates(&what),
         Command::Push {
             title,
             body,

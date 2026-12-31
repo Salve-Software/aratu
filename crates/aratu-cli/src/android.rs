@@ -80,7 +80,12 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
     })
 }
 
-pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
+pub(crate) fn build(
+    project: &Project,
+    to: Destination,
+    profile: &str,
+    folder: Option<&Path>,
+) -> Result<PathBuf> {
     let sdk = Sdk::find()?;
     let mut toolchain = toolchain(ARM)?;
     linker::stand_before(&mut toolchain, ARM, clang(&sdk, ARM)?)?;
@@ -90,7 +95,7 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
     }
     let library = toolchain.build_for_release(project, Output::Library, profile)?;
     package::check_entries(project, &library)?;
-    let directory = library.parent().unwrap_or(Path::new("."));
+    let directory = folder.or(library.parent()).unwrap_or(Path::new("."));
     let (stripped, names) = split_symbols(project, &sdk, &library, directory)?;
     let contents = Contents {
         libraries: vec![stripped],

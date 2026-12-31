@@ -211,6 +211,9 @@ opt-level = "s"
 [profile.ship.package.aratu-notifications]
 opt-level = "s"
 
+[profile.ship.package.aratu-patch]
+opt-level = "s"
+
 [profile.ship.package.aratu-pdf]
 opt-level = "s"
 
@@ -232,10 +235,16 @@ opt-level = "s"
 [profile.ship.package.aratu-transfers]
 opt-level = "s"
 
+[profile.ship.package.aratu-updates]
+opt-level = "s"
+
 [profile.ship.package.aratu-web]
 opt-level = "s"
 
 [profile.ship.package.aratu-widgets]
+opt-level = "s"
+
+[profile.ship.package.ed25519-compact]
 opt-level = "s"
 
 [profile.ship.package.harfrust]

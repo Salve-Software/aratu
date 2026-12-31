@@ -11,12 +11,12 @@ use cargo_metadata::diagnostic::DiagnosticLevel;
 use cargo_metadata::{Artifact, Message, TargetKind};
 
 use crate::project::Project;
-use crate::{command, sqlite};
+use crate::{command, sqlite, updates};
 
 pub(crate) const DEFAULT_PROFILE: &str = "release";
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
 const PAINTER: &str = "aratu-raster";
-const BUILT_FOR_SIZE: [&str; 20] = [
+const BUILT_FOR_SIZE: [&str; 23] = [
     "aratu-android",
     "aratu-auth",
     "aratu-biometrics",
@@ -25,6 +25,7 @@ const BUILT_FOR_SIZE: [&str; 20] = [
     "aratu-media",
     "aratu-microphone",
     "aratu-notifications",
+    "aratu-patch",
     "aratu-pdf",
     "aratu-push",
     "aratu-refresh",
@@ -32,8 +33,10 @@ const BUILT_FOR_SIZE: [&str; 20] = [
     "aratu-svg",
     "aratu-system",
     "aratu-transfers",
+    "aratu-updates",
     "aratu-web",
     "aratu-widgets",
+    "ed25519-compact",
     "harfrust",
     "jni",
     sqlite::PACKAGE,
@@ -47,6 +50,7 @@ pub(crate) struct Toolchain {
     pub(crate) environment: Vec<(String, PathBuf)>,
     pub(crate) features: Vec<&'static str>,
     pub(crate) link_arguments: Vec<String>,
+    pub(crate) for_llvm: Vec<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,9 +107,13 @@ impl Toolchain {
         output: Output,
         profile: &str,
     ) -> Result<PathBuf> {
-        let mut command = self.command(project, output);
+        let mut this = self.clone();
+        if output != Output::StaticLibrary {
+            updates::enter_by_them(&mut this, project, profile)?;
+        }
+        let mut command = this.command(project, output);
         command.args(["--profile", profile]);
-        for setting in self.settings_for_symbols(output) {
+        for setting in this.settings_for_symbols(output) {
             command.args(["--config", &format!("profile.{profile}.{setting}")]);
         }
         let sources = [&sources_of_the_standard_library()?];
@@ -114,7 +122,7 @@ impl Toolchain {
         for level in levels(project, output, profile) {
             command.args(["--config", &format!("profile.{profile}.{level}")]);
         }
-        Ok(self.build(command, project, output)?.file)
+        Ok(this.build(command, project, output)?.file)
     }
 
     // The names of functions are kept apart from the app, to read the reports of its crashes.
@@ -193,8 +201,12 @@ impl Toolchain {
     }
 
     fn build(&self, mut command: Command, project: &Project, output: Output) -> Result<Built> {
-        if !self.link_arguments.is_empty() {
+        if !self.link_arguments.is_empty() || !self.for_llvm.is_empty() {
             command.arg("--");
+        }
+        if !self.for_llvm.is_empty() {
+            let told = self.for_llvm.join(" ");
+            command.args(["-C", &format!("llvm-args={told}")]);
         }
         for argument in &self.link_arguments {
             command.args(["-C", &format!("link-arg={argument}")]);

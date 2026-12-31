@@ -252,6 +252,7 @@ dependencies = [
  "anyhow",
  "aratu-dev",
  "aratu-image",
+ "aratu-patch",
  "cargo_metadata",
  "clap",
  "notify",

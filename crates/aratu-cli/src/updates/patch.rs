@@ -1,0 +1,96 @@
+//! Makes an update of what changed in an app since a build of it.
+
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use aratu_patch::make::{Entrances, Made, exports_of, make};
+
+use super::base::{Base, folder_of};
+use super::lists::Folder;
+use super::{Asked, Kind, natives, parts, settings_of};
+use crate::build;
+use crate::output::{status, warn};
+use crate::project::Project;
+use crate::symbols;
+
+const MAIN: &str = "_main";
+const FIRST_ON_APPLE: &str = "_aratu_main";
+const FIRST_ON_ANDROID: &str = "JNI_OnLoad";
+
+pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, share: u32) -> Result<()> {
+    let settings = settings_of(project)?.context("the app takes no updates")?;
+    let base = Base::find(project, asked.platform, asked.base)?;
+    base.check(project)?;
+    let mut folder = Folder::open(project, settings, asked.folder, base.number()?)?;
+    let kind = Kind {
+        platform: asked.platform,
+        to: base.destination(),
+        profile: &base.about.profile,
+    };
+    let place = folder_of(project).join("build").join(kind.made_for());
+    fs::create_dir_all(&place)?;
+    let result = build::build_in(Some(&place), project, kind)?;
+    let now = Base::of_build(project, kind, &result)?;
+    tell_what_stays(&base, &now)?;
+    let made = compare(project, &base, &now, &result)?;
+    let (changed, count) = (made.changed.len(), made.functions.len());
+    if made.patch.roots.is_empty() {
+        status("Nothing", "changed in the code of the app");
+        return Ok(());
+    }
+    let (number, size) = folder.add(made.patch, share)?;
+    keep_symbols(project, &base, &place, number)?;
+    let told = format!(
+        "{changed} of {} functions, and {} lead to them: {} KB",
+        made.all,
+        count - changed,
+        size.div_ceil(1024)
+    );
+    status("Changed", told);
+    Ok(())
+}
+
+// A crash in a function of this update is told by its place in the build that was made for it.
+fn keep_symbols(project: &Project, base: &Base, place: &Path, number: u32) -> Result<()> {
+    let kept = base.file_beside_others(project, &format!("{number}.symbols"))?;
+    if kept.exists() {
+        fs::remove_dir_all(&kept)?;
+    }
+    fs::rename(symbols::directory_for(project, place), kept)?;
+    Ok(())
+}
+
+fn tell_what_stays(base: &Base, now: &Base) -> Result<()> {
+    let differing = parts::differing(&base.about.parts, &now.about.parts);
+    ensure!(
+        differing.for_the_store.is_empty(),
+        "this needs another version in the store, as {} changed",
+        differing.for_the_store.join(", ")
+    );
+    if !differing.left_out.is_empty() {
+        let told = differing.left_out.join(", ");
+        warn("Stays", format!("{told}: as in the store"));
+    }
+    Ok(())
+}
+
+fn compare(project: &Project, base: &Base, now: &Base, result: &Path) -> Result<Made> {
+    let (before, after) = (base.build(), now.build());
+    let exports = exports_of(after.program)?;
+    let mut roots: Vec<&str> = exports.iter().map(String::as_str).collect();
+    roots.retain(|name| natives::is_one(name));
+    roots.push(MAIN);
+    let entrances = Entrances {
+        roots: &roots,
+        stay: &[FIRST_ON_APPLE, FIRST_ON_ANDROID],
+    };
+    let mut made = make(&before, &after, entrances)?;
+    let classes = result.with_file_name(format!("{}-apk/classes", project.package));
+    for root in &mut made.patch.roots {
+        if natives::is_one(&root.name) {
+            root.name = natives::told_to_java(&root.name, &classes)?;
+        }
+    }
+    Ok(made)
+}
