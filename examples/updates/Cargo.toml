@@ -1,0 +1,31 @@
+[package]
+name = "updates"
+description = "An app that takes updates without a store, and says which one it runs with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Updates"
+identifier = "dev.aratu.updates"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+# The other half of this key is in `example.key`, for everybody. `aratu updates key` makes one for an app of yours,
+# and keeps that half where nobody else has it.
+[package.metadata.aratu.updates]
+address = "http://localhost:8099"
+key = "a4dc1dd47ad3e7729987b28aa1bae1c8785f688c107d8e4a3fa9d1f2751644cc"
+
+[[bin]]
+name = "updates"
+test = false
+
+[dependencies]
+aratu = { workspace = true, features = ["components", "updates"] }
+support = { path = "../support" }
+
+[lints]
+workspace = true

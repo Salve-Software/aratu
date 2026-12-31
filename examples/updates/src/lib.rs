@@ -1,0 +1,64 @@
+//! An app that takes updates without a store: it says which one it runs with, and which one it has from its next start.
+
+#[cfg(test)]
+mod tests;
+
+use std::time::Duration;
+
+use aratu::components::{Theme, body, button, caption, card, page};
+use aratu::{Config, Element, Error, after, effect, signal, spawn, updates};
+use support::Arguments;
+
+// `UPDATE_SAYS="High water at noon" aratu patch android` makes an update that says something else.
+const SAID: &str = match option_env!("UPDATE_SAYS") {
+    Some(said) => said,
+    None => "Low water at six",
+};
+const SOON: Duration = Duration::from_secs(1);
+const PANICS: &str = "It panics";
+const ENDS: &str = "It ends";
+
+/// Runs the example with the options of a command line.
+pub fn run(arguments: Arguments) -> Result<(), Error> {
+    let options = arguments.finish("");
+    let config = Config {
+        title: "Aratu: updates".into(),
+        size: (420.0, 640.0),
+        ..Theme::default().config()
+    };
+    println!("says {SAID:?} and runs with {:?}", updates::running());
+    options.run(config, app)
+}
+
+fn app() -> Element {
+    let asked = signal(None);
+    let look = move || {
+        spawn(async move { asked.set(Some(updates::look().await)) });
+    };
+    effect(|| println!("waits for {:?}", updates::waiting()));
+    if SAID == PANICS {
+        after(SOON, || panic!("this update breaks the app"));
+    }
+    if SAID == ENDS {
+        after(SOON, || std::process::exit(1));
+    }
+    let runs = || match updates::running() {
+        Some(number) => format!("This is update {number}."),
+        None => "This is the app as the store gave it out.".into(),
+    };
+    let waits = || match updates::waiting() {
+        Some(number) => format!("Update {number} is there from the next start on."),
+        None => "Nothing newer is there.".into(),
+    };
+    let answered = move || match asked.get() {
+        Some(Err(error)) => format!("{error}."),
+        _ => String::new(),
+    };
+    page("Updates")
+        .child(card().child(body(SAID)).child(caption(runs())))
+        .child(card().child(body(waits)).child(caption(answered)))
+        .child(button("Look now").on_tap(look))
+        .into()
+}
+
+aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
