@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
 # inside its process: `mail`, `notes`, `services`, `components`, `samples` and `gallery` as a screen
-# reader does, and `views`, `chat`, `samples`, `form`, `drawing` and `shopping` with fingers. The last one is an app
-# in Swift that shows the notes among screens of its own.
+# reader does, and `views`, `browser`, `chat`, `samples`, `form`, `drawing` and `shopping` with fingers. The last one
+# is an app in Swift that shows the notes among screens of its own.
 #   sh crates/aratu-metal/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -80,6 +80,8 @@ run_inside samples "$here/tests/board.m"
 run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false
+run_inside browser "$here/tests/page_keyboard.m"
+run_inside chat "$here/tests/first_keyboard.m"
 run_inside chat "$here/tests/keyboard_drag.m"
 run_inside chat "$here/tests/keyboard_hidden.m"
 run_inside samples "$here/tests/over_keyboard.m"
