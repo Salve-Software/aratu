@@ -128,7 +128,7 @@ class Plans(unittest.TestCase):
         parts, costs, macs = self.planned(mode="version")
         known = set(re.findall(r"^        ([a-z-]+)\)", (plan.ROOT / "scripts/check.sh").read_text(), re.MULTILINE))
         self.assertEqual(parts, known)
-        self.assertEqual((costs, macs), ({"frames": "", "android": "", "ios": ""}, 3))
+        self.assertEqual((costs, macs), ({"frames": "", "android": "", "ios": ""}, 4))
 
     def test_a_system_is_told_by_what_a_dependency_says(self):
         for condition, systems in {

@@ -4,7 +4,8 @@
 #   sh scripts/check.sh --lint     everything but the tests
 #   sh scripts/check.sh <part>…    some of it, as the CI does on several machines at once. The parts are
 #       source java lint-macos lint-ios lint-android lint-linux
-#       test-engine test-ui test-examples test-pixels test-as-data test-ui-as-data app-android app-update app-apple
+#       test-engine test-ui test-examples test-pixels test-as-data test-ui-as-data test-ui-as-update app-android
+#       app-update app-apple
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -69,6 +70,11 @@ run_part() {
             ;;
         test-as-data) python3 -B scripts/as_data.py aratu-layout aratu-reactive aratu-scene aratu-vector ;;
         test-ui-as-data) python3 -B scripts/as_data.py aratu-ui ;;
+        test-ui-as-update)
+            last="$(git ls-remote --tags --refs --sort=v:refname origin 'v*' | sed 's|.*/||' | grep -v -e - | tail -n 1)"
+            git fetch --quiet --depth 1 origin "refs/tags/$last:refs/tags/$last"
+            python3 -B scripts/as_data.py aratu-ui --from "$last"
+            ;;
         app-android)
             cargo aratu build android --package services --profile ship
             cargo aratu build android --store --package services --profile ship

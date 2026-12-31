@@ -59,6 +59,7 @@ FOR_A_VERSION = [
     Job("All tests on a Mac", ["test-engine", "test-ui", "test-examples", "test-pixels"], MAC, FOR_MAC),
     Job("Lints and apps for Apple", ["lint-macos", "lint-ios", "app-apple"], MAC, f"{FOR_IPHONE} {FOR_SIMULATOR}"),
     Job("Tests of the interface as data", ["test-ui-as-data"], ARM, FOR_ARM),
+    Job("Tests of the interface in the last version", ["test-ui-as-update"], MAC, FOR_MAC),
 ]
 FRAMES = {"name": "a frame", "of": "frames", "runner": LINUX, "targets": FOR_LINUX, "words": ""}
 APP_FOR_ANDROID = {"name": "an app for Android", "of": "android", "runner": LINUX, "targets": FOR_ANDROID, "words": ""}
