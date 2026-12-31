@@ -95,6 +95,14 @@ plays its session again (ADR-0133). Each call has to show the same: `tests/tape/
 `tests/library.rs` in `aratu` and `tests/session.rs` in `examples/mail`. `SEED` and `SECONDS` run
 others. What comes to an app by a new way belongs in one of them.
 
+## All of it as data
+
+What `aratu patch` brings to an app is run by an interpreter. `python3 -B scripts/as_data.py aratu-layout` runs the
+tests of a crate with **each of its functions as data**, and expects the same of them. So whatever the framework does is
+a test of the interpreter, too. Nothing unwinds through data, so tests that panic are left out, and told. It takes a
+minute for a small crate, and ten for `aratu-ui`. Run that one after a change of `aratu-interpreter` or `aratu-patch`:
+the CI does it for a version.
+
 ## Apps without a window
 
 `aratu_ui::Headless` runs a root element and drives it like a user: `tap` and `find` take the text

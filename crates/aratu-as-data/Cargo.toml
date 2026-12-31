@@ -1,0 +1,25 @@
+[package]
+name = "aratu-as-data"
+description = "Runs a program with each of its functions as data, so that the tests of the framework are those of its interpreter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[[bin]]
+name = "as-data"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+aratu-patch = { workspace = true, features = ["make", "of-all"] }
+
+[lints]
+workspace = true

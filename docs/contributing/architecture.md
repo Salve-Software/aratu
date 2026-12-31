@@ -59,6 +59,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-dev`           | messages between `aratu run` and the app                      |                      |
 | `aratu-cli`           | the tool: new, build, run                                     | dev, image           |
 | `aratu-damage`        | damaged copies of files, for tests                            |                      |
+| `aratu-as-data`       | runs a program with each of its functions as data, for tests  | patch                |
 
 Dependencies go in this one direction. `examples/` has the demo apps, which are also benchmark
 scenarios, and `examples/support` their command line. `bench/` has the native apps and the scripts.

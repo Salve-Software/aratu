@@ -190,6 +190,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-as-data"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-patch",
+]
+
+[[package]]
 name = "aratu-auth"
 version = "0.0.0-dev"
 dependencies = [

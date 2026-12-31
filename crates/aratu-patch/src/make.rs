@@ -1,5 +1,7 @@
 //! Finds what changed between two builds of an app, and makes a patch of it.
 
+#[cfg(feature = "of-all")]
+mod all;
 mod atoms;
 mod check;
 mod code;
@@ -120,4 +122,20 @@ pub fn make(
     between.refuse_other_entrances()?;
     between.refuse_what_nobody_leads_to()?;
     pack::pack(&between)
+}
+
+/// Makes a patch of a program that has all of its functions, to try the interpreter with them.
+#[cfg(feature = "of-all")]
+#[doc(hidden)]
+pub fn make_of_all(build: &Build<'_>, entrances: Entrances<'_>) -> Result<Made, Impossible> {
+    let atoms = objects::read(&build.objects)?;
+    let program = program::Program::read(build.program)?;
+    pack::pack(&pack::Between {
+        before: &atoms,
+        after: &atoms,
+        compared: &compare::Compared::with_all_changed(&atoms),
+        store: &program,
+        now: &program,
+        entrances,
+    })
 }

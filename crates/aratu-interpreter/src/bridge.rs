@@ -12,7 +12,11 @@ use crate::cpu::{Cpu, LINK, STACK};
 use crate::op::At;
 use crate::program::{self, Slot};
 
-pub(crate) const ENTRIES: usize = 4096;
+pub(crate) const ENTRIES: usize = if cfg!(feature = "many-entries") {
+    65_536
+} else {
+    4_096
+};
 const ENTRY: u64 = 8;
 const FRAME: u8 = 29;
 const ENTERED: u8 = 17;
