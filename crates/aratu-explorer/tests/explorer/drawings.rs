@@ -1,5 +1,6 @@
 //! What the explorer says of a canvas on which nothing is drawn.
 
+use aratu_components::{DayLook, calendar_view};
 use aratu_explorer::{Explorer, Report, Rule, is_drawn};
 use aratu_ui::canvas::{Canvas, Path, canvas};
 use aratu_ui::{Element, Error, Headless, Rect, Rgba, Signal, signal};
@@ -72,6 +73,13 @@ fn what_waits_for_a_finger_is_empty_before() {
 fn what_no_reader_has_a_name_for_may_be_empty() {
     let confetti = || page().child(canvas(|_| ()).height(120.0).accessibility_hidden());
     let report = told(move || open(confetti));
+    assert!(report.findings.is_empty(), "{report}");
+}
+
+#[test]
+fn a_month_with_nothing_on_its_days_is_fine() {
+    let month = || page().child(calendar_view(|_| DayLook::plain()));
+    let report = told(move || open(month));
     assert!(report.findings.is_empty(), "{report}");
 }
 
