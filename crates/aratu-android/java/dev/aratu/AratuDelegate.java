@@ -229,7 +229,7 @@ public final class AratuDelegate {
     @SuppressWarnings("deprecation")
     private void takeWindow() {
         Window window = activity.getWindow();
-        surface = new WindowSurface(app, asyncHandler);
+        surface = new WindowSurface(app, window, asyncHandler);
         window.takeSurface(surface);
         window.setFormat(PixelFormat.TRANSLUCENT);
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
