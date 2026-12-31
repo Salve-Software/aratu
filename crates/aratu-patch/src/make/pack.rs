@@ -11,7 +11,7 @@ use super::program::{Place, Program};
 use super::region::Region;
 use super::relocations::Sort;
 use super::{Entrances, Impossible, Made};
-use crate::{Data, Function, OfSystem, OfThread, Patch, Root, To, Way};
+use crate::{Data, Function, OfSystem, OfThread, Patch, Root, To, Way, Words};
 
 const POINTER: u64 = 8;
 const INSTRUCTION: u64 = 4;
@@ -149,7 +149,33 @@ impl<'a, 'b> Packer<'a, 'b> {
             references.push(crate::Reference { word, way, to });
         }
         references.sort_by_key(|reference| reference.word);
+        let words = self.words_of_program(atom).unwrap_or(Words::Own(words));
         Ok(Function { words, references })
+    }
+
+    // Most functions of a patch are as they were, and only lead to others. The linker may have written some of their
+    // instructions another way.
+    fn words_of_program(&self, atom: &Atom<'_>) -> Option<Words> {
+        let Between { before, store, .. } = self.between;
+        let name = atom.name()?;
+        let old = &before.all[*before.named.get(name)?];
+        let start = store.place_of(name)?.single()?;
+        let own = &*atom.content;
+        let there = store.bytes(start, own.len())?;
+        let mut references = atom.references.iter().peekable();
+        let is_same = |(at, (own, there)): (usize, (&[u8; 4], &[u8; 4]))| {
+            let of_word = |reference: &&Reference<'_>| reference.at == at as u64 * INSTRUCTION;
+            let reference = references.next_if(|reference| of_word(reference));
+            let kept = reference.map_or(u32::MAX, |reference| reference.sort.kept_by_linker());
+            let [own, there] = [own, there].map(|word| u32::from_le_bytes(*word) & kept);
+            own == there
+        };
+        let words = own.as_chunks().0.iter().zip(there.as_chunks().0);
+        let is_there = old.content == atom.content && words.enumerate().all(is_same);
+        is_there.then_some(Words::OfProgram {
+            start,
+            count: (own.len() / 4) as u32,
+        })
     }
 
     fn follow_data(&mut self, number: usize) -> Result<(), Impossible> {
@@ -371,33 +397,19 @@ impl<'a, 'b> Packer<'a, 'b> {
     }
 
     fn refuse_what_cannot_run(&self, roots: &[Root]) -> Result<(), Impossible> {
-        let place_of = |to: To| match to {
-            To::Function(number) => interpreter::Place::Function(number),
-            To::Program(_) | To::Data(_) | To::System(_) => interpreter::Place::Address(0),
-        };
-        let refers = |reference: &crate::Reference| interpreter::Reference {
-            word: reference.word,
-            way: reference.way,
-            to: place_of(reference.to),
-        };
-        for (number, function) in self.functions.iter().enumerate() {
-            let references: Vec<_> = function.references.iter().map(refers).collect();
-            let words = &function.words;
-            let function = interpreter::Function {
-                words,
-                references: &references,
+        let checked = Checked::new(self.between.store, &self.functions);
+        if let Err(refused) = Interpreted::check(&checked) {
+            let (Refused::Instruction { function, word } | Refused::Reference { function, word }) =
+                refused
+            else {
+                return Err(too_much(self.functions.len()));
             };
-            if let Err(refused) = Interpreted::check(&[function]) {
-                let told = self.atom(self.order[number]).told();
-                let word = match refused {
-                    Refused::Instruction { word, .. } | Refused::Reference { word, .. } => word,
-                    Refused::TooMany => 0,
-                };
-                let instruction = words.get(word).copied().unwrap_or_default();
-                return Err(Impossible(format!(
-                    "{told} cannot be data for its instruction {word}, {instruction:08x}"
-                )));
-            }
+            let told = self.atom(self.order[function]).told();
+            let instruction = checked.words[function].get(word).copied();
+            return Err(Impossible(format!(
+                "{told} cannot be data for its instruction {word}, {:08x}",
+                instruction.unwrap_or_default()
+            )));
         }
         let of_data = self.data.pointers.iter().chain(&self.of_threads.pointers);
         let called = of_data.map(|(_, to)| *to);
@@ -415,14 +427,62 @@ impl<'a, 'b> Packer<'a, 'b> {
             .filter(|to| matches!(to, To::Function(_)))
             .count();
         if count > Interpreted::MOST_ENTRIES {
-            let told = "too much changed for a patch";
-            return Err(Impossible(format!(
-                "{told}: {} functions",
-                self.functions.len()
-            )));
+            return Err(too_much(self.functions.len()));
         }
         Ok(())
     }
+}
+
+// The functions of a patch as an app will read them, but for the addresses.
+struct Checked<'a> {
+    functions: &'a [Function],
+    words: Vec<Vec<u32>>,
+}
+
+impl<'a> Checked<'a> {
+    fn new(store: &Program<'_>, functions: &'a [Function]) -> Self {
+        let words = functions.iter().map(|function| match &function.words {
+            Words::Own(words) => words.clone(),
+            Words::OfProgram { start, count } => {
+                let bytes = store.bytes(*start, *count as usize * 4);
+                let words = bytes.unwrap_or_default().as_chunks().0.iter().copied();
+                words.map(u32::from_le_bytes).collect()
+            }
+        });
+        Self {
+            functions,
+            words: words.collect(),
+        }
+    }
+}
+
+impl interpreter::Functions for Checked<'_> {
+    fn count(&self) -> usize {
+        self.functions.len()
+    }
+
+    fn read(&self, number: usize) -> interpreter::Function<'_> {
+        let refers = |reference: &crate::Reference| interpreter::Reference {
+            word: reference.word,
+            way: reference.way,
+            to: match reference.to {
+                To::Function(number) => interpreter::Place::Function(number),
+                To::Program(_) | To::Data(_) | To::System(_) => interpreter::Place::Address(0),
+            },
+        };
+        interpreter::Function {
+            words: &self.words[number],
+            references: self.functions[number]
+                .references
+                .iter()
+                .map(refers)
+                .collect(),
+        }
+    }
+}
+
+fn too_much(count: usize) -> Impossible {
+    Impossible(format!("too much changed for a patch: {count} functions"))
 }
 
 fn unknown_way(atom: &Atom<'_>) -> Impossible {

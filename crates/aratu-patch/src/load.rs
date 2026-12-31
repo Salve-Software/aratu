@@ -2,12 +2,12 @@
 
 use std::alloc::{Layout, alloc_zeroed, handle_alloc_error};
 use std::ffi::{CString, c_char, c_int, c_void};
-use std::{fmt, ptr};
+use std::{fmt, ptr, slice};
 
 use aratu_interpreter::{self as interpreter, Place, Program};
 
 use crate::build::build_of;
-use crate::patch::{Data, OfSystem, Patch, To};
+use crate::patch::{Data, Function, OfSystem, Patch, Reference, Root, To, Words};
 
 #[cfg(target_vendor = "apple")]
 const EVERYWHERE: *mut c_void = ptr::without_provenance_mut(-2_isize as usize);
@@ -77,7 +77,7 @@ impl Patch {
     /// Makes the patch a part of the program that begins at `program`. That is this very one, and has run none of the
     /// functions of the patch.
     #[doc(hidden)]
-    pub unsafe fn load(&self, program: *const u8) -> Result<Loaded, Refused> {
+    pub unsafe fn load(self, program: *const u8) -> Result<Loaded, Refused> {
         // SAFETY: the caller promises that the program is there.
         if unsafe { build_of(program) } != Some(&self.build) {
             return Err(Refused::OtherBuild);
@@ -90,35 +90,19 @@ impl Patch {
         let data = room_for(&self.data);
         // SAFETY: the room is as large as the data, and nobody else knows it yet.
         unsafe { data.copy_from_nonoverlapping(self.data.bytes.as_ptr(), self.data.bytes.len()) };
-        let place_of = |to: To| match to {
-            To::Program(place) => Place::Address(program as u64 + place),
-            To::Function(number) => Place::Function(number),
-            To::Data(place) => Place::Address(data as u64 + place),
-            To::System(number) => Place::Address(of_system[number as usize]),
+        let addresses = Addresses {
+            program: program as u64,
+            data: data as u64,
+            of_system,
         };
-        let refers = |reference: &crate::Reference| interpreter::Reference {
-            word: reference.word,
-            way: reference.way,
-            to: place_of(reference.to),
-        };
-        let references: Vec<Vec<interpreter::Reference>> = self
-            .functions
-            .iter()
-            .map(|function| function.references.iter().map(refers).collect())
-            .collect();
-        let functions: Vec<interpreter::Function<'_>> = self
-            .functions
-            .iter()
-            .zip(&references)
-            .map(|(function, references)| interpreter::Function {
-                words: &function.words,
-                references,
-            })
-            .collect();
+        let code = Box::new(Code {
+            functions: self.functions,
+            addresses: addresses.clone(),
+        });
         // SAFETY: whoever loads a patch promises that it is for this program.
-        let code = unsafe { Program::load(&functions) }?;
+        let code = unsafe { Program::load(code) };
         for (at, to) in &self.data.pointers {
-            let address = match place_of(*to) {
+            let address = match addresses.place_of(*to) {
                 Place::Address(address) => address,
                 Place::Function(number) => code.entry(number as usize)?,
             };
@@ -134,14 +118,60 @@ impl Patch {
         unsafe {
             crate::threads::prepare(data, &self.data.of_thread);
         }
-        let entry =
-            |root: &crate::Root| Ok((root.name.clone(), code.entry(root.function as usize)?));
-        let entries = self
-            .roots
-            .iter()
-            .map(entry)
-            .collect::<Result<_, Refused>>()?;
-        Ok(Loaded { entries })
+        let entry = |root: Root| Ok((root.name, code.entry(root.function as usize)?));
+        let entries = self.roots.into_iter().map(entry);
+        Ok(Loaded {
+            entries: entries.collect::<Result<_, Refused>>()?,
+        })
+    }
+}
+
+#[derive(Clone)]
+struct Addresses {
+    program: u64,
+    data: u64,
+    of_system: Vec<u64>,
+}
+
+impl Addresses {
+    fn place_of(&self, to: To) -> Place {
+        match to {
+            To::Program(place) => Place::Address(self.program + place),
+            To::Function(number) => Place::Function(number),
+            To::Data(place) => Place::Address(self.data + place),
+            To::System(number) => Place::Address(self.of_system[number as usize]),
+        }
+    }
+}
+
+struct Code {
+    functions: Vec<Function>,
+    addresses: Addresses,
+}
+
+impl interpreter::Functions for Code {
+    fn count(&self) -> usize {
+        self.functions.len()
+    }
+
+    fn read(&self, number: usize) -> interpreter::Function<'_> {
+        let function = &self.functions[number];
+        let refers = |reference: &Reference| interpreter::Reference {
+            word: reference.word,
+            way: reference.way,
+            to: self.addresses.place_of(reference.to),
+        };
+        interpreter::Function {
+            words: match &function.words {
+                Words::Own(words) => words,
+                Words::OfProgram { start, count } => {
+                    let start = (self.addresses.program + start) as *const u32;
+                    // SAFETY: the program that the patch is for has this function there.
+                    unsafe { slice::from_raw_parts(start, *count as usize) }
+                }
+            },
+            references: function.references.iter().map(refers).collect(),
+        }
     }
 }
 

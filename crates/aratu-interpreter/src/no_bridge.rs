@@ -2,6 +2,7 @@
 
 use crate::cpu::Cpu;
 use crate::op::At;
+use crate::program::Slot;
 
 pub(crate) const ENTRIES: usize = 0;
 
@@ -9,7 +10,7 @@ pub(crate) mod room {
     pub(crate) struct Room;
 }
 
-pub(crate) fn entry_of(_: u64) -> Option<u64> {
+pub(crate) fn entry_of(_: &'static Slot) -> Option<u64> {
     None
 }
 

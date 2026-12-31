@@ -1,6 +1,8 @@
 //! A patch as bytes. Its numbers are short if they are small, and most of them say how far one is from the last.
 
-use crate::patch::{Damaged, Data, Function, OfSystem, OfThread, Patch, Reference, Root, To, Way};
+use crate::patch::{
+    Damaged, Data, Function, OfSystem, OfThread, Patch, Reference, Root, To, Way, Words,
+};
 
 const KIND: &[u8; 8] = b"aratu p1";
 const WAYS: [Way; 3] = [Way::Whole, Way::Page, Way::InPage];
@@ -16,12 +18,21 @@ impl Patch {
             out.number(one.may_be_missing.into());
             out.bytes(one.name.as_bytes());
         });
-        out.number(self.functions.len() as u64);
+        out.all(&self.functions, |out, function| match &function.words {
+            Words::Own(words) => {
+                out.number(0);
+                out.number(words.len() as u64);
+            }
+            Words::OfProgram { start, count } => {
+                out.number(*start);
+                out.number((*count).into());
+            }
+        });
         for function in &self.functions {
-            out.number(function.words.len() as u64);
-        }
-        for word in self.functions.iter().flat_map(|function| &function.words) {
-            out.0.extend(word.to_le_bytes());
+            if let Words::Own(words) = &function.words {
+                out.0
+                    .extend(words.iter().flat_map(|word| word.to_le_bytes()));
+            }
         }
         for function in &self.functions {
             out.references(&function.references);
@@ -48,19 +59,23 @@ impl Patch {
                 name: read.text()?,
             })
         })?;
-        let lengths = read.all(Reader::count)?;
-        let mut functions = Vec::with_capacity(lengths.len());
-        for length in lengths {
-            let words = read.take(length.checked_mul(4).ok_or(Damaged)?)?;
-            let words = words.as_chunks().0.iter().copied();
-            functions.push(Function {
-                words: words.map(u32::from_le_bytes).collect(),
-                references: Vec::new(),
+        let places = read.all(|read| Ok((read.number()?, read.small()?)))?;
+        let mut functions = Vec::with_capacity(places.len());
+        for (start, count) in &places {
+            functions.push(match start {
+                0 => Words::Own(read.words(*count)?),
+                start => Words::OfProgram {
+                    start: *start,
+                    count: *count,
+                },
             });
         }
-        for function in &mut functions {
-            function.references = read.references(function.words.len() as u64)?;
-        }
+        let functions = functions.into_iter().zip(places);
+        let functions = functions.map(|(words, (_, count))| {
+            let references = read.references(count.into())?;
+            Ok(Function { words, references })
+        });
+        let functions = functions.collect::<Result<_, _>>()?;
         let data = read.data()?;
         let roots = read.all(|read| {
             Ok(Root {
@@ -209,6 +224,12 @@ impl<'a> Reader<'a> {
     fn bytes(&mut self) -> Result<&'a [u8], Damaged> {
         let length = self.count()?;
         self.take(length)
+    }
+
+    fn words(&mut self, count: u32) -> Result<Vec<u32>, Damaged> {
+        let words = self.take((count as usize).checked_mul(4).ok_or(Damaged)?)?;
+        let words = words.as_chunks().0.iter().copied();
+        Ok(words.map(u32::from_le_bytes).collect())
     }
 
     fn text(&mut self) -> Result<String, Damaged> {

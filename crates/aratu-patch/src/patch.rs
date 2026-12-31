@@ -27,10 +27,17 @@ pub struct Root {
 }
 
 /// A function that changed, or that leads to one: its instructions, and what they refer to.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
-    pub words: Vec<u32>,
+    pub words: Words,
     pub references: Vec<Reference>,
+}
+
+/// The instructions of a function. The program has those of one that only leads to others than before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Words {
+    Own(Vec<u32>),
+    OfProgram { start: u64, count: u32 },
 }
 
 /// What the instruction with this number refers to.

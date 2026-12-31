@@ -138,13 +138,15 @@ impl<'a> Program<'a> {
         self.exports.contains(name.as_bytes())
     }
 
-    pub(super) fn has(&self, at: u64, content: &[u8], but: &[u64]) -> bool {
-        let there = self.sections.iter().find_map(|section| {
+    pub(super) fn bytes(&self, at: u64, length: usize) -> Option<&'a [u8]> {
+        self.sections.iter().find_map(|section| {
             let first = at.checked_sub(section.start)? as usize;
-            section
-                .content
-                .get(first..first.checked_add(content.len())?)
-        });
+            section.content.get(first..first.checked_add(length)?)
+        })
+    }
+
+    pub(super) fn has(&self, at: u64, content: &[u8], but: &[u64]) -> bool {
+        let there = self.bytes(at, content.len());
         there.is_some_and(|there| {
             let is_pointer = |at: usize| {
                 but.iter()

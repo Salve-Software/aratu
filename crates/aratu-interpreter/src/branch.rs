@@ -1,11 +1,13 @@
 //! Jumps, calls and returns.
 
+use std::ptr;
 use std::sync::atomic::{Ordering, fence};
 
 use crate::bridge;
 use crate::cpu::{Cpu, LINK, STACK, read_from, written_to};
 use crate::decode::Here;
 use crate::op::{At, Op, Run, Word};
+use crate::program::Slot;
 
 const NO_EFFECT: u32 = 0xd503_201f;
 const BARRIER: u32 = 0xd503_3000;
@@ -57,7 +59,12 @@ fn call_inside(cpu: &mut Cpu, at: At) -> At {
 
 fn call_function(cpu: &mut Cpu, at: At) -> At {
     cpu.set(LINK, at.next().address());
-    At::from_address(at.op().number)
+    function_of(at.op()).first()
+}
+
+fn function_of(op: &Op) -> &'static Slot {
+    // SAFETY: `to_function` wrote it, and a function is there for as long as the process.
+    unsafe { &*(op.number as *const Slot) }
 }
 
 fn call_register(cpu: &mut Cpu, at: At) -> At {
@@ -75,7 +82,7 @@ fn jump_away(cpu: &mut Cpu, at: At) -> At {
 }
 
 fn jump_to_function(_: &mut Cpu, at: At) -> At {
-    At::from_address(at.op().number)
+    function_of(at.op()).first()
 }
 
 // By a table of the function, or on to another one that takes the place of this one.
@@ -169,10 +176,10 @@ pub(crate) fn to_address(word: Word, to: u64) -> Op {
     }
 }
 
-pub(crate) fn to_function(word: Word, first: u64) -> Op {
+pub(crate) fn to_function(word: Word, function: &'static Slot) -> Op {
     let is_call = word.has(31);
     Op {
-        number: first,
+        number: ptr::from_ref(function) as u64,
         ..Op::with(if is_call {
             call_function
         } else {

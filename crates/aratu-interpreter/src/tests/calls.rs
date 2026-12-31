@@ -10,7 +10,7 @@ use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
 use crate::bridge::room::count_of_segments;
 use crate::op::Word;
-use crate::program::{Function, Place, Program, Reference, Way};
+use crate::program::{Function, Functions, Place, Program, Reference, Way};
 
 const SEEDS: [u64; 4] = [1, 0x9e37_79b9_7f4a_7c15, u64::MAX, 0x0123_4567_89ab_cdef];
 const DEPTH: u64 = 3_000;
@@ -85,11 +85,11 @@ impl Copied {
 
     fn add(&mut self, start: u64) {
         let is_known = |function: &u64| {
-            Program::check(&[Function {
-                words: words(*function),
-                references: &self.references(*function),
-            }])
-            .is_ok()
+            let alone = Copied {
+                numbers: BTreeMap::new(),
+                order: vec![*function],
+            };
+            Program::check(&alone).is_ok()
         };
         if !self.numbers.contains_key(&start) && is_known(&start) {
             self.numbers.insert(start, self.order.len() as u32);
@@ -129,30 +129,33 @@ impl Copied {
         };
         words(start).iter().enumerate().filter_map(of_one).collect()
     }
+}
 
-    fn load(&self) -> Program {
-        let references: Vec<_> = self
-            .order
-            .iter()
-            .map(|start| self.references(*start))
-            .collect();
-        let functions: Vec<Function<'_>> = self
-            .order
-            .iter()
-            .zip(&references)
-            .map(|(start, references)| Function {
-                words: words(*start),
-                references,
-            })
-            .collect();
+impl Functions for Copied {
+    fn count(&self) -> usize {
+        self.order.len()
+    }
+
+    fn read(&self, number: usize) -> Function<'_> {
+        let start = self.order[number];
+        Function {
+            words: words(start),
+            references: self.references(start),
+        }
+    }
+}
+
+impl Copied {
+    fn entry(self) -> u64 {
+        Program::check(&self).expect("functions that can be run");
         // SAFETY: they are functions of this very program, and lead where they do there.
-        unsafe { Program::load(&functions) }.expect("functions that can be run")
+        let program = unsafe { Program::load(Box::new(self)) };
+        program.entry(0).expect("an entry")
     }
 }
 
 fn as_data(sample: fn(u64) -> u64) -> fn(u64) -> u64 {
-    let copied = Copied::from(sample as *const () as u64);
-    let entry = copied.load().entry(0).expect("an entry");
+    let entry = Copied::from(sample as *const () as u64).entry();
     // SAFETY: the entry is called as the sample is.
     unsafe { std::mem::transmute::<u64, fn(u64) -> u64>(entry) }
 }
@@ -245,8 +248,7 @@ fn the_program_and_the_functions_call_each_other_as_deep_as_they_like() {
         samples::through_another(left, all_native)
     }
 
-    let copied = Copied::from(samples::through_another as *const () as u64);
-    let entry = copied.load().entry(0).expect("an entry");
+    let entry = Copied::from(samples::through_another as *const () as u64).entry();
     // SAFETY: the entry is called as the sample is.
     let as_data = unsafe { std::mem::transmute::<u64, fn(u64, Sample) -> u64>(entry) };
     BACK.set(as_data).expect("the first time");
