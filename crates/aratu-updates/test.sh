@@ -1,6 +1,6 @@
 #!/bin/sh
 # Has `examples/updates` take updates from a server on this computer: one that is shared little by little, one that
-# breaks the app, and none any more. In the emulator of Android, or in the booted simulator of iOS:
+# breaks the app, none any more, and some while it is open. In the emulator of Android, or in the booted simulator of iOS:
 #   sh crates/aratu-updates/test.sh android
 #   sh crates/aratu-updates/test.sh ios
 set -eu
@@ -27,6 +27,7 @@ start_android() {
     "$adb" shell am start -W -n "$app/dev.aratu.AratuActivity" >/dev/null
 }
 said_android() { "$adb" logcat -d -v raw -s RustStdoutStderr; }
+process_android() { "$adb" shell pidof "$app"; }
 stop_android() { "$adb" shell am force-stop "$app"; }
 ended_android() { "$adb" shell pidof "$app" >/dev/null || echo it is gone; }
 
@@ -39,6 +40,7 @@ start_ios() {
     launched=$!
 }
 said_ios() { cat "$out/said.txt"; }
+process_ios() { xcrun simctl spawn "$phone" launchctl list | grep -F "UIKitApplication:$app" | cut -f 1; }
 stop_ios() { xcrun simctl terminate "$phone" "$app" 2>/dev/null || true; }
 ended_ios() { kill -0 "$launched" 2>/dev/null || echo it is gone; }
 
@@ -85,7 +87,7 @@ cp -R "$built" "$out/store.${built##*.}"
 "install_$platform" "$out/store.${built##*.}"
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out/address" >"$out/asked.txt" 2>&1 &
 server=$!
-trap 'kill $server; wait $server 2>/dev/null; "stop_$platform"' EXIT
+trap 'kill $server; wait $server 2>/dev/null || true; "stop_$platform"' EXIT
 
 # Nobody takes one that is shared with none of a hundred apps, and everybody one that is for all of them.
 expect 'says "Low water at six" and runs with None'
@@ -122,4 +124,29 @@ expect 'says "High water at noon" and runs with Some(1)'
 of_updates updates withdraw "$platform" 1
 expect 'runs with Some(1)' 'the update of this app is withdrawn'
 expect 'says "Low water at six" and runs with None'
+
+# An app that is open goes on with one that is urgent, and so does one that asks for it.
+update "It hurries" --urgent
+of_updates updates list "$platform" | grep '^4: for 100 of a hundred apps, at once$'
+hear 'says "Low water at six" and runs with None' 'begins for time 1 since it opened, and 1 of this version'
+process="$("process_$platform")"
+wait_for "said_$platform" 'says "It hurries" and runs with Some(4)'
+wait_for "said_$platform" 'begins for time 2 since it opened, and 1 of this version'
+wait_for "said_$platform" 'the app goes on with update 4'
+[ "$("process_$platform")" = "$process" ]
+"stop_$platform"
+update "Fog at dawn"
+hear 'says "It hurries" and runs with Some(4)' 'begins for time 1 since it opened, and 1 of this version'
+process="$("process_$platform")"
+wait_for "said_$platform" 'says "Fog at dawn" and runs with Some(5)'
+wait_for "said_$platform" 'the app goes on with update 5'
+sleep 6 # until it has shown that it runs well
+[ "$("process_$platform")" = "$process" ]
+"stop_$platform"
+expect 'says "Fog at dawn" and runs with Some(5)'
+
+# One that breaks the app at once is gone at the next start, and the last one that did not comes back as fast.
+update "It panics" --urgent
+expect_end 'runs with Some(5)' 'says "It panics" and runs with Some(6)' 'panicked'
+expect 'says "Low water at six" and runs with None' ', update 6 on ' 'says "Fog at dawn" and runs with Some(5)'
 echo ok
