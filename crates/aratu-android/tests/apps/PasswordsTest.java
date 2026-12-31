@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -74,7 +75,7 @@ public final class PasswordsTest extends AppTest {
     private void leaveAnd(String offer, String expected) {
         PasswordKeeper.saved = "";
         check("nothing is offered while the page is there", findInAll(offer) == null);
-        click(waitFor("the way back", () -> findInAll("Back")));
+        click(waitFor("the way back", this::wayBack));
         click(waitFor("the offer to keep it: " + offer, () -> findInAll(offer)));
         waitForAll("what is kept", () -> !PasswordKeeper.saved.isEmpty());
         checkEquals("the service is to keep", expected, PasswordKeeper.saved);
@@ -112,7 +113,7 @@ public final class PasswordsTest extends AppTest {
     }
 
     private static String dots(int count) {
-        return "\u2022".repeat(count);
+        return String.join("", Collections.nCopies(count, "\u2022"));
     }
 
     private static void click(AccessibilityNodeInfo node) {
@@ -123,8 +124,15 @@ public final class PasswordsTest extends AppTest {
         button.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 
+    // The bar with three buttons, which an older phone has, says "Back" too.
+    private AccessibilityNodeInfo wayBack() {
+        List<AccessibilityNodeInfo> found = findInWindows(node ->
+                app.contentEquals(node.getPackageName()) && textOf(node).equals("Back"));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     private AccessibilityNodeInfo findInAll(String text) {
-        List<AccessibilityNodeInfo> found = findInWindows(node -> textOf(node).equals(text));
+        List<AccessibilityNodeInfo> found = findInWindows(node -> textOf(node).equalsIgnoreCase(text));
         return found.isEmpty() ? null : found.get(0);
     }
 

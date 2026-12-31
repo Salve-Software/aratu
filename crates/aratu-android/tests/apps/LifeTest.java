@@ -6,6 +6,8 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.Arrays;
+
 /** Turns the `form` example, leaves it, ends its process and starts it anew. */
 public final class LifeTest extends AppTest {
     private static final String NAME = "Ana";
@@ -74,7 +76,7 @@ public final class LifeTest extends AppTest {
 
     private boolean runsAhead(String thread) {
         String threads = shell("ps -T -o NI,CMD -p " + shell("pidof " + app).trim());
-        return threads.lines().anyMatch(line -> line.trim().matches("-10 +" + thread));
+        return Arrays.stream(threads.split("\n")).anyMatch(line -> line.trim().matches("-10 +" + thread));
     }
 
     private AccessibilityNodeInfo field() {

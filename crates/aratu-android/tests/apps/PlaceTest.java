@@ -2,9 +2,11 @@ package dev.aratu.tests;
 
 import android.Manifest;
 import android.content.Context;
+import android.location.Criteria;
 import android.location.Location;
 import android.location.LocationManager;
 import android.location.provider.ProviderProperties;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -47,8 +49,13 @@ public final class PlaceTest extends ServicesTest {
     }
 
     private void takeOver(String provider) {
-        manager.addTestProvider(provider, new ProviderProperties.Builder()
-                .setAccuracy(ProviderProperties.ACCURACY_FINE).build());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            manager.addTestProvider(provider, new ProviderProperties.Builder()
+                    .setAccuracy(ProviderProperties.ACCURACY_FINE).build());
+        } else {
+            manager.addTestProvider(provider, false, false, false, false, true, true, true,
+                    Criteria.POWER_LOW, Criteria.ACCURACY_FINE);
+        }
         manager.setTestProviderEnabled(provider, true);
     }
 

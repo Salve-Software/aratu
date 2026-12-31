@@ -25,7 +25,9 @@ in_app="$(sh "$root/scripts/apk.sh" "$out/InApp.apk" "$here/examples/in_app/Andr
     "$here/java" "$root/target/$target/release/examples/libin_app.so")"
 "$adb" install -r "$in_app" >/dev/null
 "$adb" logcat -c
-"$adb" shell am start -W -n dev.aratu.inapp/dev.aratu.AratuActivity >/dev/null
+# Before Android 13 an app has no folder for temporary files unless it is told one.
+"$adb" shell am start -W -n dev.aratu.inapp/dev.aratu.AratuActivity \
+    --esa aratu.environment TMPDIR=/data/data/dev.aratu.inapp/cache >/dev/null
 output=""
 for _ in $(seq 60); do
     output="$("$adb" logcat -d -v raw -s RustStdoutStderr)"
