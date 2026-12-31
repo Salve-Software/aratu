@@ -2,14 +2,13 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use aratu_patch::make::{Entrances, Made, exports_of, make};
 
 use super::base::{Base, folder_of};
 use super::lists::Folder;
-use super::{Asked, Kind, natives, parts, settings_of};
+use super::{Asked, Kind, natives, parts, settings_of, trial};
 use crate::build;
 use crate::output::{status, warn};
 use crate::project::Project;
@@ -32,7 +31,7 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     base.check(project)?;
     let mut folder = Folder::open(project, settings, asked.folder, base.number()?)?;
     if given.is_tested {
-        test(project)?;
+        test(project, &base)?;
     }
     let kind = Kind {
         platform: asked.platform,
@@ -64,14 +63,22 @@ pub(crate) fn make_update(project: &Project, asked: &Asked<'_>, given: Given) ->
     Ok(())
 }
 
-fn test(project: &Project) -> Result<()> {
-    status("Testing", &project.package);
-    let mut cargo = Command::new("cargo");
-    cargo.args(["test", "--package", &project.package]);
-    let done = cargo.status().context("cannot run `cargo test`")?;
+fn test(project: &Project, base: &Base) -> Result<()> {
+    let kept_before = base.on_a_phone.as_deref();
+    if kept_before.is_none() {
+        let told = "what the app of the store keeps on a phone, as its build does not tell it";
+        warn("Unknown", told);
+    }
+    let trial = trial::run(project, kept_before.unwrap_or_default())?;
+    let trial = trial.context(
+        "the tests of the app do not pass, so nobody gets this update. `--no-tests` makes it without them",
+    )?;
     ensure!(
-        done.success(),
-        "the tests of the app do not pass, so nobody gets this update. `--no-tests` makes it without them"
+        trial.problems.is_empty(),
+        "this does not get on with what the app keeps on a phone:\n    {}\n\
+         A field that is new needs `#[serde(default)]`, and one that the store has stays. `--no-tests` makes \
+         the update in any case",
+        trial.problems.join("\n    ")
     );
     Ok(())
 }

@@ -7,6 +7,7 @@ pub(crate) mod lists;
 mod natives;
 mod parts;
 pub(crate) mod patch;
+mod trial;
 
 use std::path::{Path, PathBuf};
 

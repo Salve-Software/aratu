@@ -805,9 +805,16 @@ aratu patch ios --share 10
 gh release upload updates updates/* --clobber
 ```
 
-Nobody gets an update that breaks something the tool can see. `aratu patch` runs `cargo test` first, where the test
-`explorer` uses each screen by itself (`aratu docs explorer`). Then it proves that the app does with the update what the
-new build does, down to each instruction. If either fails, no file is written. `--no-tests` leaves the tests out.
+Nobody gets an update that breaks something the tool can see. If one of these fails, `aratu patch` says why and writes
+no file:
+
+- `cargo test` passes, where the test `explorer` uses each screen by itself (`aratu docs explorer`).
+- The update can read what the app of the store keeps with `persisted`, and that app what the update keeps, as a phone
+  can go back. It knows of all that the tests of the app keep. A field that is new needs `#[serde(default)]`, and one
+  that the store has stays. What else you keep, as in a file of your own, is up to you.
+- The app does with the update what the new build does, down to each instruction.
+
+`--no-tests` leaves out the first two.
 
 `--base` takes the file of an earlier build. Ten of a hundred phones get this update, and `aratu updates share android
 3 100` gives number 3 to all of them. `aratu updates withdraw android 3` has those who took it go back, and `aratu
@@ -830,8 +837,7 @@ one that runs.
 `aratu patch` tells what cannot come this way and needs a version in the store: Java and Swift, permissions, another
 library, and what else is in `AndroidManifest.xml` or `Info.plist`. Pictures of the system for the app, such as its
 icon, and the widgets of an iPhone stay as in the store. The compiler has to be that of the build in the store, and
-the code that changed runs slower than the rest: a loop over all pixels of a photo is better left for the store. What
-an update keeps on the phone has to be of use to the app of the store too, as a phone can go back to that.
+the code that changed runs slower than the rest: a loop over all pixels of a photo is better left for the store.
 
 ## camera
 

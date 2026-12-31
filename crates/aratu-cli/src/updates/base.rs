@@ -10,19 +10,21 @@ use anyhow::{Context, Result, bail, ensure};
 use aratu_patch::make::{Build, number_of};
 use aratu_patch::{KIND, digits_of};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use super::kept::{self, Kept};
-use super::{Kind, parts, settings_of};
+use super::{Kind, parts, settings_of, trial};
 use crate::command::run;
-use crate::output::status;
+use crate::output::{status, warn};
 use crate::project::Project;
 use crate::{Destination, Platform};
 
 const EXTENSION: &str = "base";
 const ABOUT: &str = "about.json";
 const PROGRAM: &str = "program";
+const ON_A_PHONE: &str = "on-a-phone.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct About {
@@ -38,6 +40,7 @@ pub(super) struct About {
 
 pub(super) struct Base {
     pub(super) about: About,
+    pub(super) on_a_phone: Option<Vec<Value>>,
     linked: Kept,
 }
 
@@ -46,7 +49,12 @@ pub(crate) fn keep_build(project: &Project, kind: Kind<'_>, result: &Path) -> Re
     if !is_for_updates || kind.platform == Platform::Desktop && !cfg!(target_os = "macos") {
         return Ok(());
     }
-    let base = Base::of_build(project, kind, result)?;
+    let mut base = Base::of_build(project, kind, result)?;
+    base.on_a_phone = trial::run(project, &[])?.map(|trial| trial.kept);
+    if base.on_a_phone.is_none() {
+        let told = "do not pass, so no update will know what this build keeps on a phone";
+        warn("The tests", told);
+    }
     let file = base.file_beside_others(project, EXTENSION)?;
     fs::create_dir_all(folder_of(project))?;
     base.write(&file)?;
@@ -73,6 +81,7 @@ impl Base {
                 takes: KIND.into(),
                 parts: parts::parts_of(project, result)?,
             },
+            on_a_phone: None,
             linked: Kept::read_from(&folder)?,
         })
     }
@@ -89,6 +98,10 @@ impl Base {
         let options = SimpleFileOptions::default();
         archive.start_file(ABOUT, options)?;
         archive.write_all(&serde_json::to_vec_pretty(&self.about)?)?;
+        if let Some(on_a_phone) = &self.on_a_phone {
+            archive.start_file(ON_A_PHONE, options)?;
+            archive.write_all(&serde_json::to_vec(on_a_phone)?)?;
+        }
         archive.start_file(PROGRAM, options)?;
         archive.write_all(&self.linked.program)?;
         for (number, object) in self.linked.objects.iter().enumerate() {
@@ -110,12 +123,16 @@ impl Base {
             part.read_to_end(&mut content)?;
             objects.insert(part.name()?.into_owned(), content);
         }
+        let on_a_phone = objects.remove(ON_A_PHONE);
         let mut take = |name: &str| {
             let part = objects.remove(name);
             part.with_context(|| format!("{} has no {name}", file.display()))
         };
         Ok(Self {
             about: serde_json::from_slice(&take(ABOUT)?)?,
+            on_a_phone: on_a_phone
+                .map(|told| serde_json::from_slice(&told))
+                .transpose()?,
             linked: Kept {
                 program: take(PROGRAM)?,
                 objects: objects.into_values().collect(),

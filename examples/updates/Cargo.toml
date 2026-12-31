@@ -25,6 +25,7 @@ test = false
 
 [dependencies]
 aratu = { workspace = true, features = ["components", "system", "updates"] }
+serde.workspace = true
 support = { path = "../support" }
 
 [lints]

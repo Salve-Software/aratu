@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-31
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -51,6 +51,12 @@ another version of Aratu, which keeps its things in another way. So they only te
 its program is, and which function knows the calls of the update. The name of these numbers and their order never
 change, and there is room for three more.
 
+**An update gets on with what the app has kept**, or it is not made. A value of `persisted` is read by the app of the
+store and by its updates, in both directions, as a phone can go back. A type of Rust does not say what it can be read
+from. So while the tests of an app run, each value that they keep is tried in other forms: with a field less, with
+another one, with another kind of value in each place. `aratu build` keeps what comes of that beside the build. `aratu
+patch` has the new code read what the tests kept then, and looks whether that of the store takes what they keep now.
+
 **An app of `cargo` or `aratu run` takes none**, and neither does a test. `updates::arrive` and `updates::run_with`
 have a test show what an app says about them.
 
@@ -65,6 +71,8 @@ have a test show what an app says about them.
   among others.
 - **Looking at the signature only as an update arrives.** It saves about 0.1 ms at each start. Whoever finds a way to
   write one file into the folder of an app could then change it for good.
+- **Asking the types what they can read**, by a macro or from the names in the code. A type can read itself by a
+  function that somebody wrote, and an attribute can change its form. Only reading tells.
 - **Waiting for the list before the app opens.** Everybody would wait for the network at each start.
 
 ## Consequences
@@ -82,8 +90,8 @@ with iOS 27.0. No phone was tried.
   that passed on both.
 - An SDK that reports crashes knows nothing of an update. It shows the interpreter where a function of that was.
 - Who took an update, and who went back, is told to nobody. An app can tell its own server, by `updates::running()`.
-- A phone that goes back has what the update kept. So an update has to keep it in a way that the app of the store can
-  read.
+- Of what an app keeps, only that is looked at which is `persisted` in one of its tests. An app that ships has nothing
+  of this, and `aratu build` takes longer by those tests.
 - An iPhone and the review of Apple are still to be tried.
 
 ## Prior Art
@@ -104,6 +112,11 @@ with iOS 27.0. No phone was tried.
 - [Firebase](https://github.com/firebase/firebase-ios-sdk/blob/main/FirebasePerformance/Sources/AppActivity/FPRAppActivityTracker.m)
   leaves out the starts that an iPhone makes ahead of time as it measures: "When an app is prewarmed, Apple sets env
   variable ActivePrewarm to 1". From here comes how such a start is known.
+
+- [The registry of schemas](https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html)
+  of Confluent calls a change backward compatible if "consumers using the new schema can read data produced with the
+  last schema", and forward compatible if "consumers using the last schema" can read what the new one wrote. From here
+  comes that both directions are looked at.
 
 ## References
 
