@@ -195,9 +195,14 @@ ask: begin its `repeat` where `prefers_reduced_motion()` is false.
 What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
-the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
-a database does, `aratu docs libraries` has a thread of its own.
+the first `await`.
+
+Somebody may search again before the answer has come, and the late one is not to come over the new one. Keep what was
+asked in a signal, and `fetch` it in an `effect`: it ends the request before.
+
+What takes longer than a frame, such as a large search or a file, goes in `background`: `aratu docs search` has one,
+which each letter that is typed begins again. For what stays open, as a database does, `aratu docs libraries` has a
+thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
