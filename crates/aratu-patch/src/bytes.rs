@@ -17,12 +17,13 @@ impl Patch {
         let mut out = Writer(KIND.into());
         out.number(self.number.into());
         out.bytes(&self.build);
+        out.bytes(&self.new_build);
         out.all(&self.libraries, |out, name| out.bytes(name.as_bytes()));
         out.all(&self.of_system, |out, one| {
             out.number(one.may_be_missing.into());
             out.bytes(one.name.as_bytes());
         });
-        let mut next = 0;
+        let (mut next, mut moved) = (0, 0);
         out.all(&self.functions, |out, function| {
             out.all(&function.pieces, |out, piece| match piece {
                 Words::Own(words) => out.number(words.len() as u64 * KINDS_OF_WORDS),
@@ -32,6 +33,9 @@ impl Patch {
                     next = start + u64::from(*count) * INSTRUCTION;
                 }
             });
+            let there = place_in_program(&function.pieces);
+            out.distance(there.saturating_add_signed(moved), function.place);
+            moved = function.place.wrapping_sub(there) as i64;
         });
         for piece in self.functions.iter().flat_map(|function| &function.pieces) {
             if let Words::Own(words) = piece {
@@ -57,6 +61,7 @@ impl Patch {
         }
         let number = read.small()?;
         let build = read.bytes()?.to_vec();
+        let new_build = read.bytes()?.to_vec();
         let libraries = read.all(Reader::text)?;
         let of_system = read.all(|read| {
             Ok(OfSystem {
@@ -64,11 +69,18 @@ impl Patch {
                 name: read.text()?,
             })
         })?;
-        let mut next = 0;
+        let (mut next, mut moved) = (0, 0);
         let mut functions = read.all(|read| {
             let pieces = read.all(|read| read.piece(&mut next))?;
+            let there = place_in_program(&pieces);
+            let place = read.distance(there.saturating_add_signed(moved))?;
+            moved = place.wrapping_sub(there) as i64;
             let references = Vec::new();
-            Ok(Function { pieces, references })
+            Ok(Function {
+                place,
+                pieces,
+                references,
+            })
         })?;
         for piece in functions
             .iter_mut()
@@ -91,6 +103,7 @@ impl Patch {
         let patch = Self {
             number,
             build,
+            new_build,
             roots,
             functions,
             data,
@@ -132,6 +145,15 @@ impl Patch {
                 .iter()
                 .all(|(at, inside)| at.checked_add(16).is_some_and(is_inside) && *inside <= size)
     }
+}
+
+// The new build has a function about as far from there as the one before it.
+fn place_in_program(pieces: &[Words]) -> u64 {
+    let mut places = pieces.iter().filter_map(|piece| match piece {
+        Words::OfProgram { start, .. } => Some(*start),
+        Words::Own(_) => None,
+    });
+    places.next().unwrap_or_default()
 }
 
 struct Writer(Vec<u8>);

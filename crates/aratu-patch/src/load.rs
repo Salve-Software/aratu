@@ -15,6 +15,7 @@ const EVERYWHERE: *mut c_void = ptr::without_provenance_mut(-2_isize as usize);
 const EVERYWHERE: *mut c_void = ptr::null_mut();
 
 const NOW: c_int = 2;
+const INSTRUCTION: u64 = 4;
 
 unsafe extern "C" {
     fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
@@ -22,9 +23,18 @@ unsafe extern "C" {
 }
 
 /// The functions of a patch, which can be called for as long as the process lives.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
     entries: Vec<(String, u64)>,
+    code: Program,
+    places: Vec<u64>,
+    new_build: Vec<u8>,
+}
+
+/// A call that a thread is in, by where it goes on, or by where the build with the changes has the function that calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Called {
+    Address(u64),
+    New(u64),
 }
 
 /// Why a patch does not become a part of the program.
@@ -66,6 +76,24 @@ impl Loaded {
         let entries = self.entries.iter();
         entries.map(|(name, entry)| (name.as_str(), *entry))
     }
+
+    /// What the linker calls the build with the changes.
+    pub fn new_build(&self) -> &[u8] {
+        &self.new_build
+    }
+
+    /// The calls that this thread is in, the last one first, and no more than `most`.
+    pub fn calls(&self, most: usize) -> Vec<Called> {
+        let called = |call| match call {
+            interpreter::Called::Address(address) => Some(Called::Address(address)),
+            interpreter::Called::Function { number, word } => {
+                let place = self.places[number];
+                (place != 0).then(|| Called::New(place + word as u64 * INSTRUCTION))
+            }
+        };
+        let calls = self.code.calls(most).into_iter();
+        calls.filter_map(called).collect()
+    }
 }
 
 impl Data {
@@ -95,6 +123,11 @@ impl Patch {
             data: data as u64,
             of_system,
         };
+        let places = self
+            .functions
+            .iter()
+            .map(|function| function.place)
+            .collect();
         let code = Box::new(Code {
             functions: self.functions,
             addresses: addresses.clone(),
@@ -122,6 +155,9 @@ impl Patch {
         let entries = self.roots.into_iter().map(entry);
         Ok(Loaded {
             entries: entries.collect::<Result<_, Refused>>()?,
+            code,
+            places,
+            new_build: self.new_build,
         })
     }
 }

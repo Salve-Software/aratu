@@ -11,6 +11,8 @@ pub struct Patch {
     pub number: u32,
     /// What the linker calls that build.
     pub build: Vec<u8>,
+    /// What it calls the one with the changes, which nobody gets. Its symbols have the names of these functions.
+    pub new_build: Vec<u8>,
     pub roots: Vec<Root>,
     pub functions: Vec<Function>,
     pub data: Data,
@@ -29,6 +31,8 @@ pub struct Root {
 /// A function that changed, or that leads to one: its instructions in pieces, and what some of them refer to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
+    /// Where the build with the changes has it. It is 0 if that is not known.
+    pub place: u64,
     pub pieces: Vec<Words>,
     pub references: Vec<Reference>,
 }

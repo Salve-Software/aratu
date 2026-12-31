@@ -5,6 +5,8 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::{env, fs};
 
+use object::{File, Object, ObjectSegment, ObjectSymbol};
+
 use crate::make::{Build, FOR_LLVM};
 
 const MAIN: &str = include_str!("sample/main.rs");
@@ -49,6 +51,21 @@ impl Linked {
             objects: self.objects.iter().map(Vec::as_slice).collect(),
             program: &self.program,
         }
+    }
+
+    pub(super) fn function_at(&self, place: u64) -> String {
+        let program = File::parse(&*self.program).expect("a program");
+        let code = program
+            .segments()
+            .find(|segment| segment.name() == Ok(Some("__TEXT")));
+        let place = place + code.map_or(0, |code| code.address());
+        let before = program.symbols().filter(|symbol| {
+            symbol.is_definition() && symbol.address() <= place && symbol.name() != Ok("")
+        });
+        let symbol = before.max_by_key(ObjectSymbol::address);
+        symbol
+            .and_then(|symbol| Some(symbol.name().ok()?.to_owned()))
+            .expect("the name of a function")
     }
 }
 

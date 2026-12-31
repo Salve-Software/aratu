@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock, mpsc};
 use std::thread;
 
+use aratu_patch::{Called, Loaded, Patch};
 use pier::Boat;
 
 static STEPS: [fn(i64) -> i64; 4] = [double, less, square, |value| value ^ 0x55];
@@ -21,6 +22,7 @@ static TIDES: LazyLock<BTreeMap<&str, u32>> = LazyLock::new(|| {
 });
 static SQUARES: [u32; 400] = squares();
 static KEPT: OnceLock<String> = OnceLock::new();
+static LOADED: OnceLock<Loaded> = OnceLock::new();
 
 #[cfg(is_after)]
 static ONLY_NOW: Mutex<BTreeMap<u8, String>> = Mutex::new(BTreeMap::new());
@@ -123,7 +125,19 @@ fn double(value: i64) -> i64 {
 
 #[inline(never)]
 fn less(value: i64) -> i64 {
+    tell_calls();
     if cfg!(is_after) { value - 10 } else { value - 1 }
+}
+
+#[inline(never)]
+fn tell_calls() {
+    let calls = LOADED.get().map(|loaded| loaded.calls(32));
+    for call in calls.unwrap_or_default() {
+        match call {
+            Called::Address(_) => eprintln!("the program"),
+            Called::New(place) => eprintln!("{place:x}"),
+        }
+    }
 }
 
 #[inline(never)]
@@ -284,7 +298,7 @@ fn on_threads() -> Vec<u64> {
 fn show_all() {
     println!("{}", if cfg!(is_after) { "The harbor is open again" } else { "The harbor is closed" });
     println!("{} {} {}", pier::count(), pier::count(), FIRST.fetch_add(1, Ordering::Relaxed));
-    println!("{}", in_steps(9, &STEPS));
+    println!("{}", in_steps(9, std::hint::black_box(&STEPS)));
     let mut boats: Vec<Box<dyn Boat>> = vec![Box::new(Dinghy(3.2)), Box::new(Barge { parts: vec![20.0, 9.5] })];
     #[cfg(is_after)]
     boats.insert(1, Box::new(Ferry));
@@ -363,10 +377,10 @@ fn main() {
         return show();
     };
     let bytes = std::fs::read(file).expect("the file of the patch");
-    let patch = aratu_patch::Patch::from_bytes(&bytes).expect("a patch");
+    let patch = Patch::from_bytes(&bytes).expect("a patch");
     // SAFETY: the test made the patch for this program.
     let loaded = unsafe { patch.load(&raw const START) }.expect("a patch that runs");
-    let (_, entry) = loaded.entries().next().expect("a function");
+    let (_, entry) = LOADED.get_or_init(|| loaded).entries().next().expect("a function");
     // SAFETY: the patch has a function that takes the place of `show`.
     unsafe { std::mem::transmute::<u64, extern "C" fn()>(entry)() };
 }
