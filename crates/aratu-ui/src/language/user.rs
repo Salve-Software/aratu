@@ -46,8 +46,12 @@ pub(crate) fn is_test_program() -> bool {
     cfg!(debug_assertions) && *IS_TEST_PROGRAM
 }
 
+pub(crate) fn is_at_work_for_test() -> bool {
+    IS_AT_WORK_FOR_TEST.get()
+}
+
 fn is_of_test() -> bool {
-    !tape::is_taped() && (clock::is_overridden() || IS_AT_WORK_FOR_TEST.get() || is_test_program())
+    !tape::is_taped() && (clock::is_overridden() || is_at_work_for_test() || is_test_program())
 }
 
 pub(crate) fn set_in_test(locale: Locale) {

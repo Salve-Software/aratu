@@ -784,7 +784,7 @@ test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it 
 - `.minute() -> u8`
 - `.written() -> String`: Writes the time as the clock of the user shows it: "07:30" or "7:30 AM".
 - `struct Moment`: A moment, as servers tell it: it is read from `2026-03-09T18:04:00Z`, and kept and sent as such a text. Later ones are greater, and `later - earlier` is a `Duration`, as of an `Instant`. `Copy + Ord + Hash + Display + FromStr + Serialize`
-- `Moment::now()`: Returns the moment that it is now. In a test it goes on with `advance`.
+- `Moment::now()`: Returns the moment that it is now. In a test it goes on with `advance`, and `background` has the one in which it was begun.
 - `Moment::at(day: Date, time: Time)`: Returns when the clock of the user shows this time on this day, to send it to a server.
 - `.date() -> Date`: Returns the day on the calendar of the user. Reactive, as `time` is: a phone may go on a journey.
 - `.time() -> Time`: Returns the time on the clock of the user.

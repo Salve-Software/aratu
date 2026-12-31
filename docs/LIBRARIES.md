@@ -52,6 +52,8 @@ impl Store {
   signals themselves stay on the UI thread.
 - `data_directory()` is asked for on the UI thread. In a test it is another one for each app, of which a thread of
   `std::thread` knows nothing.
+- So is `Moment::now()`, and goes with the job. On such a thread it is neither the time of a test nor that of a
+  session that is played again, and a row that the thread makes is months away from those of the screen.
 - The thread ends with the last `Store`, and that with the part of the app that made it.
 - Another app may show several screens of Aratu at once (`aratu docs existing-app`), and each opens the store. A
   `static` with a `Weak` for each path finds the one that is open.

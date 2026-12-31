@@ -188,6 +188,7 @@ impl Toolchain {
         }
         let environment = self.environment.iter();
         command.envs(environment.map(|(name, value)| (name, value)));
+        command.envs(sqlite::environment());
         command
     }
 

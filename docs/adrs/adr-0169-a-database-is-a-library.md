@@ -1,8 +1,8 @@
 # ADR-0169: A Database Is a Library
 
 **Status:** Accepted
-**Date:** 2026-12-30
-**Version:** 1.0
+**Date:** 2026-12-30, amended 2026-12-31
+**Version:** 1.1
 
 ---
 
@@ -33,7 +33,10 @@ All of a list is made into JSON at each change, on the thread of the screen. By 
 there on a list wants a database.
 
 **The tool still builds SQLite for its size** if any crate of an app brings it to Android: 0.97 MB instead of 1.82
-(ADR-0071). It is in the library of the app then, so nothing has to be shown to anybody.
+(ADR-0071). It is in the library of the app then, so nothing has to be shown to anybody. Since version 1.1 the same
+options go for iOS and the desktop: a library for iOS with `rusqlite` has 1.22 MB instead of 1.40, and a table that
+one system does not know, as an R*Tree, is told on the first and not on the second. An app that wants more of SQLite
+sets `LIBSQLITE3_FLAGS` in the place of the tool.
 
 ## Alternatives Considered
 
