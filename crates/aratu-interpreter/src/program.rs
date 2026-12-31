@@ -104,7 +104,11 @@ impl std::error::Error for Refused {}
 
 impl Program {
     /// How many of its functions the program itself can call.
-    pub const MOST_ENTRIES: usize = bridge::ENTRIES;
+    pub const MOST_ENTRIES: usize = if cfg!(feature = "many-entries") {
+        65_536
+    } else {
+        4_096
+    };
 
     /// Returns the first instruction that the interpreter does not know, if there is one.
     pub fn check(functions: &dyn Functions) -> Result<(), Refused> {
