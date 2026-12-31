@@ -1,8 +1,8 @@
 # ADR-0026: Text input from the shell's keys and the input method
 
 **Status:** Accepted
-**Date:** 2026-12-28
-**Version:** 1.14
+**Date:** 2026-12-28, amended 2026-12-31
+**Version:** 1.15
 
 ---
 
@@ -67,6 +67,11 @@ text, on the layer of what it is in: a scroll element has a layer and what follo
 each area cost two layers of the scene for nothing. What it shows is then its text's box, within
 what it is in. The selection is at most three quads, the first row, the last one, and all that is
 between.
+
+Since version 1.15 an area with `max_lines` takes at most three fifths of what the keyboard leaves of the window, in
+whole lines, and always its `min_lines`. The field of a conversation is at the bottom, and nothing scrolls it away.
+Five lines at 200% on a phone of 320 by 568 points were 246 high where 295 are left: they covered all of the messages
+and ended under the keyboard, and so did half of the button that sends them.
 
 **What scrolls follows the caret.** After an edit, and when the view or what covers it changes, each
 scroll element around the caret, from the inside out, moves as little as brings it into sight, and

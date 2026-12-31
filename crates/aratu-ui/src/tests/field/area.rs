@@ -10,7 +10,7 @@ use super::{
 };
 use crate::host::wishes::wishes;
 use crate::host::{environment, flush, testing, text_input};
-use crate::{Element, column, mount, row, scroll, signal, text};
+use crate::{Element, Headless, column, mount, row, scroll, signal, text};
 
 #[test]
 fn an_area_wraps_its_text_and_grows_with_it() {
@@ -242,6 +242,25 @@ fn an_area_with_a_limit_scrolls_inside_it() {
     with(&mut scene, Key::Up, COMMAND);
     let [_, y, ..] = wishes().caret.expect("a caret");
     assert_eq!(y, 8.0);
+}
+
+#[test]
+fn a_long_text_leaves_room_over_the_keyboard() {
+    let mut app = Headless::new(400.0, 200.0, 1.0, || {
+        let text = signal("1\n2\n3\n4\n5\n6\n7\n8".to_owned());
+        let field = area(text).max_lines(8).accessibility_label("Message");
+        column().fill().child(field)
+    });
+    let mut rows_over = |keyboard| {
+        app.set_safe_area(crate::Insets::bottom(keyboard));
+        app.settle();
+        let [.., height] = app.find("Message").expect("the field").frame;
+        (height - 16.0) / 20.0
+    };
+    assert_eq!(rows_over(0.0), 6.0, "three fifths of the window");
+    assert_eq!(rows_over(100.0), 3.0, "and of what the keyboard leaves");
+    assert_eq!(rows_over(190.0), 1.0, "there is always one");
+    assert_eq!(rows_over(0.0), 6.0);
 }
 
 #[test]

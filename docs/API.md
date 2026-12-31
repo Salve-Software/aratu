@@ -139,7 +139,7 @@ its text, by `include_str!` or written there. `icons::STAR.filled()` is the star
 - `.snap_letters()`: Starts each letter at a whole pixel, as a `TextView` does. By default letters stand between pixels too, closer to where their font has them.
 - `.optimal_line_breaks()`: Chooses the lines of a paragraph together, for them to end near each other. A `TextView` does it. By default each line takes all the words that fit in it.
 - `.justified()`: Widens the spaces of each line that wraps, for it to reach both sides. The last line of a paragraph is where `text_align` places it.
-- `.max_lines(lines: u32)`: Limits the number of lines. A text ends with an ellipsis; a field scrolls.
+- `.max_lines(lines: u32)`: Limits the number of lines. A text ends with an ellipsis; a field scrolls, and has at most three fifths of what the keyboard leaves of the window.
 - `.without_ellipsis()`: Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
 - `enum TextAlign { Start, Center, End }`: Where a text stands in the room it has: across in the direction of the text, and down from the top.
 - `struct Weight`: A font weight from 100 to 900.
@@ -1509,7 +1509,7 @@ or a `button`, has its padding.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one or the phone fills in the field.
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
 - `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
-- `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
+- `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then, or before that if it would have more than three fifths of what the keyboard leaves of the window.
 - `.secure()`: Hides what is typed, for passwords. An eye at the end of the field shows it, until it is tapped again or the app is left.
 - `.on_submit(handler: impl FnMut(&str))`: Called with the text on the return key, which then no longer goes on to the next field.
 - `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch on what has no tap, for another field, or as its screen closes.

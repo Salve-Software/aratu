@@ -1,5 +1,5 @@
-use aratu_components::{Page, body, button, page, refreshable, text_field};
-use aratu_ui::{Element, Headless, Insets, Signal, list, one_of, row, signal};
+use aratu_components::{Page, body, button, multiline_text_field, page, refreshable, text_field};
+use aratu_ui::{Align, Element, Headless, Insets, Signal, column, list, one_of, row, signal};
 
 use crate::ink::frame;
 use crate::phone::{SMALL, USUAL, open};
@@ -72,6 +72,27 @@ fn a_field_and_what_is_at_the_bottom_stay_over_the_keyboard() {
     let save = frame(&app, "Save")[1];
     assert!(bottom_of(&app, "Save") <= keyboard);
     assert!(bottom_of(&app, "Field 3") <= save, "in sight over it");
+}
+
+#[test]
+fn a_long_message_in_large_letters_leaves_its_button_over_the_keyboard() {
+    let words = "Put on sunscreen before we leave, and again every two hours after that";
+    let mut app = open(SMALL, move || {
+        let message = multiline_text_field(signal(words.to_owned())).placeholder("Message");
+        let message = message.min_lines(1).max_lines(5);
+        let send = button("Send").on_tap(|| {});
+        let writing = row().align(Align::End);
+        let writing = writing.child(column().flex(1.0).child(message)).child(send);
+        page("Boat").filled_by(rows()).footer(writing).into()
+    });
+    app.set_text_scale(2.0);
+    app.tap("Message");
+    app.settle();
+    for label in ["Message", "Send"] {
+        let over_the_keyboard = 568.0 - SMALL.keyboard;
+        assert!(bottom_of(&app, label) <= over_the_keyboard, "{label}");
+    }
+    assert!(app.find("Row 0").is_some(), "what it answers to");
 }
 
 #[test]
