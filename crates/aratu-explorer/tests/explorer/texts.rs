@@ -1,6 +1,7 @@
 //! What `look` says of texts.
 
 use aratu_explorer::{Phone, Rule, look};
+use aratu_ui::canvas::{Canvas, Path, canvas};
 use aratu_ui::{
     Config, Element, Gradient, Headless, HitTest, Insets, Justify, Rgba, Role, Stack, column,
     horizontal_scroll, icon, image, images, light_dark, rich, row, run, safe_area, scroll, signal,
@@ -62,6 +63,25 @@ fn a_text_that_runs_out_of_its_box_is_cut() {
     };
     assert_eq!(rules_of(move || chip(50.0)), [Rule::CutText]);
     assert_eq!(rules_of(move || chip(100.0)), []);
+}
+
+#[test]
+fn a_number_that_outgrows_the_ring_around_it_is_cut() {
+    let ring = |most: f32| {
+        move || {
+            let circle = Path::circle([60.0, 60.0], 60.0);
+            let pale = Rgba::hex(0xdde6e3);
+            let drawing = canvas(move |canvas: &mut Canvas| canvas.fill(&circle, pale));
+            let drawing = drawing.absolute().inset(0.0).accessibility_hidden();
+            let number = text("100%").font_size(30.0).max_text_scale(most);
+            let ring = row().size(120.0, 120.0).center();
+            page().child(ring.child(drawing).child(number))
+        }
+    };
+    assert_eq!(rules_of(ring(3.0)), []);
+    let on_a_small_one = |most| rules_on(Phone::SmallWithLargeText, ring(most));
+    assert_eq!(on_a_small_one(3.0), [Rule::CutText]);
+    assert_eq!(on_a_small_one(1.2), []);
 }
 
 #[test]
