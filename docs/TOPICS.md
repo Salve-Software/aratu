@@ -403,9 +403,22 @@ pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
-another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
-in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
-out by itself is not in the file and is another one each time: a random number, the time of
+another one after each thing that happened. It is no text: a file that somebody sent is told by
+`aratu replay lost.aratu`. The letters of the phone are in `letters`, beside the sessions. Without them words
+are wider or narrower, which is told as the first difference, and all else is as it was.
+
+A session becomes a test. Copy it to `tests`, a folder beside `src`, and ask what the user should see:
+
+```rust
+let mut replay = Replay::open("tests/7-pixel-9.aratu", run);
+replay.play();
+assert_eq!(replay.find("Coffee").unwrap().state.checked, Some(true));
+```
+
+`play` fails if a finger does not find what it touched, and not because something else is on the screen: that is
+what the `assert` is for. Take the correction away once, to see the test fail.
+
+What the app finds out by itself is not in the file and is another one each time: a random number, the time of
 `SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
