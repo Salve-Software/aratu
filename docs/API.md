@@ -991,10 +991,11 @@ there is. `scroll_to` goes to the rest, as `tap` does by itself. `settle` plays 
 for servers and other threads, but not for `sleep` and `after`: that is `advance`. A test opens on
 2026-01-15, at 10:00, so what its server tells should be from before that, or what the user sends is
 older. `app.set_local_time` goes to another day. A drag goes from point to point, which the `frame`
-of what was found tells: left, top, width and height. A picture in the middle of a movement is taken
-before `lift`, or after `advance`. `aratu docs rows_test` has the tests of a list whose rows are
-dragged and swiped. `heaviest_frame` tells what a tap or a scroll had to make, and at which line,
-for a limit that a change must not pass.
+of what was found tells: left, top, width and height. What shows for a moment is over once it has
+settled: for a cheer it is `app.tap("Read")`, `app.advance(0.3)` and then the picture. That of a
+drag is taken before `lift`. `aratu docs rows_test` has the tests of a list whose rows are dragged
+and swiped. `heaviest_frame` tells what a tap or a scroll had to make, and at which line, for a
+limit that a change must not pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
@@ -1071,7 +1072,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_reduced_transparency(is_reduced: bool)`: Changes whether the user asked for nothing to shine through.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
-- `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before.
+- `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before, and waits for one that still moves, as on a screen that comes in.
 - `.tap_at(x: f32, y: f32)`
 - `.hold(label: &str)`: Long presses the element with this label.
 - `.drag(from: [f32; 2], to: [f32; 2], seconds: f32)`: Drags a finger from one point to another in `seconds`, and lifts it.

@@ -464,6 +464,39 @@ fn what_depends_on_the_current_screen_follows_the_one_on_top() {
 }
 
 #[test]
+fn a_tap_waits_for_what_comes_in_with_its_screen() {
+    let nav = Stack::new(0);
+    let is_saved = signal(false);
+    let mut app = Headless::new(WIDTH, 800.0, 1.0, move || {
+        stack(nav, move |number| {
+            let button = row().size(120.0, 60.0);
+            let button = match number {
+                0 => button.child(text("New")).on_tap(move || nav.push(1)),
+                _ => button
+                    .child(text("Save"))
+                    .on_tap(move || is_saved.set(true)),
+            };
+            screen(number).child(button)
+        })
+    });
+    app.tap("New");
+    app.tap("Save");
+    assert!(is_saved.get());
+}
+
+#[test]
+#[should_panic(expected = "beside the screen")]
+fn a_tap_beside_the_screen_is_told() {
+    let far = || {
+        row()
+            .fill()
+            .child(row().width(500.0).shrink(0.0))
+            .child(text("Far").on_tap(|| {}))
+    };
+    Headless::new(WIDTH, 800.0, 1.0, far).tap("Far");
+}
+
+#[test]
 fn the_open_screens_are_restored_without_an_animation() {
     let nav = Stack::saved("screens", 0);
     nav.push(1);

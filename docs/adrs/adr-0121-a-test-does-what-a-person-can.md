@@ -1,8 +1,8 @@
 # ADR-0121: A test does what a person can
 
 **Status:** Accepted
-**Date:** 2026-12-26, amended 2026-12-27
-**Version:** 1.1
+**Date:** 2026-12-26, amended 2026-12-27 and 2026-12-31
+**Version:** 1.2
 
 ---
 
@@ -18,9 +18,12 @@ calls nothing as it ends a process. A slow server, a photo, or what was shared c
 ## Decision
 
 **`tap` touches what a finger could, and says why it cannot.** To what is further down the page, or
-under the keyboard, a finger scrolls first. An element may still be in a box that cuts it off, or
-under another one, whose line is told. A row that is not made yet is not looked for: the message of
-`tap` names `scroll_to`.
+under the keyboard, a finger scrolls first. An element may still be in a box that cuts it off,
+beside the screen, or under another one, whose line is told. A row that is not made yet is not
+looked for: the message of `tap` names `scroll_to`.
+
+**`tap` waits for what still moves**, as on a screen that comes in: until the element stands still,
+for two seconds at most. What moves without an end is not waited for.
 
 **`scroll_to` has a finger.** It presses, drags and lifts, in as many drags as it takes, and goes
 down where the drag is the page's: beside a map, and not on it. So it fails where a person would, on
@@ -53,6 +56,9 @@ the future, so a test answers by the same `reply()` as the system.
   what is in sight, so a test can now tap what it cannot find, and what it found before may have
   moved. But in three of eight trial apps tests failed for it, and got a `scroll_to` before each tap
   that needed one. A person who looks for a button does that without a thought, too.
+- **`tap` touches the place of the moment**, as until version 1.1. A screen comes in from beside the
+  window, so a tap on its button right after the one that opened it touched nothing, and nothing was
+  said. A trial app lost its first tests to that, and got a `settle` in each.
 - **`tap` looks for rows that are not made yet**, as `scroll_to` does. A label with a mistake would go
   through each list of the screen before the test fails.
 - **Scrolling as a screen reader does**, by an action, or to a position. It is quicker, and it works
@@ -85,6 +91,7 @@ and 4,932,081 now to mount 100 cards, and 13,170 and 12,773 for a frame of a lis
 close an app of 100 cards in `Headless` takes 606,279 and 608,527, as it ends tasks and timers now.
 
 - A test of a long page has a line more.
+- A tap in the middle of a movement is a `tap_at`.
 - A test that touched something through a veil fails now. It says `tap_at`, or the veil lets touches
   through with `hit_test`.
 - What only shows on Android as its user goes back out of an app, where cleanups do run, is not
