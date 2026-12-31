@@ -1,9 +1,9 @@
 //! From the program into a function that came as data, and out of it again.
 
+pub(crate) mod room;
+
 use std::arch::{asm, naked_asm};
-use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::mem::MaybeUninit;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -16,19 +16,9 @@ pub(crate) const ENTRIES: usize = 4096;
 const ENTRY: u64 = 8;
 const FRAME: u8 = 29;
 const ENTERED: u8 = 17;
-const SEGMENT: usize = 256 * 1024;
-const LEAST_ROOM: u64 = 16 * 1024;
 
 static FUNCTIONS: [AtomicU64; ENTRIES] = [const { AtomicU64::new(0) }; ENTRIES];
 static TAKEN: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
-
-// The interpreter has a stack of its own, as that of the thread belongs to the functions that it runs.
-#[repr(C)]
-pub(crate) struct Room {
-    top: Cell<u64>,
-    bottom: Cell<u64>,
-    segments: RefCell<Vec<Box<[MaybeUninit<u128>]>>>,
-}
 
 #[repr(C)]
 struct Given {
@@ -42,16 +32,6 @@ struct Given {
 struct Call {
     cpu: Cpu,
     room_before: [u64; 2],
-}
-
-thread_local! {
-    static ROOM: Room = const {
-        Room {
-            top: Cell::new(0),
-            bottom: Cell::new(0),
-            segments: RefCell::new(Vec::new()),
-        }
-    };
 }
 
 pub(crate) fn entry_of(function: u64) -> Option<u64> {
@@ -92,27 +72,8 @@ fn first_entry() -> u64 {
     entries as *const () as u64
 }
 
-impl Room {
-    fn make(&self) -> [u64; 2] {
-        let before = [self.top.get(), self.bottom.get()];
-        if self.top.get() - self.bottom.get() < LEAST_ROOM {
-            let mut segments = self.segments.borrow_mut();
-            segments.push(Box::new_uninit_slice(SEGMENT / size_of::<u128>()));
-            let segment = segments.last().expect("it was just added").as_ptr_range();
-            self.bottom.set(segment.start as u64);
-            self.top.set(segment.end as u64);
-        }
-        before
-    }
-
-    fn give_back(&self, [top, bottom]: [u64; 2]) {
-        self.top.set(top);
-        self.bottom.set(bottom);
-    }
-}
-
 unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
-    let room = ROOM.with(ptr::from_ref);
+    let room = room::of_this_thread();
     // SAFETY: `enter` wrote what is given, and the room is this thread's, which waits for the call.
     let (given, room) = unsafe { (&*given, &*room) };
     let room_before = room.make();
@@ -134,7 +95,7 @@ unsafe extern "C" fn begin(given: *const Given) -> *mut Cpu {
         cpu.set(name, value);
     }
     cpu.end = [back, stack];
-    let at = (room.top.get() - size_of::<Call>() as u64) & !63;
+    let at = (room.top() - size_of::<Call>() as u64) & !63;
     let call = at as *mut Call;
     // SAFETY: the room is larger than that, and nothing else has this part of it.
     unsafe { call.write(Call { cpu, room_before }) };
@@ -147,7 +108,8 @@ unsafe extern "C" fn run(call: *mut Call) {
     let number = (call.cpu.x(ENTERED) - first_entry()) / ENTRY;
     let first = FUNCTIONS[number as usize].load(Ordering::Acquire);
     program::run(&mut call.cpu, At::from_address(first));
-    ROOM.with(|room| room.give_back(call.room_before));
+    // SAFETY: the room is that of this thread.
+    unsafe { &*room::of_this_thread() }.give_back(call.room_before);
 }
 
 #[unsafe(naked)]

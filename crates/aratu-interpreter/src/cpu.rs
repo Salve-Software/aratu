@@ -2,7 +2,7 @@
 
 use std::mem::offset_of;
 
-use crate::bridge::Room;
+use crate::bridge::room::Room;
 use crate::memory::ordered::Watched;
 
 pub(crate) const LINK: u8 = 30;

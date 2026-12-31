@@ -5,7 +5,9 @@ use crate::op::At;
 
 pub(crate) const ENTRIES: usize = 0;
 
-pub(crate) struct Room;
+pub(crate) mod room {
+    pub(crate) struct Room;
+}
 
 pub(crate) fn entry_of(_: u64) -> Option<u64> {
     None
