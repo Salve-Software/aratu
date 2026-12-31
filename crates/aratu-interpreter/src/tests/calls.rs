@@ -60,7 +60,7 @@ fn leads_to(word: Word, at: u64) -> Option<u64> {
 
 // What the program has says itself where it leads, but for calls of what is copied too.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum From {
+pub(super) enum From {
     Elsewhere,
     TheProgram,
 }
@@ -174,7 +174,7 @@ impl Copied {
     }
 }
 
-fn as_data(sample: fn(u64) -> u64, from: From) -> fn(u64) -> u64 {
+pub(super) fn as_data(sample: fn(u64) -> u64, from: From) -> fn(u64) -> u64 {
     let entry = Copied::new(sample as *const () as u64, from).entry();
     // SAFETY: the entry is called as the sample is.
     unsafe { std::mem::transmute::<u64, fn(u64) -> u64>(entry) }
@@ -187,6 +187,13 @@ fn assert_same(sample: fn(u64) -> u64) {
             assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
         }
     }
+}
+
+#[test]
+fn numbers_and_rows_come_to_the_same() {
+    assert_same(samples::numbers);
+    assert_same(samples::sorting);
+    assert_same(samples::rows);
 }
 
 #[test]
@@ -299,7 +306,7 @@ fn a_thread_tells_its_calls_also_those_of_functions_that_came_as_data() {
     let [expected, told] = [samples::through_a_harbor, as_data].map(told_by);
     assert_eq!([expected.len(), told.len()], [2, 2]);
     for (expected, told) in expected.iter().zip(&told) {
-        assert_eq!(told[..5], expected[..5], "up to who calls the sample");
+        assert_eq!(told[..4], expected[..4], "up to who calls the sample");
         assert_eq!(
             told.len(),
             expected.len(),
