@@ -42,7 +42,7 @@ public final class TouchTest extends AppTest {
                 shell("dumpsys activity " + app).contains(UNHELD_POINTERS));
         testWheel();
         waitFor("the pages", this::lineOfLongPage);
-        boolean mayBeDirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+        boolean mayBeDirect = Build.VERSION.SDK_INT > Build.VERSION_CODES.TIRAMISU;
         for (boolean isDirect : mayBeDirect ? new boolean[] {false, true} : new boolean[] {false}) {
             this.isDirect = isDirect;
             check(isDirect ? "touches go straight to the views" : "touches are passed on", true);

@@ -48,6 +48,7 @@ public final class PageApartTest extends BrowserTest {
     private void testWords() {
         waitForText("Scroll to the end");
         tapText("Load again");
+        SystemClock.sleep(SETTLING_MILLIS);
         waitUntil("a text is loaded again", () -> findText("The mangrove") != null && findText("Load again") != null);
         waitForText("Scroll to the end");
         tapText("Scroll to the end");

@@ -139,7 +139,9 @@ An activity that is not `AratuActivity` has to pass `getSystemService` on, or it
 menu of a view that is scaled opens where it would without the scale. The tooltips of views and the
 magnifier of selected text are not popups, and stay as the system leaves them in an embedded view.
 
-Android 11 to 14 use other paths in the code, and were not tested: the emulator here has Android 17.
+Android 11 to 14 use other paths in the code. The tests ran on the emulators of 11 to 15 for the first time on
+31 December 2026, and until then on 17 alone. On 13 none of them reaches the way of a touch or a wheel straight
+to a view: a test counts as an assistive technology there, whatever it asks for.
 
 ## Prior Art
 
