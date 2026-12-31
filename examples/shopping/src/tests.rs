@@ -2,6 +2,7 @@ use aratu::net::{Response, respond_with};
 use aratu::prelude::*;
 use aratu::widgets::{Size, shown};
 
+use super::store::Item;
 use super::{look, run, to_buy, words};
 
 fn open() -> Headless {
@@ -135,6 +136,37 @@ fn it_speaks_arabic_and_runs_from_right_to_left() {
 #[test]
 fn nothing_is_wrong_on_any_phone() {
     explorer::explore(run);
+}
+
+fn a_week() -> Vec<Item> {
+    let names = [
+        "Milk",
+        "Bread",
+        "Eggs",
+        "Olive oil",
+        "Coffee",
+        "Rice",
+        "Soap",
+    ];
+    let long = ["Tomatoes for the sauce, the small ones from the market"];
+    let names = names.iter().chain(&long).cycle().take(24);
+    let item = |(at, name): (usize, &&str)| Item {
+        id: at as u64 + 1,
+        name: (*name).into(),
+        count: at as u32 % 4 + 1,
+        is_bought: at % 3 == 0,
+    };
+    names.enumerate().map(item).collect()
+}
+
+#[test]
+fn nothing_is_wrong_with_a_long_list() {
+    let run_with_items = || {
+        persisted("items", a_week());
+        run()
+    };
+    assert!(Headless::launch(run_with_items).find("16 to buy").is_some());
+    explorer::explore(run_with_items);
 }
 
 #[test]
