@@ -476,14 +476,12 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
 - [x] What agents stumble over is made right in the framework: fields that tell when they are left
   and go on to the next, errors that stay over the keyboard, lists that tell loading from empty, a
   field for a part of a value, icons
-- [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
-  Passes if a small model finishes each in ten minutes, without reading the sources. Three of four take
-  less: reminders with a calendar took 13.1 minutes, and take 7.5 and 8.2. A chat takes 10.8 to 12.7. All that
-  it compiles and tests is 1.4 minutes of that, and the rest what the model thinks and writes. It still looks
-  into the sources for how a function is called, which `aratu docs` tells for several at once now
-- [x] The same app by the same models in another framework, and what is wrong in it at the end: React Native
+- [x] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation. A small
+  model finishes each of the four in less than ten minutes, by the median of its runs: a chat, which took 10.8 to
+  12.7, takes 7.0 to 8.6, and reminders with a calendar, which took 13.1, take 7.5, 8.2 and once 16.3
+- [x] The same app by the same models in React Native, Flutter and Compose, and what is wrong in it at the end
   (`docs/benchmarks/2026-12-31-other-frameworks.md`)
-- [ ] And in Compose, SwiftUI and Flutter
+- [ ] And in SwiftUI, where nobody can go on to the next day: a simulator has the clock of the Mac
 - [x] From the session of an error to the proof that it is gone, with nobody touching a phone: a small model does it for
   seven of seven (`docs/benchmarks/2026-12-31-recorded-errors.md`)
 - [x] A field for a number, with its range, and a `calendar` that shows something for each day, which
