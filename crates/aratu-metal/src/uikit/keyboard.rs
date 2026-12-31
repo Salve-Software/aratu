@@ -6,7 +6,7 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, AnyProtocol};
 use objc2::{class, msg_send, sel};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
@@ -15,7 +15,7 @@ use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransac
 use super::keyboard_drag::add_dragger;
 use super::notifications::observe;
 use super::view::AratuView;
-use super::{VIEW, editor, hidden_keyboard};
+use super::{VIEW, View, editor, hidden_keyboard};
 use crate::host::turns::each_app;
 use crate::host::{after_host, with_host};
 use crate::slide;
@@ -42,9 +42,7 @@ pub(super) fn observe_keyboard() {
         // SAFETY: the center passes a live `NSNotification`.
         let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
         each_app(move || {
-            if let Some(view) = VIEW.with_borrow(Clone::clone) {
-                view.pin_to_keyboard();
-            }
+            await_keyboard();
             after_host(move || keyboard_moves(duration));
         });
     });
@@ -62,12 +60,37 @@ pub(super) fn observe_keyboard() {
     observe(leaves, &left);
 }
 
+// The guide of iOS 18 stays where it is for a keyboard that comes already as the guide is first asked for.
+pub(super) fn await_keyboard() {
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        view.pin_to_keyboard();
+    }
+}
+
+pub(super) fn takes_text(view: &View) -> bool {
+    let Some(protocol) = AnyProtocol::get(c"UITextInput") else {
+        return false;
+    };
+    // SAFETY: a `UIView` has both of these methods, with these types.
+    unsafe {
+        let above =
+            |view: &Retained<View>| -> Option<Retained<View>> { msg_send![&**view, superview] };
+        std::iter::successors(Some(view.retain()), above)
+            .any(|view| msg_send![&*view, conformsToProtocol: protocol])
+    }
+}
+
 pub(super) fn keyboard_moves(duration: f64) {
     let Some(view) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
     if !view.ivars().has_dragger.replace(true) {
         add_dragger(&view);
+    }
+    with_host(|host| host.keyboard_moves());
+    let is_at_once = duration == 0.0;
+    if is_at_once {
+        view.lay_out_guide();
     }
     if let Some([_, covered]) = view.probe_heights() {
         view.keyboard_told(covered);
@@ -138,6 +161,11 @@ impl AratuView {
             self.ivars().probe.replace(Some(probe));
             let _: () = msg_send![self, layoutIfNeeded];
         }
+    }
+
+    fn lay_out_guide(&self) {
+        // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
+        unsafe { msg_send![self, layoutIfNeeded] }
     }
 
     fn animate_with_keyboard(&self) -> bool {

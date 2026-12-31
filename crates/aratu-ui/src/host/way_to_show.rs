@@ -67,7 +67,7 @@ impl Host {
                     part = mirrored_in(view, part);
                 }
                 for way in pane.ways() {
-                    let place = way.place_that_shows(part, view, covered);
+                    let place = way.place_that_shows(part, view, covered, false);
                     part = after_scrolling(part, way, place);
                     by[way.axis as usize] = self.whole_page(index, way, place - way.scrolled);
                 }

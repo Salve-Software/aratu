@@ -1,11 +1,16 @@
 //! How days and numbers are written in the language and region of the user, or in those of a tag.
 
+use std::ptr::NonNull;
+
+use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_foundation::{
     NSArray, NSCalendar, NSCalendarIdentifierGregorian, NSDateComponents, NSDateFormatter,
-    NSFormattingContext, NSLocale, NSNumber, NSNumberFormatter, NSNumberFormatterStyle,
-    NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle, NSString, NSTimeZone,
+    NSFormattingContext, NSLocale, NSNotification, NSNotificationCenter, NSNumber,
+    NSNumberFormatter, NSNumberFormatterStyle, NSRelativeDateTimeFormatter,
+    NSRelativeDateTimeFormatterStyle, NSString, NSSystemClockDidChangeNotification,
+    NSSystemTimeZoneDidChangeNotification, NSTimeZone,
 };
 
 const MONDAY: usize = 2;
@@ -20,6 +25,24 @@ pub fn tags_of_user() -> Option<Vec<String>> {
 pub fn time_zone() -> Option<String> {
     NSTimeZone::resetSystemTimeZone();
     Some(NSTimeZone::systemTimeZone().name().to_string())
+}
+
+/// Tells each time that the clock or the time zone is set, for as long as the process lives.
+#[expect(unsafe_code, reason = "Foundation has the names, and calls the block")]
+pub fn watch_clocks(tell: fn()) {
+    let on_news = RcBlock::new(move |_: NonNull<NSNotification>| tell());
+    let center = NSNotificationCenter::defaultCenter();
+    // SAFETY: both names live as long as the process, and the block may be called on any thread.
+    unsafe {
+        for name in [
+            NSSystemClockDidChangeNotification,
+            NSSystemTimeZoneDidChangeNotification,
+        ] {
+            let told =
+                center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &on_news);
+            std::mem::forget(told);
+        }
+    }
 }
 
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where
@@ -157,4 +180,33 @@ fn from_monday(names: &NSArray<NSString>) -> Vec<String> {
 
 fn texts(names: &NSArray<NSString>) -> Vec<String> {
     names.iter().map(|name| name.to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    static TOLD: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn a_clock_and_a_time_zone_that_are_set_are_told() {
+        watch_clocks(|| {
+            TOLD.fetch_add(1, Ordering::Relaxed);
+        });
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: Foundation exports both as immutable string constants.
+        let names = unsafe {
+            [
+                NSSystemClockDidChangeNotification,
+                NSSystemTimeZoneDidChangeNotification,
+            ]
+        };
+        for (told, name) in names.into_iter().enumerate() {
+            // SAFETY: nothing is sent along.
+            unsafe { center.postNotificationName_object(name, None) };
+            assert!(TOLD.load(Ordering::Relaxed) > told, "{name}");
+        }
+    }
 }

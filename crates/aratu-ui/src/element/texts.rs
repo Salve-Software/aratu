@@ -229,7 +229,8 @@ impl Element {
         self.with_typeface("justified", |face| face.justifies = true)
     }
 
-    /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.
+    /// Limits the number of lines. A text ends with an ellipsis; a field scrolls, and has at most three fifths of
+    /// what the keyboard leaves of the window.
     pub fn max_lines(self, lines: u32) -> Self {
         let lines = NonZeroU32::new(lines).unwrap_or(NonZeroU32::MIN);
         self.with_text("max_lines", |text| text.max_lines = Some(lines))

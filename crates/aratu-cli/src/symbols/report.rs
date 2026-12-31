@@ -174,6 +174,19 @@ backtrace:
     }
 
     #[test]
+    fn what_an_app_hears_of_its_crash_is_read() {
+        let report = "\
+1.4.0 (37) on Android 17, 2026-12-30T22:10:05.000Z, 2.1 s after it opened
+panicked at src/harbor.rs:12:5: no harbor is that deep
+#00 pc 000000000020728b  libboats.so (BuildId: 5350ff)
+#01 pc 000000000001bfb7  libdispatch.dylib
+";
+        let lines = read(report).expect("a report");
+        let has_place: Vec<bool> = lines.iter().map(|line| line.place.is_some()).collect();
+        assert_eq!(has_place, [false, false, true, true]);
+    }
+
+    #[test]
     fn a_report_of_apple_tells_the_thread_that_crashed() {
         let report = r#"{"app_name":"mail","bug_type":"309"}
 {

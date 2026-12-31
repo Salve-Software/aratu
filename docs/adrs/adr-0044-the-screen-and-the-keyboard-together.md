@@ -1,8 +1,8 @@
 # ADR-0044: The screen and the keyboard go together
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-25, 2026-12-27 and 2026-12-28
-**Version:** 2.3, what comes over the keys after them
+**Date:** 2026-12-21, amended 2026-12-25, 2026-12-27, 2026-12-28 and 2026-12-31
+**Version:** 2.5, a field that keeps apart from the keyboard
 
 ---
 
@@ -36,9 +36,12 @@ key (ADR-0149).
 UIKit says all this from inside the call that gives or takes the focus, so those calls are made once
 the app's own is over.
 
-The pinned view is made as UIKit first says that a keyboard comes (version 2.2). The first use of the
-guide in a window loads the code of the keyboard, and an app did that as it opened, for a keyboard that
-might never come.
+The pinned view is made right before the first keyboard: as a field of the app takes the focus, or as a
+touch goes to a view of somebody else that takes text, such as a page of the web (version 2.4). The first
+use of the guide in a window loads the code of the keyboard, and an app did that as it opened, for a
+keyboard that might never come. From version 2.2 on it was made as UIKit said that a keyboard comes. That
+is in time on iOS 27. On iOS 18 the guide does not move for a keyboard that is on its way by then, and the
+first one of each start covered its field.
 
 **Android: the app moves the keyboard.** As a field is entered or left, and as the user goes back,
 the activity asks for the keyboard with `controlWindowInsetsAnimation`, and nobody else moves it
@@ -56,6 +59,10 @@ the frame makes room for, and goes out in this order:
 However long a frame takes, the keyboard waits for it. A slide that is turned goes on from where the
 content is. A slide by one step per frame makes a slow device slide in fewer steps, and in the same
 time.
+
+**A field goes with the keyboard from the moment that it gets near** (version 2.5). It keeps the 8 points
+between them in each step. It moved once it was covered, and by 8 points more than that, so with a keyboard
+that comes in many steps, as on Android, it went up in jumps of 8 points where the slide is slow.
 
 **Android: what the system moves.** When the input method hides itself, or control is refused, the
 whole way is told as it sets off, its curve and its start. A frame is drawn for where the keyboard
@@ -191,6 +198,9 @@ between the two. The messages stayed within a pixel of the bar in all of them.
 With the pinned view made at the first keyboard (version 2.2), `examples/mail` on the same simulator was
 idle 299 ms after its code was loaded, and 332 ms before (medians of 9 launches each, in turns). The view
 was as high as one of UIKit's own in each of the 33 frames of that first slide in `examples/chat`.
+
+On a simulator with iOS 18.3 the same first keyboard left the field where it was, 296 points under its top. Now
+the two are 6 points apart in each of the 31 frames of the slide, as at rest (version 2.4).
 
 Hidden and shown by the app three times each (version 2.1), on the same simulator: the field and the
 keyboard were both on their way in 93 frames, at the same part of it but for 1.6 of 2,622 pixels.

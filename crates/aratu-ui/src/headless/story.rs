@@ -1,6 +1,6 @@
 //! A session told in words, for who looks for what went wrong in it.
 
-use std::fmt;
+use std::fmt::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,10 +12,11 @@ use aratu_shell::{
 use rustc_hash::FxHashMap;
 
 use super::replay::Replay;
+use crate::Moment;
 use crate::host::inspector::touches;
 use crate::tape::arrivals::{Arrival, Served};
 use crate::tape::calls::{At, Call};
-use crate::tape::moments::TapedCall;
+use crate::tape::moments::{Taped, TapedCall};
 
 const MOST_READ: usize = 10;
 const LONGEST: usize = 60;
@@ -119,19 +120,10 @@ impl Replay {
         };
         let taped = Rc::clone(self.taped());
         while let Some(moment) = taped.moments.get(self.next()) {
+            let at = since_begin(moment.at);
+            teller.watch(self, moment, |replay| replay.play_frames_until(at));
             teller.hear_before(self, moment);
-            let stepped = catch_unwind(AssertUnwindSafe(|| self.step()));
-            if let Err(panic) = stepped {
-                let told = moment.told.panic.as_ref();
-                let is_known = if told.is_some() {
-                    "panics, as it did in the session"
-                } else {
-                    "panics, and did not in the session"
-                };
-                teller.begin(self, moment.at, is_known.into());
-                teller.end(self);
-                resume_unwind(panic);
-            }
+            teller.watch(self, moment, |replay| _ = replay.step());
             teller.hear_after(self, moment);
         }
         self.come_to_rest();
@@ -163,6 +155,11 @@ fn pressed(key: Key, modifiers: Modifiers) -> String {
     format!("presses {held}{name}")
 }
 
+fn clock_at(unix_millis: i64) -> String {
+    let shown = Moment::from_unix_millis(unix_millis);
+    format!("{} {}", shown.date(), shown.time())
+}
+
 fn since_begin(at: At) -> Duration {
     Duration::from_nanos(at)
 }
@@ -192,6 +189,20 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
             went: Vec::new(),
         };
         self.open = Some((event, replay.read()));
+    }
+
+    fn watch(&mut self, replay: &mut Replay, moment: &TapedCall, work: impl FnOnce(&mut Replay)) {
+        let Err(panic) = catch_unwind(AssertUnwindSafe(|| work(replay))) else {
+            return;
+        };
+        let is_known = if moment.told.panic.is_some() {
+            "panics, as it did in the session"
+        } else {
+            "panics, and did not in the session"
+        };
+        self.begin(replay, moment.at, is_known.into());
+        self.end(replay);
+        resume_unwind(panic)
     }
 
     fn tells(&self, what: &str) -> bool {
@@ -226,44 +237,61 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         if let Some(view) = moment.view {
             self.look_at(replay, at, &view);
         }
+        if let Some(millis) = moment.told.unix_millis.filter(|_| self.is_open) {
+            let set = format!("the clock of the phone is at {} now", clock_at(millis));
+            self.begin(replay, at, set);
+        }
         match &moment.call {
             Call::Restore(saved) => self.is_restored = !saved.is_empty(),
             Call::Link(link) => self.begin(replay, at, format!("a link opens it: {link}")),
             Call::Start => {
                 self.is_open = true;
-                let opens = self.how_it_opens(&replay.taped().system);
+                let opens = self.how_it_opens(replay.taped());
                 self.begin(replay, at, opens);
             }
             Call::Input(input) if self.is_open && !moment.is_of_tool => {
                 self.hear_input(replay, moment, input);
             }
-            Call::Act(_, action) => {
+            Call::Act(id, action) => {
                 let does = match action {
-                    AccessAction::Activate => "a screen reader presses something",
-                    AccessAction::SetText(_) => "a screen reader writes something",
+                    AccessAction::Activate => "presses",
+                    AccessAction::SetText(_) => "writes in",
                     AccessAction::Reveal | AccessAction::SetFocusRing { .. } => return,
-                    _ => "a screen reader moves something",
+                    _ => "moves",
                 };
-                self.begin(replay, at, does.into());
+                let was = moment.touched.as_ref();
+                let id = was.and_then(|was| touches::find_id_again(was, *id));
+                let on = id.and_then(touches::with_id).or_else(|| was.cloned());
+                let on = on.map_or_else(|| "something".into(), |on| on.to_string());
+                self.begin(replay, at, format!("a screen reader {does} {on}"));
             }
             _ => {}
         }
     }
 
-    fn how_it_opens(&self, system: &str) -> String {
-        let phone = match system {
+    fn how_it_opens(&self, taped: &Taped) -> String {
+        let phone = match taped.system.as_str() {
             "ios" => " on iOS",
             "android" => " on Android",
             _ => "",
         };
-        let size = |view: View| format!(", {:.0} × {:.0}", view.width, view.height);
-        let size = self.view.map(size).unwrap_or_default();
-        let with = if self.is_restored {
-            ", with what it had saved"
-        } else {
-            ""
-        };
-        format!("the app opens{phone}{size}{with}")
+        let mut opens = format!("the app opens{phone}");
+        if let Some(view) = self.view {
+            let _ = write!(opens, ", {:.0} × {:.0}", view.width, view.height);
+            if view.text_scale.to_bits() != 1.0_f32.to_bits() {
+                let _ = write!(opens, ", with letters {} times as large", view.text_scale);
+            }
+            if view.appearance == Appearance::Dark {
+                opens += ", dark";
+            }
+        }
+        if let Some(millis) = taped.before.unix_millis {
+            let _ = write!(opens, ", at {}", clock_at(millis));
+        }
+        if self.is_restored {
+            opens += ", with what it had saved";
+        }
+        opens
     }
 
     fn look_at(&mut self, replay: &mut Replay, at: At, view: &View) {
@@ -345,7 +373,8 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         }
         let what = match input {
             Input::Down { x, y, pointer } => {
-                let here = touches::touched(replay.scene(), [*x, *y]);
+                let there = replay.find_again(moment.touched.as_ref(), [*x, *y]);
+                let here = there.and_then(|at| touches::touched(replay.scene(), at));
                 let on = here.or_else(|| moment.touched.clone());
                 let on = on.map_or_else(|| "nothing".into(), |on| on.to_string());
                 self.fingers.push(Finger {

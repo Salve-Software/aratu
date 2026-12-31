@@ -18,6 +18,8 @@ pub fn time_zone() -> Option<String> {
     zone_of(said.map(PathBuf::from).or_else(link)?.to_str()?)
 }
 
+pub fn watch_clocks(_: fn()) {}
+
 pub fn read(_: Option<&str>) -> Option<(Vec<String>, u8, bool)> {
     None
 }

@@ -5,6 +5,19 @@ use std::fmt::Write as _;
 use super::{Topic, names, samples};
 
 const MOST_LINES: usize = 40;
+const TRAITS: [&str; 11] = [
+    "Clone",
+    "Copy",
+    "Default",
+    "Display",
+    "Eq",
+    "FromStr",
+    "Hash",
+    "Ord",
+    "PartialEq",
+    "PartialOrd",
+    "Serialize",
+];
 
 pub(super) fn all_about(word: &str, topics: &[Topic]) -> String {
     let words = words_of(word);
@@ -25,6 +38,15 @@ pub(super) fn all_about(word: &str, topics: &[Topic]) -> String {
         return about(word, topics, |text| text.to_lowercase().contains(&part));
     }
     found
+}
+
+pub(super) fn how_it_is_called(word: &str, topics: &[Topic]) -> String {
+    let named = definitions(word, topics);
+    if named.is_empty() {
+        all_about(word, topics)
+    } else {
+        named.join("\n")
+    }
 }
 
 pub(super) fn definitions(name: &str, topics: &[Topic]) -> Vec<String> {
@@ -75,12 +97,20 @@ fn lines_about(
             let told = || format!("{}: {}", topic.word, line.trim_start_matches("- "));
             if is_named || is_inside {
                 named.push(told());
-            } else if has_word(&line) {
+            } else if has_word(without_traits(&line)) {
                 others.push(told());
             }
         }
     }
     (named, others)
+}
+
+fn without_traits(line: &str) -> &str {
+    let is_trait = |name: &str| TRAITS.contains(&name);
+    match line.rsplit_once(" `") {
+        Some((before, last)) if last.trim_end_matches('`').split(" + ").all(is_trait) => before,
+        _ => line,
+    }
 }
 
 fn code_with(word: &str, topics: &[Topic], has_word: impl Fn(&str) -> bool) -> Vec<String> {
@@ -212,6 +242,16 @@ mod tests {
         let found = all_about("keyboard", &topics());
         assert!(found.contains("`show_keyboard()`") && found.contains("`enum KeyboardDismiss"));
         assert!(all_about("keyboar", &topics()).contains("`show_keyboard()`"));
+    }
+
+    #[test]
+    fn a_type_says_what_it_is_but_is_not_found_by_that() {
+        let found = all_about("Date", &topics());
+        let is = "`Copy + Ord + Hash + Display + FromStr + Serialize`";
+        assert!(found.lines().next().is_some_and(|line| line.ends_with(is)));
+        let found = all_about("copy", &topics());
+        assert!(found.contains("system: `copy(text: &str)`"), "{found}");
+        assert!(!found.contains("`struct Date`"), "{found}");
     }
 
     #[test]

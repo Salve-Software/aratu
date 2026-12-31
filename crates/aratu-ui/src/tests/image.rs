@@ -421,8 +421,18 @@ fn an_image_with_all_its_pixels_serves_every_larger_size() {
     }
     assert_eq!((pictures(&scene).len(), scene.images.len()), (2, 1));
     side.set(10.0);
-    flush::flush(&mut scene, 200.0, 200.0, 1.0);
-    assert!(is_any_decoding(), "a smaller one takes less memory");
+    let width_of_its_pixels = |scene: &Scene| {
+        let shown = pictures(scene);
+        let image = scene.images.slot(shown[0].1.image());
+        image.map_or(0, |(_, image)| image.width())
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while width_of_its_pixels(&scene) == 24 && Instant::now() < deadline {
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let width = width_of_its_pixels(&scene);
+    assert!((10..24).contains(&width), "{width}: it takes less memory");
 }
 
 #[test]

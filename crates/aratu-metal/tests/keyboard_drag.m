@@ -25,6 +25,13 @@ static BOOL isKeyboardAt(CGFloat top) {
     return fabs(keyboardTop() - top) < 1 && isFieldOverKeyboard();
 }
 
+// iOS 18 takes the focus once the keyboard is gone, and until then a touch in the field brings nothing.
+static BOOL hasFocus(void) {
+    return findView(aratuView(), ^BOOL(UIView *view) {
+        return view.isFirstResponder;
+    }) != nil;
+}
+
 static void openKeyboard(CGFloat rest) {
     __block CGPoint field;
     __block UIWindow *window;
@@ -83,7 +90,7 @@ static void runTests(void) {
 
     dragInto(top + 200, 0);
     waitUntil(@"let go on its way down, it leaves", ^BOOL {
-        return isKeyboardAt(rest);
+        return isKeyboardAt(rest) && !hasFocus();
     });
     openKeyboard(rest);
 }

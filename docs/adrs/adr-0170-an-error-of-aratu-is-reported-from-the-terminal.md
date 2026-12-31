@@ -51,7 +51,8 @@ and takes one that names the same line.
 - Only a panic on the thread of the app is told. One on a thread for work, and a crash in C or in the system, are not.
 - The calls are only looked up for an error of Aratu, which takes a moment on a phone.
 - The form works once it is in `main`, and an older tool does not know of it.
-- An app that is shipped has nothing of this. What it can keep of its own crashes is #31.
+- An app that is shipped has nothing of this. What it hears of its own crashes is in
+  [ADR-0171](adr-0171-what-broke-an-app-is-told-to-its-next-start.md).
 
 Tried on 2026-12-30 with an app that gave one key two types, in the emulator with Android 17: the terminal told the
 line, the page had all of the fields, and no name of the app was in them.

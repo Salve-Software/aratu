@@ -17,7 +17,9 @@ build the framework, and that is done when you begin to write.
    `tests`, have every function that there is, with what it does and what to know first. The screens,
    such as `rows`, `form`, `server` and `chart`, are code to begin from: print those that are like
    what you have to make.
-3. `aratu docs <word>` prints what there is about a word, as in `aratu docs keyboard`.
+3. `aratu docs <word>` prints what there is about a word, as in `aratu docs keyboard`. For several names,
+   `aratu docs persisted menu_item toast`, it prints how each is called and what it returns, which is
+   quicker than to look for them in the sources.
 
 ## What is where
 
@@ -50,8 +52,10 @@ build the framework, and that is done when you begin to write.
 - **What went wrong on a phone is in a file.** `aratu run` keeps all that is done in the app, also if it
   ends in a panic. `aratu replay` plays the last session with the code as it is now, without a window:
   what was touched, with its line, what servers answered, and what the screen said after each. With
-  `--pictures` it draws the app each time. Begin there when somebody says that something is wrong. Then
-  copy the file to `tests`, and `Replay::open("tests/7-pixel-9.aratu", run).play()` is the test.
+  `--pictures` it draws the app each time. Begin there when somebody says that something is wrong. The
+  file itself is no text. Copy it to `tests`, and a test opens it with
+  `Replay::open("tests/7-pixel-9.aratu", run)`, does `play()`, and asks for what should be there by
+  then with `find`, as of any app in a test.
 
 ## What goes wrong most often
 
@@ -61,13 +65,17 @@ build the framework, and that is done when you begin to write.
   colors, sizes and all that takes a `~` in `aratu docs`. The terminal, and a test that fails, tell
   the line. What is meant to be read once is read with `get_untracked`.
 - **Something is gone when the app is opened again.** `signal` ends with the element that it was
-  made in. `saved` only comes back if the system ended the app while it was out of sight. What the
-  user would miss goes in `system::persisted`, which is on the disk.
+  made in. `saved` only comes back if the system ended the app while it was out of sight: for the tab
+  that is open, `tab_view(saved("tab", 0))`, the screens of a `Stack::saved` and what is half written.
+  What the user would miss goes in `system::persisted`, which is on the disk.
 - **A row shows the old item.** A row of `list_of` or `each` is built once and gets a signal of its
   item, to be read where it is shown: `text(move || book.get().title)`. The key is the `id` of the
   item, not its place in the list.
 - **The bars or the keyboard cover something.** Make each screen a `page`, which keeps clear of them
   and scrolls. For one that is not, `safe_area` is what they cover, also while they move.
+- **Yesterday stays on the screen.** `Date::today()` is read as a signal is, in a closure or a `memo`. In a
+  `let` at the top of a screen it is the day on which the screen was made, also when the app was left open
+  over night.
 - **A day or a price is put together by hand.** Each language writes them in another way:
   `day.written("EEEE d MMMM")`, `sent.written_briefly()` and `money(9.9, "EUR")`, of
   `aratu docs dates`, do it as the user does. `aratu docs languages` has the words of an app in

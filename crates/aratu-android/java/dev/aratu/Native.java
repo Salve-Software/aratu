@@ -111,5 +111,7 @@ final class Native {
 
     native void nativeViewDrawn(long serial);
 
+    native void nativeFieldShown(int view, int left, int top, int right, int bottom);
+
     native void touchReturned(int action, int finger, long timeMillis, float x, float y);
 }

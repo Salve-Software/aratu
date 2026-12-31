@@ -2,6 +2,7 @@
 # Packs the APK of a test or of a native app of a benchmark, and prints its path. The apps made
 # with Aratu are packed by `cargo aratu build android`.
 #   sh scripts/apk.sh <out.apk> <AndroidManifest.xml> (<library.so> | <library.aar> | <Java file or folder>)...
+# A folder of Java may have the resources of the app in `res`.
 set -eu
 out="$1"
 manifest="$2"
@@ -11,6 +12,7 @@ rm -rf "$work"
 mkdir -p "$work/classes" "$work/lib/arm64-v8a"
 
 java=""
+resources=""
 libraries=""
 jars=""
 for part in "$@"; do
@@ -21,7 +23,10 @@ for part in "$@"; do
             libraries="$libraries $(ls "$work"/aar/jni/arm64-v8a/*.so)"
             jars="$work/aar/classes.jar"
             ;;
-        *) java="$java $part" ;;
+        *)
+            java="$java $part"
+            [ ! -d "$part/res" ] || resources="$part/res"
+            ;;
     esac
 done
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -35,7 +40,11 @@ if ! javac -nowarn -source 11 -target 11 -encoding UTF-8 -classpath "$android${j
 fi
 "$tools/d8" --release --min-api 30 --lib "$android" --output "$work" \
     $jars $(find "$work/classes" -name '*.class')
-"$tools/aapt2" link -o "$work/unaligned.apk" -I "$android" --manifest "$manifest"
+if [ -n "$resources" ]; then
+    "$tools/aapt2" compile --dir "$resources" -o "$work/resources.zip"
+    resources="$work/resources.zip"
+fi
+"$tools/aapt2" link -o "$work/unaligned.apk" -I "$android" --manifest "$manifest" $resources
 for library in $libraries; do
     cp "$library" "$work/lib/arm64-v8a/"
     (cd "$work" && zip -q -0 unaligned.apk "lib/arm64-v8a/$(basename "$library")")

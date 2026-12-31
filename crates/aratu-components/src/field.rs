@@ -148,7 +148,8 @@ impl TextField {
         self
     }
 
-    /// Limits how many lines a `multiline_text_field` grows to. It scrolls then.
+    /// Limits how many lines a `multiline_text_field` grows to. It scrolls then, or before that if it would have
+    /// more than three fifths of what the keyboard leaves of the window.
     pub fn max_lines(mut self, lines: u32) -> Self {
         self.input = self.input.max_lines(lines);
         self

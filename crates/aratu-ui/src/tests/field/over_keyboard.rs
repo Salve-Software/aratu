@@ -56,6 +56,26 @@ fn a_field_comes_over_the_keyboard_with_its_label_and_its_error() {
 }
 
 #[test]
+fn a_field_goes_with_the_keyboard_from_the_moment_it_gets_near() {
+    let mut app = Headless::new(300.0, 600.0, 1.0, || {
+        let form = [room(300.0), labeled("Title", || false), room(900.0)];
+        let form = scroll().flex(1.0).content_insets(safe_area).children(form);
+        column().fill().child(form)
+    });
+    app.tap("Title");
+    for step in 0..=100 {
+        let height = step as f32 * 3.0;
+        keyboard(&mut app, height);
+        let end = (600.0 - height - 8.0).min(360.0);
+        assert_eq!(
+            ends(&app, "Title")[1],
+            end,
+            "with {height} points of keyboard"
+        );
+    }
+}
+
+#[test]
 fn a_field_that_is_shown_later_comes_with_its_label_too() {
     let mut app = Headless::new(300.0, 600.0, 1.0, || {
         let title = show(true, || labeled("Title", || false));

@@ -1,5 +1,6 @@
 package dev.aratu.tests;
 
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -31,10 +32,10 @@ public final class TransfersTest extends ServicesTest {
 
     @Override
     protected void runTests() {
-        try (ServerSocket server = new ServerSocket(0, 8, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))) {
             new Thread(() -> serve(server)).start();
             openApp();
-            bring("http://localhost:" + server.getLocalPort() + "/film");
+            bring("http://127.0.0.1:" + server.getLocalPort() + "/film");
             endAppInBetween();
             findFilm();
         } catch (IOException unexpected) {
@@ -53,8 +54,7 @@ public final class TransfersTest extends ServicesTest {
 
     private void endAppInBetween() {
         press(KeyEvent.KEYCODE_HOME);
-        shell("am stop-app " + app);
-        waitUntil("the app has ended", () -> shell("pidof " + app).isBlank());
+        waitUntil("the app has ended", this::isEnded);
         SystemClock.sleep(SETTLING_MILLIS);
         int before = sent;
         check("not all was sent", before < LENGTH);
@@ -63,6 +63,12 @@ public final class TransfersTest extends ServicesTest {
         check("from what was there", starts.get(1) > 0);
         waitUntil("the rest is sent", () -> starts.get(1) + sent >= LENGTH);
         waitUntil("no job is left", () -> !isInJobs());
+    }
+
+    private boolean isEnded() {
+        boolean canStop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+        shell((canStop ? "am stop-app " : "am crash ") + app);
+        return shell("pidof " + app).trim().isEmpty();
     }
 
     private void findFilm() {

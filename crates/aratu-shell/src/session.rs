@@ -257,10 +257,6 @@ impl<A: App> Session<A> {
         self.app.access()
     }
 
-    #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
-        expect(dead_code, reason = "winit's shell tells readers nothing yet")
-    )]
     pub(crate) fn perform_access_action(
         &mut self,
         view: View,

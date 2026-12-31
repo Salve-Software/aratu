@@ -16,7 +16,7 @@ use super::reveal::Reveal;
 use super::{Host, baking, less_motion, read, rest, with};
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
-use crate::{clock, place, today};
+use crate::{clock, clocks};
 
 thread_local! {
     static IS_RIGHT_TO_LEFT: Signal<bool> = signal_per_app(|| false);
@@ -343,8 +343,7 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     if untrack(app_state) == AppState::Hidden && now != AppState::Hidden {
         baking::unbake();
         rest::note_change();
-        today::look_at_the_clock();
-        place::tell_if_it_is_another();
+        clocks::look_again();
     }
     if set_if_other(&LIFE, now) {
         ACTIVE_SINCE.set((now == AppState::Active).then(clock::now));
@@ -395,6 +394,10 @@ pub(crate) fn set_window_size(now: [f32; 2]) {
     set_if_other(&WINDOW_SIZE, now);
 }
 
+pub(super) fn bottom_bar() -> f32 {
+    BOTTOM_BAR.with(|bar| bar.get_untracked())
+}
+
 pub(crate) fn set_bottom_bar(inset: f32) {
     set_if_other(&BOTTOM_BAR, inset);
 }
@@ -416,7 +419,7 @@ pub(crate) fn set_safe_area(mut insets: Insets) -> bool {
         with(|host| {
             let covers_more = insets.bottom > host.fields.keyboard_height;
             if covers_more && !host.is_dragging() {
-                host.fields.revealing = Reveal::Field;
+                host.fields.revealing = Reveal::FieldOverRisingKeyboard;
             }
             host.fields.keyboard_height = insets.bottom;
             host.fields.blink_from = clock::now();

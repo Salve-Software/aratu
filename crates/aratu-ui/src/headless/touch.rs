@@ -3,15 +3,39 @@
 use aratu_shell::{Access, Pointer};
 
 use super::{FRAME_SECONDS, Headless};
+use crate::animation;
 use crate::host::way_to_show::line_of_cover;
 use crate::host::{gestures, keyboard};
 
 const HOLD_SECONDS: f64 = 0.6;
+const LONGEST_WAIT_SECONDS: f64 = 2.0;
+const STILL: f32 = 0.5;
 const TOUCH: Pointer = Pointer::Touch(0);
 
 impl Headless {
+    fn wait_until_still(&mut self, label: &str) {
+        let end = self.clock + LONGEST_WAIT_SECONDS;
+        let mut place = self.middle_of(label);
+        while animation::is_any_ending() && self.clock < end {
+            self.advance(self.frame);
+            let before = std::mem::replace(&mut place, self.middle_of(label));
+            let moved = place
+                .zip(before)
+                .map(|([x, y], [was_x, was_y])| (x - was_x).hypot(y - was_y));
+            if moved.is_none_or(|moved| moved < STILL) {
+                return;
+            }
+        }
+    }
+
+    fn middle_of(&self, label: &str) -> Option<[f32; 2]> {
+        let [x, y, width, height] = self.find(label)?.frame;
+        Some([x + width / 2.0, y + height / 2.0])
+    }
+
     #[track_caller]
     fn touchable(&mut self, label: &str) -> (u64, [f32; 2]) {
+        self.wait_until_still(label);
         self.bring_in_sight(label);
         let Access { id, frame, .. } = self.found(label);
         let place = self.place_to_touch(label, frame);
@@ -25,7 +49,8 @@ impl Headless {
         (id, place)
     }
 
-    /// Taps the element with this label. A finger scrolls to one that is out of sight before.
+    /// Taps the element with this label. A finger scrolls to one that is out of sight before, and waits
+    /// for one that still moves, as on a screen that comes in.
     #[track_caller]
     pub fn tap(&mut self, label: &str) {
         let (id, [x, y]) = self.touchable(label);

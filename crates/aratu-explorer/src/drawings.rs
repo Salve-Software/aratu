@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use aratu_ui::Gesture;
+use aratu_ui::{Gesture, is_of_app};
 
 use crate::finding::{Finding, Rule};
 use crate::phone::Phone;
@@ -37,6 +37,12 @@ fn named(screen: &Screen) -> impl Iterator<Item = (usize, &str, bool)> {
     })
 }
 
+// A day of a calendar may have nothing on it, and what a control draws is not for the app to repair.
+fn is_by_the_app(screen: &Screen, at: usize) -> bool {
+    let source = screen.elements[at].source;
+    source.is_some_and(|source| is_of_app(source.file()))
+}
+
 pub(crate) fn is_drawn_in(screen: &Screen, label: &str) -> Option<bool> {
     let mut canvases = named(screen);
     canvases.find_map(|(_, name, is_drawn)| (name == label).then_some(is_drawn))
@@ -56,7 +62,7 @@ fn finding_of(screen: &Screen, at: usize, label: &str) -> Finding {
 
 impl Drawings {
     pub(crate) fn see(&mut self, screen: &Screen, way: &Way) {
-        for (at, label, is_drawn) in named(screen) {
+        for (at, label, is_drawn) in named(screen).filter(|(at, ..)| is_by_the_app(screen, *at)) {
             let canvas = self.by_line.entry(line_of(screen, at));
             let canvas = canvas.or_insert_with(|| {
                 let hears = &screen.elements[at].hears;

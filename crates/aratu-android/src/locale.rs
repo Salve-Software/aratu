@@ -1,11 +1,20 @@
 //! How days and numbers are written in the language and region of the user, or in those of a tag.
 
-use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
-use jni::{Env, jni_sig, jni_str};
+use std::ffi::CStr;
+use std::sync::OnceLock;
 
-use crate::activity::{load_class, with_activity};
+use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
+use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
+
+use crate::activity::{NativeClass, load_class, with_activity};
 
 type Answer<T> = Result<T, jni::errors::Error>;
+
+static CLOCKS: NativeClass = NativeClass::new(jni_str!("dev.aratu.ClockMonitor"), || {
+    const NATIVES: [NativeMethod; 1] = [native_method! { static fn changed() }];
+    &NATIVES
+});
+static TELL_OF_CLOCKS: OnceLock<fn()> = OnceLock::new();
 
 /// Returns the tags of the languages that the user reads, the first one first.
 pub fn tags_of_user() -> Option<Vec<String>> {
@@ -22,15 +31,39 @@ pub fn tags_of_user() -> Option<Vec<String>> {
 }
 
 /// Returns the name of the time zone of the user, from where the C library has it too.
-#[expect(unsafe_code, reason = "the C library has the properties of the system")]
 pub fn time_zone() -> Option<String> {
-    let mut name = [0_u8; libc::PROP_VALUE_MAX as usize];
-    let property = c"persist.sys.timezone";
+    property(c"persist.sys.timezone")
+}
+
+/// Tells each time that the clock or the time zone is set, on a thread of the system.
+pub fn watch_clocks(tell: fn()) {
+    TELL_OF_CLOCKS.get_or_init(|| tell);
+    CLOCKS.with_context(|env, class, context| {
+        let start = jni_sig!("(Landroid/content/Context;)V");
+        env.call_static_method(class, jni_str!("start"), start, &[JValue::Object(context)])?;
+        Ok(())
+    });
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn changed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    if let Some(tell) = TELL_OF_CLOCKS.get() {
+        tell();
+    }
+    Ok(())
+}
+
+/// Returns a property of the system, such as `ro.build.version.release`.
+#[expect(unsafe_code, reason = "the C library has the properties of the system")]
+pub fn property(name: &CStr) -> Option<String> {
+    let mut value = [0_u8; libc::PROP_VALUE_MAX as usize];
     // SAFETY: both texts are valid during the call, and no property is longer than the second one.
-    let length =
-        unsafe { libc::__system_property_get(property.as_ptr(), name.as_mut_ptr().cast()) };
-    let name = name.get(..usize::try_from(length).ok()?)?;
-    (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
+    let length = unsafe { libc::__system_property_get(name.as_ptr(), value.as_mut_ptr().cast()) };
+    let value = value.get(..usize::try_from(length).ok()?)?;
+    (!value.is_empty()).then(|| String::from_utf8_lossy(value).into_owned())
 }
 
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where

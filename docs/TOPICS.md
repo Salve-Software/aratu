@@ -75,6 +75,10 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+A row whose item gets another place, as a conversation with a new message goes to the top, is there at once.
+With `.animate_layout(Spring::default())` on each row it glides there, and the others make room.
+`.folding(Spring::default())` does the same, and opens a row that comes and closes one that goes.
+
 Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
 screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
 
@@ -174,7 +178,8 @@ The screens are the values of an enum, and a function returns the element of eac
 `components`, has the bar with a button to go back. What two screens share, such as what one chooses
 for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
 and `Deserialize` on the enum: the open screens come back after the system ended the app.
-`aratu docs trip` has a screen that asks another one for something.
+`aratu docs trip` has a screen that asks another one for something. `screens.current()` is the one on
+top: a message that comes in for the chat that is open is read already.
 
 ## animation
 
@@ -196,9 +201,14 @@ ask: begin its `repeat` where `prefers_reduced_motion()` is false.
 What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
 again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
 What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
-the first `await`. What takes longer than a frame, such as a large search or a file, goes in
-`background`: `aratu docs search` has one, which each letter that is typed begins again. For what stays open, as
-a database does, `aratu docs libraries` has a thread of its own.
+the first `await`.
+
+Somebody may search again before the answer has come, and the late one is not to come over the new one. Keep what was
+asked in a signal, and `fetch` it in an `effect`: it ends the request before.
+
+What takes longer than a frame, such as a large search or a file, goes in `background`: `aratu docs search` has one,
+which each letter that is typed begins again. For what stays open, as a database does, `aratu docs libraries` has a
+thread of its own.
 
 A screen comes sooner if nothing else begins with it. `settled().await` ends once the app is open and stands
 still, and nobody writes in it: the moment to count a visit, or to load what the next screen shows.
@@ -270,7 +280,7 @@ Before there are words for it, a test sees the app mirrored with `Headless::set_
 ## dates
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
-and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
+when the app is opened again on another day, and after a flight. Keep a `Date` and a `Time` as they are, in `persisted`
 or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
 day is a set of days, and nothing has to be cleared at night. `day.weekday()` is 0 on a Monday.
 
@@ -287,7 +297,8 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
 What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
-returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. One with no days to come has a
+range that goes on with the clock: `.range(move || first..=Date::today())`. `calendar(day).looks(…)` is
 one to choose from: `aratu docs looks` has nights with their prices.
 
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
@@ -316,7 +327,9 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 With no network a request fails at once, with `Error::Unreachable`. One that has to arrive some time
 waits instead, and is sent when there is one: `fetch(request).wait_for_network().await`. `is_online()`
 is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`, and not to refuse a
-request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away.
+request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away, and
+`app.relaunch(run)` opens the app again with what it kept. One that has kept nothing yet is a
+`Headless::launch(run)` with no `respond_with` before it: no server is there.
 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
@@ -394,19 +407,36 @@ runs, and `Headless::set_preferences` before it opens.
 ## tests
 
 Write `let mut app`, as all that uses the app or takes its picture changes it. `find` takes what a
-screen reader says: a whole label, or else a part of one, and the first that there is. `settle`
-plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
-`advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
-width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
-`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped. `heaviest_frame`
-tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
-pass.
+screen reader says of what is in sight: a whole label, or else a part of one, and the first that
+there is. `scroll_to` goes to the rest, as `tap` does by itself. `settle` plays what moves and waits
+for servers and other threads, but not for `sleep` and `after`: that is `advance`. A test opens on
+2026-01-15, at 10:00, so what its server tells should be from before that, or what the user sends is
+older. `app.set_local_time` goes to another day. A drag goes from point to point, which the `frame`
+of what was found tells: left, top, width and height. What shows for a moment is over once it has
+settled: for a cheer it is `app.tap("Read")`, `app.advance(0.3)` and then the picture. That of a
+drag is taken before `lift`. `aratu docs rows_test` has the tests of a list whose rows are dragged
+and swiped. `heaviest_frame` tells what a tap or a scroll had to make, and at which line, for a
+limit that a change must not pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws
-another one after each thing that happened. `Replay::open("tests/7-pixel-9.aratu", run)` is that session
-in a test: `play` does it again, and what a test asks of `Headless` can be asked of it. What the app finds
-out by itself is not in the file and is another one each time: a random number, the time of
+another one after each thing that happened. It is no text: a file that somebody sent is told by
+`aratu replay lost.aratu`. The letters of the phone are in `letters`, beside the sessions. Without them words
+are wider or narrower, which is told as the first difference, and all else is as it was.
+
+A session becomes a test. Copy it to `tests`, a folder beside `src`, and ask what the user should see:
+
+```rust
+let mut replay = Replay::open("tests/7-pixel-9.aratu", run);
+replay.play();
+assert_eq!(replay.find("Coffee").unwrap().state.checked, Some(true));
+```
+
+`play` fails if a finger does not find what it touched, and not because something else is on the screen: that is
+what the `assert` is for. `find` and `read` tell what is there after it, as in any test. Take the correction away
+once, to see the test fail.
+
+What the app finds out by itself is not in the file and is another one each time: a random number, the time of
 `SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
@@ -422,11 +452,11 @@ nobody else may see. Say this to who is asked, in the words of the app.
 
 ## canvas
 
-Points are counted from the top left corner. The function runs again when a signal that it reads
-changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
-itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
-of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to
-sign.
+What it draws with is not in the prelude: `use aratu::canvas::{Canvas, Path, Stroke};`. Points are counted from the
+top left corner, and a place is a `Rect::new(x, y, width, height)`. The function runs again when a signal that it
+reads changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws itself.
+Letters grow as the user asks the system for, so `measure_text` tells the room for the words of an axis.
+`aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
 
 ## images
 
@@ -535,6 +565,28 @@ There it hears of all, and in a screen it can tell the user that a draft is not 
 `error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
 which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
+An app that breaks on the phone of somebody else tells nobody. `on_crash` hears of it at the next start:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_crash(|crash| async move {
+        let report = Request::post("https://example.com/crashes", crash.to_string());
+        fetch(report).await.is_ok_and(|answer| answer.ok().is_ok())
+    });
+    aratu::run(Config::default(), app)
+}
+```
+
+It is `true` once the server has it. Until then it comes at each start, as somebody may have no network. An app that
+broke as it opened waits for this before it opens again, for 3 seconds at most, or it would break before anything is
+sent. If this breaks too, nothing more is told of either, so that the app opens.
+
+`crash.place` is the file and the line of a panic, and `crash.calls` what led to it, without names: save the text that
+your server got, and `aratu symbolicate crash.txt --symbols boats.symbols` puts them in. Without a `place` it was no
+panic: Android says what it was, such as a signal in native code, and an iPhone only that the app was in front and is
+gone. Nothing that the user wrote is in it, so what a panic said is there only if it has no values. In a test,
+`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
@@ -608,9 +660,13 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `Notification::new("High tide").body("At 21:40").id("tide")` is shown with `show()`,
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
-is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+is closed and after the phone was started again. The same `id` takes the place of the one before, with
+all its days, so call it again when something changes, and `cancel("tide")` when it is deleted. In a test
+`answer_requests_with(Permission::Granted)`, of `system`, allows them, and `notified()` has them. What a
 server sends is in `push`.
+
+Android may be some minutes late. A clock or a calendar, and Google Play allows it to no other app, is on
+time with `permissions = ["android.permission.USE_EXACT_ALARM"]` under `[package.metadata.aratu.android]`.
 
 ## push
 
@@ -1014,9 +1070,13 @@ by side. Look at it, for what is only ugly no rule tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
-itself. `check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")`
-tells whether the `canvas` with that label has something in it. What is meant to be so is left out by its
-rule and its file:
+itself. An app that is empty at first shows more with something in it, in a second test:
+`explore(|| { persisted("habits", samples()); run() })`, as whoever asks first for a key says what it
+begins with.
+
+`check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")` tells
+whether the `canvas` with that label has something in it. What is meant to be so is left out by its rule
+and its file:
 
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();

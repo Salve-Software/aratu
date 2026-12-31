@@ -60,8 +60,8 @@ pub(super) struct KeyUpdate {
 pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
     let mut update = KeyUpdate::default();
     let (count, shown, sticky) = read(|host| host.mounted_keys(pane));
-    let count = heights.as_ref().map_or(count, Heights::count);
-    let found = find_keys(&shown, count, &**keys);
+    let (before, count) = (count, heights.as_ref().map_or(count, Heights::count));
+    let found = find_keys(&shown, [before, count], &**keys);
     if let Some(sticky) = sticky {
         (sticky.follow_keys)(pane, count, keys, &mut update);
     }
@@ -85,7 +85,7 @@ pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
 
 pub(super) fn find_keys(
     shown: &[KnownKey],
-    count: usize,
+    [before, count]: [usize; 2],
     key: &dyn Fn(usize) -> u64,
 ) -> Vec<Option<usize>> {
     let stays = |(known, index): &KnownKey| {
@@ -106,18 +106,32 @@ pub(super) fn find_keys(
         .collect();
     let first = shown.iter().map(|(_, index)| *index).min().unwrap_or(last);
     let outward = (1..=KEY_SEARCH_WINDOW).flat_map(|by| [Some(last + by), first.checked_sub(by)]);
-    for index in (first..=last).chain(outward.flatten()) {
-        if missing_keys.is_empty() {
-            break;
+    let nearby = (first..=last).chain(outward.flatten());
+    let nearby = nearby.filter(|index| *index < count);
+    match_keys(nearby, key, &mut missing_keys, &mut found);
+    let may_be_far = count > before + KEY_SEARCH_WINDOW;
+    if may_be_far && found.iter().all(Option::is_none) {
+        match_keys(0..count, key, &mut missing_keys, &mut found);
+    }
+    found
+}
+
+fn match_keys(
+    indices: impl Iterator<Item = usize>,
+    key: &dyn Fn(usize) -> u64,
+    missing: &mut FxHashMap<u64, usize>,
+    found: &mut [Option<usize>],
+) {
+    for index in indices {
+        if missing.is_empty() {
+            return;
         }
-        if index < count
-            && let Some(row) = missing_keys.remove(&key(index))
+        if let Some(row) = missing.remove(&key(index))
             && !found.contains(&Some(index))
         {
             found[row] = Some(index);
         }
     }
-    found
 }
 
 pub(super) fn refresh_keys() {

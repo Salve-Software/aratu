@@ -56,7 +56,7 @@ aratu-metal.workspace = true
 block2 = "0.6"
 objc2.workspace = true
 objc2-core-foundation.workspace = true
-objc2-foundation.workspace = true
+objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 
 [lints]
 workspace = true

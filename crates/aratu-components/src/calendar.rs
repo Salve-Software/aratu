@@ -9,9 +9,9 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Date, Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba,
-    Role, Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo,
-    number, one_of, row, signal, spring, spring_from, stop_animation, text, untrack,
+    Date, Element, Haptic, Icon, Insets, IntoProp, Justify, Locale, Memo, Pan, PanAxis, PanPhase,
+    Phrase, Rgba, Role, Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon,
+    locale, memo, number, one_of, row, signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
@@ -41,11 +41,31 @@ pub struct Calendar {
 }
 
 type LookOf = Rc<dyn Fn(Date) -> DayLook>;
+type Range = RangeInclusive<Date>;
+
+#[derive(Clone)]
+enum Allowed {
+    Always(Range),
+    ByWhatIsRead(Memo<Range>),
+}
+
+impl Allowed {
+    fn get(&self) -> Range {
+        match self {
+            Self::Always(range) => range.clone(),
+            Self::ByWhatIsRead(range) => range.get(),
+        }
+    }
+
+    fn now(&self) -> Range {
+        untrack(|| self.get())
+    }
+}
 
 #[derive(Clone)]
 struct Days {
     selected: Option<Signal<Option<Date>>>,
-    range: RangeInclusive<Date>,
+    range: Allowed,
     looks: Option<LookOf>,
 }
 
@@ -81,15 +101,19 @@ impl Calendar {
         let months = YEARS_AROUND * 12;
         let days = Days {
             selected,
-            range: day.add_months(-months)..=day.add_months(months),
+            range: Allowed::Always(day.add_months(-months)..=day.add_months(months)),
             looks: None,
         };
         Self { days, month: None }
     }
 
-    /// Allows only the days of a range.
-    pub fn range(mut self, range: RangeInclusive<Date>) -> Self {
-        self.days.range = range;
+    /// Allows only the days of a range. One that begins or ends today is given as a closure, which goes on with
+    /// the clock: `calendar_view(looks).range(move || first..=Date::today())`.
+    pub fn range<Kind>(mut self, range: impl IntoProp<RangeInclusive<Date>, Kind>) -> Self {
+        self.days.range = match range.into_prop().split() {
+            Ok(range) => Allowed::Always(range),
+            Err(read) => Allowed::ByWhatIsRead(memo(read)),
+        };
         self
     }
 
@@ -118,12 +142,13 @@ struct Pages {
     origin: i32,
     position: Signal<f32>,
     target: Signal<i32>,
-    range: RangeInclusive<Date>,
+    range: Allowed,
 }
 
 impl Pages {
-    fn new(day: Date, range: RangeInclusive<Date>) -> Self {
-        let day = day.clamp(*range.start(), *range.end());
+    fn new(day: Date, range: Allowed) -> Self {
+        let allowed = range.now();
+        let day = day.clamp(*allowed.start(), *allowed.end());
         Self {
             origin: month_index(day),
             position: signal(0.0),
@@ -133,9 +158,30 @@ impl Pages {
     }
 
     fn limit(&self, page: i32) -> i32 {
-        let first = month_index(*self.range.start()) - self.origin;
-        let last = month_index(*self.range.end()) - self.origin;
-        page.clamp(first, last)
+        self.limit_to(&self.range.now(), page)
+    }
+
+    fn limit_to(&self, range: &Range, page: i32) -> i32 {
+        let first = month_index(*range.start()) - self.origin;
+        page.clamp(first, self.last_of(range))
+    }
+
+    fn last_of(&self, range: &Range) -> i32 {
+        month_index(*range.end()) - self.origin
+    }
+
+    // Who looks at the last month that there is, as at this one, goes on to the next with it.
+    fn go_on_with(&self, range: Memo<Range>) {
+        let pages = self.clone();
+        let mut last = self.last_of(&range.get_untracked());
+        effect(move || {
+            let before = std::mem::replace(&mut last, pages.last_of(&range.get()));
+            let shown = pages.target.get_untracked();
+            let page = pages.limit(if shown == before { last } else { shown });
+            if page != shown {
+                pages.show(page);
+            }
+        });
     }
 
     fn go_to(&self, page: i32, speed: f32) {
@@ -204,7 +250,7 @@ impl Pages {
 
     fn can_turn(&self, by: i32) -> bool {
         let now = self.target.get();
-        self.limit(now + by) != now
+        self.limit_to(&self.range.get(), now + by) != now
     }
 
     fn opacity_of_turn(&self, by: i32) -> f32 {
@@ -249,6 +295,9 @@ impl From<Calendar> for Element {
         }
         if let Some(month) = month {
             pages.share(month);
+        }
+        if let Allowed::ByWhatIsRead(range) = days.range {
+            pages.go_on_with(range);
         }
         let is_choosing_month = signal(false);
         let header = header(&pages, is_choosing_month);
@@ -345,8 +394,9 @@ fn month_pages(days: &Days, pages: &Pages, locale: &Rc<Locale>) -> Element {
     let gap = days.gap();
     let (days, first_weekday) = (days.clone(), locale.first_weekday);
     let today = memo(Date::today);
-    let page = move |(page, today): (i32, Date)| {
-        month_page(month_at(origin + page), today, &days, first_weekday)
+    let range = days.range.clone();
+    let page = move |(page, today, range): (i32, Date, Range)| {
+        month_page(month_at(origin + page), today, &range, &days, first_weekday)
             .absolute()
             .inset(0.0)
             .slide(move || [page as f32 - position.get(), 0.0])
@@ -358,8 +408,9 @@ fn month_pages(days: &Days, pages: &Pages, locale: &Rc<Locale>) -> Element {
         .on_pan(PanAxis::Horizontal, pages.clone().drag())
         .each_value(
             move || {
-                let ((first, last), today) = (visible.get(), today.get());
-                (first..=last).map(|page| (page, today)).collect()
+                let ((first, last), today, range) = (visible.get(), today.get(), range.get());
+                let pages = first..=last;
+                pages.map(|page| (page, today, range.clone())).collect()
             },
             page,
         );
@@ -369,13 +420,13 @@ fn month_pages(days: &Days, pages: &Pages, locale: &Rc<Locale>) -> Element {
         .child(days)
 }
 
-fn month_page(first: Date, today: Date, days: &Days, first_weekday: u8) -> Element {
+fn month_page(first: Date, today: Date, range: &Range, days: &Days, first_weekday: u8) -> Element {
     let blanks = usize::from((first.weekday() + 7 - first_weekday) % 7);
     let count = (first.add_months(1).days_since_epoch() - first.days_since_epoch()) as usize;
     let looks = days.looks.as_ref().map(|looks| {
         let look_of = |at| {
             let (day, looks) = (first.add_days(at as i32), Rc::clone(looks));
-            let is_allowed = days.range.contains(&day);
+            let is_allowed = range.contains(&day);
             memo(move || {
                 if is_allowed {
                     looks(day)
@@ -396,7 +447,7 @@ fn month_page(first: Date, today: Date, days: &Days, first_weekday: u8) -> Eleme
             let day = Day {
                 date,
                 is_today: date == today,
-                is_allowed: days.range.contains(&date),
+                is_allowed: range.contains(&date),
             };
             let cell = match (&looks, days.selected) {
                 (Some(looks), selected) => looked_day(day, looks[at - blanks], selected),
@@ -479,7 +530,8 @@ fn day_cell(day: Day, selected: Option<Signal<Option<Date>>>) -> Element {
 
 fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
     let shown = month_at(pages.origin + pages.target.get_untracked());
-    let (first_year, last_year) = (pages.range.start().year(), pages.range.end().year());
+    let range = pages.range.now();
+    let (first_year, last_year) = (range.start().year(), range.end().year());
     let month = signal(usize::from(shown.month()) - 1);
     let year = signal((shown.year() - first_year) as usize);
     let show = move |shown: Date| {
@@ -598,6 +650,44 @@ mod tests {
         assert_eq!(day.get(), None);
         app.tap("February 3, 2026");
         assert_eq!(day.get(), Some(date(2026, 2, 3)));
+    }
+
+    #[test]
+    fn a_range_that_ends_today_goes_on_with_the_clock() {
+        let looks = |_| DayLook::ring(1.0).label("Done");
+        let range = || date(2025, 11, 1)..=Date::today();
+        let mut app = app(move || calendar_view(looks).range(range));
+        let said = |app: &Headless, day: &str| app.find(day).expect("a day").value.clone();
+        assert_eq!(said(&app, "January 15, 2026"), "Done");
+        assert_eq!(said(&app, "January 16, 2026"), "");
+        let go_to = |app: &mut Headless, day| {
+            app.set_local_time(day, Time::default());
+            app.settle();
+        };
+        go_to(&mut app, date(2026, 1, 16));
+        assert_eq!(said(&app, "January 16, 2026"), "Done");
+
+        go_to(&mut app, date(2026, 2, 1));
+        assert_eq!(said(&app, "February 1, 2026"), "Done", "it is this month");
+        app.tap("Previous month");
+        app.settle();
+        go_to(&mut app, date(2026, 3, 1));
+        assert!(app.find("January 2026").is_some(), "one that is looked at");
+        for _ in 0..2 {
+            app.tap("Next month");
+            app.settle();
+        }
+        assert_eq!(said(&app, "March 1, 2026"), "Done");
+    }
+
+    #[test]
+    fn a_month_that_is_no_longer_allowed_is_left() {
+        let first = signal(date(2026, 1, 10));
+        let range = move || first.get()..=first.get().add_months(2);
+        let mut app = app(move || calendar(signal(None)).range(range));
+        first.set(date(2026, 2, 3));
+        app.settle();
+        assert!(app.find("February 2026").is_some());
     }
 
     #[test]

@@ -28,6 +28,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     final NativeViewRoot root;
     final NativeViewSurface surfaceView;
     private final NativeViews views;
+    private final int number;
     private final long serial;
     private final Runnable updateLayout = this::updateLayout;
     private SurfaceControlViewHost viewHost;
@@ -41,11 +42,17 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     private int appDrags;
     private int colorUnder;
 
-    NativeViewHost(NativeViews views, long serial, View view) {
+    NativeViewHost(NativeViews views, int number, long serial, View view) {
         this.views = views;
+        this.number = number;
         this.serial = serial;
         root = new NativeViewRoot(views.activity, this, view);
         surfaceView = new NativeViewSurface(views.activity, this);
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
+            if (now != null && surfaceView.isFocused()) {
+                tellField();
+            }
+        });
         surfaceView.getHolder().setFormat(PixelFormat.TRANSLUCENT);
         surfaceView.getHolder().addCallback(this);
         views.container.addView(surfaceView, new FrameLayout.LayoutParams(1, 1));
@@ -235,6 +242,18 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     boolean isAppDrag(boolean isVertical, boolean isForward) {
         int direction = (isVertical ? 2 : 0) + (isForward ? 1 : 0);
         return (appDrags >> direction & 1) != 0;
+    }
+
+    void tellField() {
+        View focused = root.findFocus();
+        Rect field = new Rect();
+        if (focused != null) {
+            focused.getDrawingRect(field);
+            root.offsetDescendantRectToMyCoords(focused, field);
+        }
+        if (field.intersect(0, 0, root.getWidth(), root.getHeight())) {
+            views.app.nativeFieldShown(number, field.left, field.top, field.right, field.bottom);
+        }
     }
 
     void returnTouch(int action, int finger, long timeMillis, float screenX, float screenY) {

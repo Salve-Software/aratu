@@ -16,6 +16,7 @@ use objc2::{
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
+use super::keyboard::await_keyboard;
 use super::keyboard_row::RowOf;
 use super::view::{AratuView, EdgeInsets};
 use super::{
@@ -531,6 +532,7 @@ impl Editor {
     // UIKit puts the caret at the end of a field that gets the focus, and tells of it.
     fn take_focus(&self) {
         let selection = self.reported.borrow().selection;
+        await_keyboard();
         hidden_keyboard::quietly(|| {
             // SAFETY: `UIResponder` has `becomeFirstResponder`, which takes nothing.
             let _: bool = unsafe { msg_send![&*self.field, becomeFirstResponder] };

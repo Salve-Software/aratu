@@ -66,14 +66,15 @@ fn pinned_copy(header: Element) -> Element {
 
 // Each by itself, as one that waits may be far from the one at the top.
 fn move_copies_by_key(pane: usize, count: usize, keys: &Keys, update: &mut KeyUpdate) {
-    let copied = read(|host| {
-        let copies = host.panes[pane].rows.iter().flat_map(|rows| &rows.pinned);
-        copies
-            .map(|copy| (copy.key, copy.shows))
-            .collect::<Vec<_>>()
+    let (before, copied) = read(|host| {
+        let rows = host.panes[pane].rows.as_ref();
+        let copies = rows.into_iter().flat_map(|rows| &rows.pinned);
+        let copies = copies.map(|copy| (copy.key, copy.shows));
+        let before = rows.map_or(0, |rows| rows.heights.count());
+        (before, copies.collect::<Vec<_>>())
     });
     let copied = copied.chunks(1);
-    let found = copied.flat_map(|copy| find_keys(copy, count, &**keys));
+    let found = copied.flat_map(|copy| find_keys(copy, [before, count], &**keys));
     let found = found.collect::<Vec<_>>();
     with(|host| host.move_copies(pane, &found, update));
 }

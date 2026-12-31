@@ -509,6 +509,8 @@ names back in the report of a crash, and the bundle has them for the reports of 
 aratu symbolicate crash.txt --symbols shopping.symbols
 ```
 
+An app hears of its own crashes at the next start, with `on_crash`: `aratu docs system`.
+
 An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
 own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 

@@ -70,7 +70,10 @@ enum Command {
         devices: Vec<String>,
         #[arg(short, long, help = "The package of the app, in a workspace")]
         package: Option<String>,
-        #[arg(long, help = "Start the app and exit, without reloading")]
+        #[arg(
+            long,
+            help = "Start the app without reloading it, and show what it prints until it ends"
+        )]
         once: bool,
     },
     #[command(about = "Plays again what was done in the app, and tells it with the lines of code")]

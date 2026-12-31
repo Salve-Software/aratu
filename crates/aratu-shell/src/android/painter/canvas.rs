@@ -102,7 +102,7 @@ impl Canvas {
         let compositor = tree.compositor_mut();
         lock(&self.shared.screen).surfaces = Some(compositor.transaction());
         if compositor.set_window(&window).is_err() {
-            return self.hand_over();
+            return self.draw_without_surfaces();
         }
         self.lacks_blank_buffer = true;
         Ok(())
@@ -267,7 +267,7 @@ impl Canvas {
         }
         let shown = drawn.and_then(|work| tree.show().map(|()| work));
         let Ok(work) = shown else {
-            self.hand_over()?;
+            self.draw_without_surfaces()?;
             return Ok(with);
         };
         self.has_unused_memory |= work.pixels >= PIXELS_THAT_LEAVE_UNUSED_MEMORY;
@@ -331,9 +331,23 @@ impl Canvas {
         })
     }
 
+    fn draw_without_surfaces(&mut self) -> Result<(), Error> {
+        if !self.draws_in_window() {
+            self.hand_over()?;
+        }
+        if let Some(changes) = lock(&self.shared.screen).surfaces.take() {
+            lock(&changes).apply(None);
+        }
+        self.tree = None;
+        Ok(())
+    }
+
     fn hand_over(&mut self) -> Result<(), Error> {
-        let take_over = self.take_over().ok_or(Error::Painter)?;
-        self.hand_over_to(take_over.prepare()?)
+        let prepared = match &self.vulkan {
+            Vulkan::Starting(coming) => coming.recv().map_err(|_| Error::Painter)?,
+            _ => self.take_over().ok_or(Error::Painter)?.prepare(),
+        };
+        self.hand_over_to(prepared?)
     }
 
     // The surfaces go once the frame that Vulkan drew under them is ready.
@@ -396,6 +410,13 @@ impl Canvas {
 
     // Does a part of what can wait, and returns after how long there is more to do.
     pub(super) fn work_at_rest(&mut self) -> Result<Option<Duration>, Error> {
+        match self.prepare_or_rest() {
+            Err(Error::Surfaces(_)) => self.draw_without_surfaces().map(|()| None),
+            done => done,
+        }
+    }
+
+    fn prepare_or_rest(&mut self) -> Result<Option<Duration>, Error> {
         if self.tree.is_none() || self.window.is_none() {
             return Ok(None);
         }

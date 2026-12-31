@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -113,7 +114,9 @@ public final class MediaTest extends ServicesTest {
         await("its button pauses it", () -> !audio.isMusicActive());
         pressOutside("Play");
         await("its button plays it", audio::isMusicActive);
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+        ui.performGlobalAction(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                ? AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE
+                : AccessibilityService.GLOBAL_ACTION_BACK);
     }
 
     private void pressOutside(String label) {

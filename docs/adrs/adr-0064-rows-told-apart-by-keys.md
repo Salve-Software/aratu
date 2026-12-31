@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -23,7 +23,9 @@ list builds a row for whatever index it will show (ADR-0012).
 **A list may say what each index shows**: `keys(move |index| items.with(|items| items[index].id))`. A
 mounted row keeps the key of what it shows. When what the list reads changes, the keys of the rows
 mounted are looked for where they were, and then outward, up to 512 rows past either end. A row whose
-key is there shows that index from then on. One whose key is not there leaves.
+key is there shows that index from then on. One whose key is not there leaves. If none of them is
+there and the list has more than 512 rows more than before, as after a first answer of a server in
+weeks, all of it is searched (version 1.1).
 
 **The row is told before what is in it.** The effect that reads the keys is made with the list, before
 any row, so it runs before theirs. It sets the index of each row that moved, and stills the scope of
@@ -75,8 +77,8 @@ tall, 860 in sight, with the frame that shows it:
 Of 100,000, some 11 µs go to the write of the signal, which moves the items in the app's own vector.
 
 A change asks for as many keys as there are rows mounted if they stay, a few dozen more when items
-nearby changed, and up to 1,024 more when some row is not found. More than 512 items put in above the
-window at once are too many: every row in it is taken for gone.
+nearby changed, and up to 1,024 more when some row is not found. A list that got more than 512 rows
+is asked for as many as come before those in sight, and for all if they are gone.
 
 A row that leaves is not reused, and one more is built. Rows that spring have a layer each, and past
 64 that move at once they are told frame by frame (ADR-0034). Two items with one key show one row.

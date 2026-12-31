@@ -3,7 +3,10 @@
 #[cfg(target_vendor = "apple")]
 use serde_json::json;
 
+use aratu_shell::AccessAction;
+
 use super::*;
+use crate::headless::live::tape_reader;
 use crate::{Config, scroll};
 
 fn a_visit() -> Vec<u8> {
@@ -36,21 +39,22 @@ fn a_session_is_played_as_it_was() {
     assert!(replay.find("Bread").is_none());
 }
 
+fn next_version() -> Result<(), Error> {
+    run(Config::default(), || {
+        let header = text("What to buy this week, and nothing else").font_size(30.0);
+        let list = shop(&["Bread", "Milk", "Tea"]);
+        column()
+            .fill()
+            .padding(20.0)
+            .child(header)
+            .child(list.flex(1.0))
+    })
+}
+
 #[test]
 fn a_touch_finds_its_element_in_another_version_of_the_app() {
     let tape = a_visit();
-    let other = || {
-        run(Config::default(), || {
-            let header = text("What to buy this week, and nothing else").font_size(30.0);
-            let list = shop(&["Bread", "Milk", "Tea"]);
-            column()
-                .fill()
-                .padding(20.0)
-                .child(header)
-                .child(list.flex(1.0))
-        })
-    };
-    let replay = played(&tape, other);
+    let replay = played(&tape, next_version);
     let first = replay.difference().expect("another screen");
     assert!(first.at < Duration::from_millis(50), "{first:?}");
     let read = replay.read();
@@ -58,6 +62,26 @@ fn a_touch_finds_its_element_in_another_version_of_the_app() {
         assert!(read.iter().any(|text| text == name), "{name}: {read:?}");
     }
     assert!(!read.iter().any(|text| text == "Bread"), "{read:?}");
+}
+
+#[test]
+fn a_screen_reader_finds_its_element_in_another_version_of_the_app() {
+    let written = AccessAction::SetText("Salt".into());
+    let acts = [
+        ("Add", AccessAction::Activate),
+        ("Name", written),
+        ("Remove", AccessAction::Activate),
+    ];
+    let tape = tape_reader([300.0, 400.0], acts, shop_app).tape;
+    let mut replay = Replay::of(&tape, next_version).expect("a tape");
+    let story = replay.story();
+    let read = replay.read();
+    assert!(read.contains(&"Item 3".to_owned()), "{read:?}");
+    assert_eq!(replay.find("Name").expect("the field").value, "Salt");
+    let whats: Vec<&str> = story.iter().map(|event| event.what.as_str()).collect();
+    assert!(whats[1].starts_with("a screen reader presses the text \"Add\" (crates/"));
+    assert!(whats[2].starts_with("a screen reader writes in the field \"Name\" (crates/"));
+    assert_eq!(story[3].went.len(), 1, "one was removed: {:?}", story[3]);
 }
 
 #[test]
@@ -109,6 +133,21 @@ fn each_session_has_the_letters_of_its_own_phone() {
     let other = [line.to_string().as_bytes(), &own[end..]].concat();
     assert!(played(&other, shop_app).difference().is_some());
     assert_eq!(played(&own, shop_app).difference(), None);
+}
+
+#[test]
+fn letters_that_are_not_beside_the_file_are_told() {
+    let own = a_visit();
+    let end = own.iter().position(|byte| *byte == b'\n').expect("a line");
+    let line =
+        r#"{"aratu_session":1,"letters":["letters/A.ttf","letters/B.ttf"],"system":"android"}"#;
+    let sent = [line.as_bytes(), &own[end..]].concat();
+    let why = |tape: &[u8]| {
+        let replay = played(tape, next_version);
+        replay.difference().expect("another screen").why.clone()
+    };
+    assert!(why(&sent).contains("the letters of its phone are not beside"));
+    assert_eq!(why(&own), "the screen shows something else");
 }
 
 #[test]

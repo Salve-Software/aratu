@@ -14,6 +14,7 @@ mod form;
 mod header;
 mod ink;
 mod logbook;
+mod opened;
 mod phone_number;
 mod places;
 mod poster;
@@ -37,36 +38,13 @@ use aratu::prelude::*;
 
 use super::run;
 use super::samples::SAMPLES;
+use opened::{in_light_and_dark, open, run_one, save};
 
 const STEPS_FOR_EACH: usize = 300;
-
-fn run_one(name: &str) -> Result<(), aratu::Error> {
-    let sample = SAMPLES.into_iter().find(|sample| sample.name == name);
-    let sample = sample.expect("a sample");
-    aratu::run(Theme::default().config(), sample.build)
-}
-
-fn open(name: &str) -> Headless {
-    Headless::launch(|| run_one(name))
-}
 
 fn center_of(app: &Headless, label: &str) -> [f32; 2] {
     let [x, y, width, height] = app.find(label).expect(label).frame;
     [x + width / 2.0, y + height / 2.0]
-}
-
-// Look at what it writes in `target/pictures`: it is what a phone shows.
-fn in_light_and_dark(name: &str, show: impl Fn(&mut Headless, &str)) {
-    for (appearance, look) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
-        let mut app = open(name);
-        app.set_appearance(appearance);
-        show(&mut app, look);
-    }
-}
-
-fn save(app: &mut Headless, name: &str) {
-    let file = format!("target/pictures/{name}.png");
-    app.save_picture(file).expect("a picture");
 }
 
 #[test]

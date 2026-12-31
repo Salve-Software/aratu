@@ -12,9 +12,12 @@ pub(crate) fn judge(screen: &Screen, findings: &mut Vec<Finding>) {
     let has_field = screen
         .controls()
         .any(|(_, access, _)| access.field.is_some());
-    let has_words = screen.texts().any(|(at, text, _)| {
-        let is_title = screen.access(at).is_some_and(|it| it.role == Role::Header);
-        !text.text.is_empty() && !is_title && screen.control_around(at).is_none()
+    let has_words = screen.seen().any(|(at, element, _)| {
+        let access = screen.access(at);
+        let is_title = access.is_some_and(|it| it.role == Role::Header);
+        let is_shown = !element.looks.lines.is_empty() && !element.text.is_empty();
+        let is_read = element.scroll.is_none() && access.is_some_and(|it| !it.label.is_empty());
+        (is_shown || is_read) && !is_title && screen.control_around(at).is_none()
     });
     if has_field || has_words || screen.has_overlay() {
         return;

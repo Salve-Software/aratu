@@ -20,8 +20,8 @@ use crate::tape::calls::Call;
 use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{
-    animation, back, bars, clock, frame_time, language, link, place, root, saved, task, timer,
-    today, unseen,
+    animation, back, bars, clock, clocks, frame_time, language, link, place, root, saved, task,
+    timer, today, unseen,
 };
 
 pub(crate) struct ScreenApp<F> {
@@ -241,6 +241,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Fill { field, text } => text_input::fill_in(field, &text),
             Input::FocusField(field) => text_input::focus(field),
             Input::FocusLost => text_input::leave_field(),
+            Input::NativeField { view, frame } => native_views::write_in(view, frame),
             Input::MenuClosed => text_input::close_menu(),
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
@@ -341,6 +342,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         recorder::begin_call(cx, |_| Call::Act(id, action.clone()));
+        recorder::note_action(id, &action);
         begin_call();
         baking::unbake();
         access::perform(id, action);
@@ -396,6 +398,7 @@ pub(crate) fn forget_unowned() {
     today::forget();
     relative::forget();
     place::forget();
+    clocks::forget();
     network::forget();
     bars::forget();
     frame_time::forget();

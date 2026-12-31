@@ -52,6 +52,8 @@ impl Store {
   signals themselves stay on the UI thread.
 - `data_directory()` is asked for on the UI thread. In a test it is another one for each app, of which a thread of
   `std::thread` knows nothing.
+- So is `Moment::now()`, and goes with the job. On such a thread it is neither the time of a test nor that of a
+  session that is played again, and a row that the thread makes is months away from those of the screen.
 - The thread ends with the last `Store`, and that with the part of the app that made it.
 - Another app may show several screens of Aratu at once (`aratu docs existing-app`), and each opens the store. A
   `static` with a `Weak` for each path finds the one that is open.
@@ -103,5 +105,7 @@ root is made before the old one is gone:
   app, and hand it on with `provide`.
 - That goes for a library in C as well, if it is linked into the crate. SQLite is on Android, and two copies of it
   [do not know of each other's locks](https://www.sqlite.org/howtocorrupt.html#multiple_copies_of_sqlite_linked_into_the_same_application).
-  With `journal_mode = WAL` the rows that one version wrote were gone in the next. With `DELETE`, where
-  `cfg!(debug_assertions)`, they stay. An app that is shipped has one copy, and `WAL` is right there.
+  With `journal_mode = WAL` the rows that one version wrote were gone in the next. With `DELETE` they stay, but the
+  file breaks if both versions write at the same time, as while the old one has work left. So where
+  `cfg!(debug_assertions)`, take `DELETE` and turns: a lock of a file (`flock`) around each piece of work. An app that
+  is shipped has one copy, and `WAL` is right there.

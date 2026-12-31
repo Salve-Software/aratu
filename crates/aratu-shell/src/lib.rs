@@ -102,6 +102,7 @@ pub use input::{
 pub use insets::Insets;
 pub use locale::{
     LocalTime, Locale, languages_of_user, local_time, locale, time_zone, utc_offset_at,
+    watch_clocks,
 };
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
@@ -273,8 +274,8 @@ impl Role {
     }
 }
 
-/// An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what
-/// scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
+/// An accessibility element. `frame` is left, top, width and height, `row` identifies the item it shows, and
+/// `scroller` is what scrolls it, in the same list. `role_name` is for a phone with no word for the role.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,

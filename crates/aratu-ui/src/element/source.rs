@@ -5,6 +5,18 @@ use std::panic::Location;
 
 use aratu_reactive::{Mistake, Warning, warn};
 
+fn is_of_framework(file: &str) -> bool {
+    let mut folders = file.split(['/', '\\']);
+    folders.any(|folder| folder.starts_with("aratu-")) && folders.next() == Some("src")
+}
+
+/// Returns whether a file is of the app, and not of the framework, the language or another library.
+#[doc(hidden)]
+pub fn is_of_app(file: &str) -> bool {
+    let is_of_library = ["/rustc/", "/.cargo/registry/", "/library/"];
+    !is_of_library.iter().any(|folder| file.contains(folder)) && !is_of_framework(file)
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Source {
     #[cfg(debug_assertions)]
