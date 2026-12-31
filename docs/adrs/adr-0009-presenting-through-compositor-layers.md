@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 2.3
+**Version:** 2.4
 
 ---
 
@@ -352,6 +352,28 @@ What a frame takes, in thousands of instructions, with an app built to be shippe
 A frame that writes new boxes, text or colors takes the 0.1 to 0.3 thousand of the check more. A test
 makes the same random changes in two scenes, looks at every layer of one of them in each frame, and
 compares all that Core Animation has of both.
+
+### Apps stay on layers, so Metal has no thread (version 2.4)
+
+On layers, an animation that was told ahead and a list that coasts go on while the app is busy (ADR-0034,
+ADR-0036). On Metal both wait for the thread of the app, as nothing else draws there. Android has a
+thread for that (ADR-0037). Before one was made here, the choice above was counted for each frame of a
+headless app, in all tests of 19 examples, the samples of `aratu docs` among them. Nine in ten of those
+frames are of the explorer, which uses an app on phones of several sizes.
+
+| | Most in a frame | Goes to Metal |
+| --- | ---: | ---: |
+| Nodes within a screen of sight | 440 | above 4,096 |
+| Changes | 1,534 | above 256, in four frames in a row |
+
+Of 376,139 frames, 976 would have been on Metal, and none of them in the hands of a user. The explorer
+begins by setting the size of a phone, its bars, its letters and its colors one after the other, each in a
+frame of its own, and all that is written is placed again in each: 938 frames after 39 such starts. The
+other 38 are of a test in which messages come as fast as they can. Flings through a feed of 10,000 posts
+and through an article of 200 parts, counted apart, stayed on layers.
+
+So a thread would serve no app that we know. Metal is for what is no page: thousands of boxes that all
+move, as in `examples/rects`. Whoever makes that does well to keep the work of the app short.
 
 ---
 
