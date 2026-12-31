@@ -77,7 +77,9 @@ led a group leads until the app rests, and past 100 groups the rest is drawn in 
 **What is gone needs no group** (version 1.13). A stack hides the page that another one covers with the last step
 of its slide. That end made the page see-through, and layers do not ride with what is see-through, as they would
 show through each other. So each button and label of the page had a group of its own as the slide began. Now an
-end that is not seen does not count, and layers that are both gone by then are said to go together.
+end that is not seen does not count, and layers that are both gone by then are said to go together. The
+track holds the page as it is until it is gone, and does not pass through half of its opacity, which was
+see-through again for one step of 8 ms.
 
 **The compositor scales, too** (version 1.2). A layer that a track takes to another size, as a card
 that comes or a button that is pressed, is drawn once, in the larger of the two, and shown smaller,
