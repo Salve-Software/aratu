@@ -146,6 +146,10 @@ public final class PageApartTest extends BrowserTest {
         openApart();
         waitForText("the web view of this phone is too old for this page");
         check("a page apart is not shown where it would not be private", true);
+        openSheet("Back to the usual page");
+        visit(server.harbor());
+        waitForText("Known as visitor 1");
+        check("and the app goes on after it", true);
     }
 
     private void testPrivatePage() {

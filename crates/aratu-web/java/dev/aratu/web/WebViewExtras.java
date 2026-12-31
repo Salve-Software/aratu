@@ -32,6 +32,10 @@ final class WebViewExtras {
     }
 
     static void emptyStore(String store, Runnable onEmpty) {
+        if (!offers(STORES, EMPTYING)) {
+            onEmpty.run();
+            return;
+        }
         Object stores = ask(factory(), "WebViewProviderFactory", "getProfileStore");
         Object own = ask(stores, "ProfileStore", "getOrCreateProfile", store);
         WebStorage storage = (WebStorage) ask(own, "Profile", "getWebStorage");
