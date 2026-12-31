@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26, amended 2026-12-27 and 2026-12-31
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -29,6 +29,16 @@ for two seconds at most. What moves without an end is not waited for.
 down where the drag is the page's: beside a map, and not on it. So it fails where a person would, on
 a page that is locked, or with no place for a finger. It looks for a row that is not made yet
 through each list, to the end and back, for 1,000 drags at most.
+
+**What is on its way is waited for.** A list asks for more rows near its end, and a server or another
+thread brings them. So `scroll_to` comes to rest at an end, and looks again before it says that a row
+is nowhere.
+
+**What other threads do takes no time of the app.** `settle` waits for them, and the clock of the app
+stands still meanwhile. How long they take is up to the machine: with a clock that goes on, a message
+that leaves after four seconds was there in one run and gone in the next. `background` has the moment
+in which it was begun. The clock goes on for what moves, and for a server that `respond_after` made
+slow.
 
 **An app ends as its process does.** `relaunch` is its user, and `restart` the system, which gives
 `saved` values back. In both the app hears that it is hidden, and then nothing more is called: no
@@ -92,6 +102,8 @@ close an app of 100 cards in `Headless` takes 606,279 and 608,527, as it ends ta
 
 - A test of a long page has a line more.
 - A tap in the middle of a movement is a `tap_at`.
+- A thread that waits for a timer of the app waits for `advance`. `settle` went on to the timer by
+  chance, if the thread was slow enough.
 - A test that touched something through a veil fails now. It says `tap_at`, or the veil lets touches
   through with `hit_test`.
 - What only shows on Android as its user goes back out of an app, where cleanups do run, is not
