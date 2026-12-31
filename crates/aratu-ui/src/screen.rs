@@ -341,6 +341,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         recorder::begin_call(cx, |_| Call::Act(id, action.clone()));
+        recorder::note_action(id, &action);
         begin_call();
         baking::unbake();
         access::perform(id, action);

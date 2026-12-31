@@ -6,7 +6,9 @@ use aratu_render::{ChangeTracker, FrameStart, SceneChanges, SyncStats, Viewport,
 use aratu_scene::{Rgba, Scene};
 
 use crate::session::{FrameOutcome, Session};
-use crate::{Access, App, Config, Input, Pointer, Preferences, TracePoint, View, Waker};
+use crate::{
+    Access, AccessAction, App, Config, Input, Pointer, Preferences, TracePoint, View, Waker,
+};
 
 #[derive(Default)]
 struct Unseen {
@@ -106,6 +108,11 @@ impl<A: App> Driver<A> {
     /// Returns the accessibility elements in reading order.
     pub fn access(&mut self) -> Vec<Access> {
         self.session.access()
+    }
+
+    /// Does what a screen reader asks for. Returns whether the app needs a frame after it.
+    pub fn perform_access_action(&mut self, id: u64, action: AccessAction) -> bool {
+        self.session.perform_access_action(self.view, id, action)
     }
 
     /// Ends the app, as a phone does with its activity.

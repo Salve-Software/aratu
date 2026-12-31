@@ -237,14 +237,18 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
             Call::Input(input) if self.is_open && !moment.is_of_tool => {
                 self.hear_input(replay, moment, input);
             }
-            Call::Act(_, action) => {
+            Call::Act(id, action) => {
                 let does = match action {
-                    AccessAction::Activate => "a screen reader presses something",
-                    AccessAction::SetText(_) => "a screen reader writes something",
+                    AccessAction::Activate => "presses",
+                    AccessAction::SetText(_) => "writes in",
                     AccessAction::Reveal | AccessAction::SetFocusRing { .. } => return,
-                    _ => "a screen reader moves something",
+                    _ => "moves",
                 };
-                self.begin(replay, at, does.into());
+                let was = moment.touched.as_ref();
+                let id = was.and_then(|was| touches::find_id_again(was, *id));
+                let on = id.and_then(touches::with_id).or_else(|| was.cloned());
+                let on = on.map_or_else(|| "something".into(), |on| on.to_string());
+                self.begin(replay, at, format!("a screen reader {does} {on}"));
             }
             _ => {}
         }

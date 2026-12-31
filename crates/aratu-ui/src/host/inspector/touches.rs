@@ -8,6 +8,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::{Around, Host};
 use crate::element::source::is_of_app;
+use crate::host::links::{id_of_part, part_from_id};
 use crate::host::read;
 
 const LONGEST_NAME: usize = 60;
@@ -51,6 +52,27 @@ pub(crate) fn touched(scene: &Scene, at: [f32; 2]) -> Option<Touched> {
     read(|host| {
         let node = host.target_at(scene, at)?;
         Some(host.describe_touched(node))
+    })
+}
+
+pub(crate) fn with_id(id: u64) -> Option<Touched> {
+    let (element, _) = part_from_id(id);
+    read(|host| {
+        let is_there = host.is_there(element);
+        is_there.then(|| host.describe_touched(element.node))
+    })
+}
+
+// The number of an element is another one in another build, as a tool of development has elements too.
+pub(crate) fn find_id_again(was: &Touched, id: u64) -> Option<u64> {
+    if was.name.is_empty() || with_id(id).is_some_and(|here| here.is_like(was)) {
+        return Some(id);
+    }
+    let (_, part) = part_from_id(id);
+    read(|host| {
+        let (node, ..) = host.closest_to(was)?;
+        let element = host.node_ref(node);
+        Some(part.map_or(element.id(), |part| id_of_part(element, part)))
     })
 }
 
