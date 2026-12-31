@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27, amended 2026-12-31
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -55,6 +55,11 @@ screen was that of yesterday until somebody touched it, and that touch went to w
 `NSSystemTimeZoneDidChange`. They are asked for once something reads the day or the zone so, and on a thread of
 the pool: Android took 0.2 to 6 ms to register as an app opened on an emulator, of which its thread pays 35 µs
 now. Linux and Windows tell nothing, and there the next touch does.
+
+**What a calendar allows goes on with the clock too** (version 1.4). Its `range` took two days, and the samples
+gave it `..=Date::today()`: in an app that was left open over night the calendar had no new day, and its docs said
+to make another one. It takes a closure now, as all that may change does. Who looks at the last month, which is
+this one, goes on to the next with it.
 
 **A reminder is a day and a time, or days of the week and a time**, and not a moment: `show_at(day,
 time)` and `show_every(weekdays, time)`. The system of an iPhone takes them as they are, as one

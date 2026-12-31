@@ -6,10 +6,10 @@ fn done_on(day: Date) -> u8 {
 }
 
 pub(crate) fn sample() -> Element {
-    let today = Date::today();
     let looks = |day| {
         let done = done_on(day);
         DayLook::ring(f32::from(done) / 4.0).label(format!("{done} of 4 done"))
     };
-    card().child(calendar_view(looks).range(today.add_months(-12)..=today))
+    let last_year = || Date::today().add_months(-12)..=Date::today();
+    card().child(calendar_view(looks).range(last_year))
 }

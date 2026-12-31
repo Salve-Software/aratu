@@ -291,7 +291,8 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
 What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
-returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. One with no days to come has a
+range that goes on with the clock: `.range(move || first..=Date::today())`. `calendar(day).looks(…)` is
 one to choose from: `aratu docs looks` has nights with their prices.
 
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
