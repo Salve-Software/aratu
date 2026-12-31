@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
 
@@ -63,9 +64,15 @@ public final class HostActivity extends Activity {
         Button button = new Button(this);
         button.setText(text);
         float density = getResources().getDisplayMetrics().density;
-        addContentView(button, new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(
                 Math.round(BUTTON_WIDTH_DP * density), Math.round(BUTTON_HEIGHT_DP * density),
-                Gravity.BOTTOM | side));
+                Gravity.BOTTOM | side);
+        addContentView(button, place);
+        button.setOnApplyWindowInsetsListener((view, insets) -> {
+            place.bottomMargin = insets.getInsets(WindowInsets.Type.tappableElement()).bottom;
+            view.setLayoutParams(place);
+            return insets;
+        });
         return button;
     }
 
