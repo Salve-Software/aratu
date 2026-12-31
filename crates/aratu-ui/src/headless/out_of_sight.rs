@@ -12,6 +12,7 @@ use crate::host::nodes::NodeRef;
 use crate::host::way_to_show::{
     WayToShow, scroll_area, scroller_with_id, way_on, way_to_show, would_drag,
 };
+use crate::net::server;
 
 const MOST_DRAGS: usize = 1_000;
 const DRAG_SECONDS: f32 = 0.05;
@@ -165,12 +166,13 @@ impl Headless {
         if let Some((_, found)) = self.nearest(label).filter(is_clear) {
             return found;
         }
+        let _is_at_rest = self.try_to_rest(server::has_unanswered).is_ok();
         let all = self.elements().into_iter();
         let scrollers = all.filter(|element| element.role == Role::Scroll);
         let scrollers: Vec<u64> = scrollers.map(|scroller| scroller.id).collect();
         let mut drags = 0;
         for (scroller, on) in scrollers.iter().flat_map(|it| [(*it, true), (*it, false)]) {
-            while drags < MOST_DRAGS && self.turn_page(scroller, on) {
+            while drags < MOST_DRAGS && self.turn_page_that_comes(scroller, on) {
                 drags += 1;
                 if let Some((_, found)) = self.nearest(label).filter(is_clear) {
                     return found;
@@ -188,6 +190,13 @@ impl Headless {
                 "no {label:?} among {:?}, nor in what scrolls, which was gone through {limit}",
                 self.read()
             ),
+        }
+    }
+
+    fn turn_page_that_comes(&mut self, scroller: u64, on: bool) -> bool {
+        self.turn_page(scroller, on) || {
+            let _is_at_rest = self.try_to_rest(server::has_unanswered).is_ok();
+            self.turn_page(scroller, on)
         }
     }
 
@@ -505,6 +514,27 @@ mod tests {
         });
         app.scroll_to("Row 150");
         assert!(app.find("Row 150").is_some());
+    }
+
+    #[test]
+    fn a_page_that_another_thread_brings_is_waited_for() {
+        let count = signal(0);
+        let mut app = open(move || {
+            let is_near = signal(false);
+            crate::effect(move || {
+                if count.get() == 0 || is_near.get() && count.get() < 100 {
+                    crate::spawn(async move {
+                        let slow = || std::thread::sleep(std::time::Duration::from_millis(30));
+                        crate::background(slow).await;
+                        count.update(|count| *count += 20);
+                    });
+                }
+            });
+            let line = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
+            list(count, 50.0, line).fill().near_end(200.0, is_near)
+        });
+        app.scroll_to("Row 90");
+        assert!(is_whole(&app, "Row 90", 50.0));
     }
 
     #[test]
