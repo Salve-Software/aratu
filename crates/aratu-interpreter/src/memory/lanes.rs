@@ -2,7 +2,7 @@
 
 use super::{read, write};
 use crate::cpu::{Cpu, read_from};
-use crate::op::{Op, Word, straight};
+use crate::op::{Op, Word, and_back};
 
 const WHOLE: usize = 16;
 const POST_BY_LENGTH: u8 = 31;
@@ -74,7 +74,7 @@ pub(super) fn decode(word: Word) -> Option<Op> {
         n: word.n(),
         m: read_from(word.m()),
         number: word.0.into(),
-        ..Op::new(each_lane)
+        ..Op::with(and_back(each_lane))
     };
     let moves_on = word.has(23);
     if !moves_on && word.m() != 0 {
@@ -85,9 +85,9 @@ pub(super) fn decode(word: Word) -> Option<Op> {
         return (!word.has(21)).then_some(op);
     }
     op.run = if word.bits(15, 14) == 3 {
-        straight(all_lanes)
+        and_back(all_lanes)
     } else {
-        straight(one_lane)
+        and_back(one_lane)
     };
     Some(op)
 }

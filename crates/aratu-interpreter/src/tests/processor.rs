@@ -2,8 +2,10 @@ use std::collections::BTreeSet;
 
 use super::every;
 use super::native::{OF_THE_SYSTEM, Processor, REGISTERS, Registers, trying};
+use crate::cpu::Cpu;
 use crate::decode::{Here, decode};
-use crate::op::{At, Word};
+use crate::op::{At, Op, Word};
+use crate::program::run;
 
 const ROUNDS: usize = 6;
 
@@ -115,6 +117,10 @@ pub(super) fn has_register_of_system(word: Word) -> bool {
     given[..if is_vector { 2 } else { 4 }].contains(&OF_THE_SYSTEM)
 }
 
+fn stop(_: &mut Cpu, _: At) -> At {
+    At::END
+}
+
 pub(super) fn run_one(word: Word, registers: &mut Registers) -> bool {
     let here = Here {
         start: 0,
@@ -126,10 +132,10 @@ pub(super) fn run_one(word: Word, registers: &mut Registers) -> bool {
     let Some(op) = decode(word, here) else {
         return false;
     };
-    let op = [op];
+    let ops = [op, Op::with(stop)];
     trying(word.0);
     let mut cpu = registers.cpu();
-    (op[0].run)(&mut cpu, At::from_address(op.as_ptr() as u64));
+    run(&mut cpu, At::from_address(ops.as_ptr() as u64));
     *registers = Registers::of(&cpu);
     true
 }

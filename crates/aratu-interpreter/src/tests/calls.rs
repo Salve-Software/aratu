@@ -15,17 +15,25 @@ use crate::program::{Called, Function, Functions, Piece, Place, Program, Referen
 const SEEDS: [u64; 4] = [1, 0x9e37_79b9_7f4a_7c15, u64::MAX, 0x0123_4567_89ab_cdef];
 const DEPTH: u64 = 3_000;
 
+fn this_program() -> Vec<u8> {
+    fs::read(env::current_exe().expect("this program")).expect("its file")
+}
+
+fn known_place(object: &object::File<'_>) -> u64 {
+    let is_known = |symbol: &object::Symbol<'_, '_>| {
+        let name = symbol.name().unwrap_or_default();
+        name.trim_start_matches('_') == PLACE_IN_CODE
+    };
+    let known = object.symbols().find(is_known);
+    known.expect("a place in the code").address()
+}
+
 pub(super) fn functions() -> &'static BTreeMap<u64, usize> {
     static FUNCTIONS: OnceLock<BTreeMap<u64, usize>> = OnceLock::new();
     FUNCTIONS.get_or_init(|| {
-        let file = fs::read(env::current_exe().expect("this program")).expect("its file");
+        let file = this_program();
         let object = object::File::parse(&*file).expect("a program");
-        let is_known = |symbol: &object::Symbol<'_, '_>| {
-            let name = symbol.name().unwrap_or_default();
-            name.trim_start_matches('_') == PLACE_IN_CODE
-        };
-        let known = object.symbols().find(is_known);
-        let known = known.expect("a place in the code").address();
+        let known = known_place(&object);
         let has_it = |section: &object::Section<'_, '_>| {
             let is_inside =
                 (section.address()..section.address() + section.size()).contains(&known);
@@ -187,6 +195,30 @@ fn assert_same(sample: fn(u64) -> u64) {
             assert_eq!(as_data(seed), sample(seed), "with {seed:#x}");
         }
     }
+}
+
+// One that calls the next instead of jumping to it has to come back, and has something on the stack until then.
+#[cfg(last_calls_are_jumps)]
+#[test]
+fn an_operation_that_goes_on_never_comes_back() {
+    const RETURN: u32 = 0xd65f_03c0;
+    let file = this_program();
+    let object = object::File::parse(&*file).expect("a program");
+    let slide = place_in_code().wrapping_sub(known_place(&object));
+    let goes_on = |name: &&str| name.contains("8straight3run");
+    let all: Vec<(&str, u64)> = object
+        .symbols()
+        .filter_map(|symbol| {
+            Some((
+                symbol.name().ok().filter(goes_on)?,
+                symbol.address() + slide,
+            ))
+        })
+        .collect();
+    assert!(all.len() > 200, "{} operations", all.len());
+    let comes_back = |(_, start): &&(&str, u64)| words(*start).contains(&RETURN);
+    let wrong: Vec<_> = all.iter().filter(comes_back).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

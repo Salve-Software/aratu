@@ -36,12 +36,12 @@ const JUMPS: [Run; 16] = [
     jump_if::<15>,
 ];
 
-fn jump(_: &mut Cpu, at: At) -> At {
-    at.away(at.op().number)
+fn jump(cpu: &mut Cpu, at: At) -> At {
+    go(cpu, at, true)
 }
 
 fn jump_if<const CONDITION: usize>(cpu: &mut Cpu, at: At) -> At {
-    leads(at, cpu.flags.has::<CONDITION>())
+    go(cpu, at, cpu.flags.has::<CONDITION>())
 }
 
 fn jump_if_zero<const IS_WIDE: bool, const IS_ZERO: bool>(cpu: &mut Cpu, at: At) -> At {
@@ -51,21 +51,20 @@ fn jump_if_zero<const IS_WIDE: bool, const IS_ZERO: bool>(cpu: &mut Cpu, at: At)
     } else {
         value as u32 == 0
     };
-    leads(at, is_zero == IS_ZERO)
+    go(cpu, at, is_zero == IS_ZERO)
 }
 
 fn jump_if_bit<const IS_SET: bool>(cpu: &mut Cpu, at: At) -> At {
     let op = at.op();
-    leads(at, (cpu.x(op.n) >> op.shift & 1 == 1) == IS_SET)
+    go(cpu, at, (cpu.x(op.n) >> op.shift & 1 == 1) == IS_SET)
 }
 
 #[inline]
-fn leads(at: At, is_taken: bool) -> At {
-    if is_taken {
-        at.away(at.op().number)
-    } else {
-        at.next()
-    }
+fn go(cpu: &mut Cpu, at: At, is_taken: bool) -> At {
+    let away = at.op().number;
+    let to = if is_taken { at.away(away) } else { at.next() };
+    let is_back = to.address() <= at.address();
+    if is_back { to } else { to.go_on(cpu) }
 }
 
 fn call(cpu: &mut Cpu, at: At) -> At {
