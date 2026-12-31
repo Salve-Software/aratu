@@ -3414,6 +3414,7 @@ name = "updates"
 version = "0.0.0-dev"
 dependencies = [
  "aratu",
+ "serde",
  "support",
 ]
 
