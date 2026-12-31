@@ -1,8 +1,8 @@
-//! The copy of SQLite inside of an app for Android, if a crate of it has one: smaller, and without what most
-//! apps do not use.
+//! The copy of SQLite inside of an app, if a crate of it has one: smaller, and without what most apps do not
+//! use.
 
 pub(crate) const PACKAGE: &str = "libsqlite3-sys";
-pub(crate) const FLAGS_VARIABLE: &str = "LIBSQLITE3_FLAGS";
+const FLAGS_VARIABLE: &str = "LIBSQLITE3_FLAGS";
 
 const FLAGS: [&str; 13] = [
     "-USQLITE_ENABLE_API_ARMOR",
@@ -20,6 +20,7 @@ const FLAGS: [&str; 13] = [
     "-DSQLITE_OMIT_SHARED_CACHE",
 ];
 
-pub(crate) fn flags() -> String {
-    FLAGS.join(" ")
+pub(crate) fn environment() -> Option<(&'static str, String)> {
+    let is_chosen = std::env::var_os(FLAGS_VARIABLE).is_some();
+    (!is_chosen).then(|| (FLAGS_VARIABLE, FLAGS.join(" ")))
 }
