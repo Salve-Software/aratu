@@ -43,6 +43,11 @@ const TESTS: [Sample; 2] = [
     },
 ];
 
+const SHARED_BY_TESTS: Sample = Sample {
+    name: "opened",
+    code: include_str!("../../../../examples/samples/src/tests/opened.rs"),
+};
+
 pub(super) fn all() -> impl Iterator<Item = Sample> {
     let screens = SCREENS.iter().chain(CONTROLS).copied();
     screens.chain(TESTS)
@@ -56,7 +61,13 @@ impl Sample {
     }
 
     pub(super) fn text(self) -> String {
-        format!("// {}.rs\n\n{}\n", self.name, self.code.trim_end())
+        let own = format!("// {}.rs\n\n{}\n", self.name, self.code.trim_end());
+        let is_test = TESTS.iter().any(|test| test.name == self.name);
+        if is_test {
+            format!("{own}\n{}", SHARED_BY_TESTS.text())
+        } else {
+            own
+        }
     }
 }
 
@@ -85,6 +96,17 @@ mod tests {
             names.sort_unstable();
             printed.sort_unstable();
             assert_eq!(printed, names);
+        }
+    }
+
+    #[test]
+    fn a_test_comes_with_what_all_of_them_share() {
+        for test in TESTS {
+            assert!(
+                test.text().contains("fn in_light_and_dark("),
+                "{}",
+                test.name
+            );
         }
     }
 

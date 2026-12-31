@@ -737,7 +737,8 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
 What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
-returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. One with no days to come has a
+range that goes on with the clock: `.range(move || first..=Date::today())`. `calendar(day).looks(…)` is
 one to choose from: `aratu docs looks` has nights with their prices.
 
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
@@ -1570,7 +1571,7 @@ or a `button`, has its padding.
 - `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
 - `calendar_view(looks: impl Fn(Date) -> DayLook) -> Calendar`: A month that only shows something for each day, such as how much was done on it: what `looks` returns, which is called again when a signal changes that it read. No day is chosen in it.
 - `struct Calendar`
-- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range. It is read once, so a calendar that ends today is made anew each day: `one_of(Date::today, move |today| calendar_view(looks).range(first..=today).into())`.
+- `.range(range: ~RangeInclusive<Date>)`: Allows only the days of a range. One that begins or ends today is given as a closure, which goes on with the clock: `calendar_view(looks).range(move || first..=Date::today())`.
 - `.looks(looks: impl Fn(Date) -> DayLook)`: Shows more on each day of the range than its number, as `calendar_view` does: what is booked, what a day costs.
 - `.month(month: Signal<Date>)`: Binds the month that is shown to a signal of a day in it, both ways, as to load what it shows.
 - `struct DayLook`: What a day of a calendar shows beside its number. Its color is the accent of the theme, if it is given no other.

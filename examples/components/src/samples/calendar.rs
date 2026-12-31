@@ -2,7 +2,7 @@ use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let day = signal(Some(Date::today()));
-    let next_two_months = Date::today()..=Date::today().add_months(2);
+    let next_two_months = || Date::today()..=Date::today().add_months(2);
     let chosen = move || day.get().map_or("No day".into(), |day| day.to_string());
     column()
         .gap(8.0)

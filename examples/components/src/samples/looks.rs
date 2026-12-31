@@ -3,8 +3,7 @@ use aratu::prelude::*;
 const NIGHTS: i32 = 3;
 
 pub(crate) fn sample() -> Element {
-    let today = Date::today();
-    let arrival = signal(Some(today.add_days(1)));
+    let arrival = signal(Some(Date::today().add_days(1)));
     let is_booked = |day: Date| day.day().is_multiple_of(9);
     let looks = move |day: Date| {
         let nights = arrival
@@ -18,6 +17,7 @@ pub(crate) fn sample() -> Element {
             _ => look,
         }
     };
-    let days = calendar(arrival).range(today..=today.add_months(6));
+    let half_a_year = || Date::today()..=Date::today().add_months(6);
+    let days = calendar(arrival).range(half_a_year);
     card().child(days.looks(looks))
 }
