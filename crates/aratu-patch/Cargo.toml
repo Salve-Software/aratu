@@ -14,7 +14,7 @@ make = ["dep:memchr", "dep:object", "ed25519-compact/random"]
 
 [dependencies]
 aratu-interpreter.workspace = true
-ed25519-compact = { version = "2.6", default-features = false }
+ed25519-compact = { version = "2.6", default-features = false, features = ["opt_size"] }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 memchr = { version = "2.7", optional = true }
 object = { version = "0.41", default-features = false, features = ["archive", "elf", "macho", "read_core", "std", "unaligned"], optional = true }

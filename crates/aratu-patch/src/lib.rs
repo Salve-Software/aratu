@@ -20,6 +20,8 @@ mod threads;
 
 #[doc(hidden)]
 pub use build::build_of;
+#[doc(hidden)]
+pub use bytes::KIND;
 #[cfg(any(test, feature = "make"))]
 pub use key::SecretKeyOfApp;
 #[doc(hidden)]

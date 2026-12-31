@@ -4,13 +4,15 @@ use crate::patch::{
     Damaged, Data, Function, OfSystem, OfThread, Patch, Reference, Root, To, Way, Words,
 };
 
-const KIND: &[u8; 8] = b"aratu p1";
+/// The kind of patch that this version reads and writes. An app of the store takes those of its own.
+#[doc(hidden)]
+pub const KIND: &str = "aratu p1";
 const WAYS: [Way; 3] = [Way::Whole, Way::Page, Way::InPage];
 const PLACES: u64 = 4;
 
 impl Patch {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Writer(KIND.to_vec());
+        let mut out = Writer(KIND.into());
         out.number(self.number.into());
         out.bytes(&self.build);
         out.all(&self.libraries, |out, name| out.bytes(name.as_bytes()));
@@ -47,7 +49,7 @@ impl Patch {
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Damaged> {
         let mut read = Reader(bytes);
-        if read.take(KIND.len())? != KIND {
+        if read.take(KIND.len())? != KIND.as_bytes() {
             return Err(Damaged);
         }
         let number = read.small()?;

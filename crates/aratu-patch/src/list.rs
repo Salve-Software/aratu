@@ -45,10 +45,12 @@ impl List {
         content.parse().map_err(|Damaged| NotSigned)
     }
 
-    /// The patch for an app that is the `place`th of a hundred, but for those that broke it.
-    pub fn best(&self, place: u32, broke: &[u32]) -> Option<u32> {
+    /// The patch for an app that is the `place`th of a hundred, but for those that broke it. An app without a place
+    /// is that of somebody who tries each of them first.
+    pub fn best(&self, place: Option<u32>, broke: &[u32]) -> Option<u32> {
         let is_for_it = |patch: &&Listed| {
-            !patch.is_withdrawn && place < patch.share && !broke.contains(&patch.number)
+            let is_shared = place.is_none_or(|place| place < patch.share);
+            is_shared && !patch.is_withdrawn && !broke.contains(&patch.number)
         };
         let numbers = self
             .patches
@@ -157,17 +159,28 @@ mod tests {
     #[test]
     fn a_part_of_the_apps_takes_a_patch_first() {
         let list = list(&[(1, 0, true), (2, 100, false), (3, 10, false)]);
-        assert_eq!(list.best(9, &[]), Some(3));
-        assert_eq!(list.best(10, &[]), Some(2));
-        assert_eq!(list.best(9, &[3]), Some(2), "the last one broke it");
-        assert_eq!(list.best(9, &[2, 3]), None, "the first one is withdrawn");
+        assert_eq!(list.best(Some(9), &[]), Some(3));
+        assert_eq!(list.best(Some(10), &[]), Some(2));
+        assert_eq!(list.best(Some(9), &[3]), Some(2), "the last one broke it");
+        assert_eq!(
+            list.best(Some(9), &[2, 3]),
+            None,
+            "the first one is withdrawn"
+        );
+    }
+
+    #[test]
+    fn one_that_is_given_to_nobody_is_for_those_who_try_it_first() {
+        let list = list(&[(1, 100, false), (2, 0, false), (3, 0, true)]);
+        assert_eq!(list.best(Some(0), &[]), Some(1));
+        assert_eq!(list.best(None, &[]), Some(2));
     }
 
     #[test]
     fn a_later_tool_can_say_more() {
         let text = "aratu updates\nbuild ab01\nmade 5\nweather fine\npatch 4 50% ios\npatch 5 7%\n";
         let list: List = text.parse().expect("a list");
-        assert_eq!(list.best(0, &[]), Some(5));
+        assert_eq!(list.best(Some(0), &[]), Some(5));
         assert_eq!("something else".parse::<List>(), Err(Damaged));
     }
 }
