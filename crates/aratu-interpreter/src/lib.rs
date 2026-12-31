@@ -24,4 +24,4 @@ mod tests;
 mod vector;
 mod whole;
 
-pub use program::{Function, Functions, Place, Program, Reference, Refused, Way};
+pub use program::{Function, Functions, Piece, Place, Program, Reference, Refused, Way};

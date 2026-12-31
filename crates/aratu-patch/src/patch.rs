@@ -26,18 +26,34 @@ pub struct Root {
     pub function: u32,
 }
 
-/// A function that changed, or that leads to one: its instructions, and what they refer to.
+/// A function that changed, or that leads to one: its instructions in pieces, and what some of them refer to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
-    pub words: Words,
+    pub pieces: Vec<Words>,
     pub references: Vec<Reference>,
 }
 
-/// The instructions of a function. The program has those of one that only leads to others than before.
+/// Instructions one after another: new ones, or some that the program has. Those call what they call there, and refer to
+/// the same, unless the function says something else of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Words {
     Own(Vec<u32>),
     OfProgram { start: u64, count: u32 },
+}
+
+impl Words {
+    pub fn count(&self) -> usize {
+        match self {
+            Self::Own(words) => words.len(),
+            Self::OfProgram { count, .. } => *count as usize,
+        }
+    }
+}
+
+impl Function {
+    pub fn count(&self) -> usize {
+        self.pieces.iter().map(Words::count).sum()
+    }
 }
 
 /// What the instruction with this number refers to.

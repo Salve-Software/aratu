@@ -1,7 +1,11 @@
 //! Finds what changed between two builds of an app, and makes a patch of it.
 
 mod atoms;
+mod check;
+mod code;
 mod compare;
+mod lead;
+mod linked;
 mod objects;
 mod pack;
 mod program;
@@ -9,10 +13,12 @@ mod reach;
 mod region;
 mod relocations;
 mod tables;
+mod words;
 
 use std::fmt;
 
 use crate::Patch;
+use atoms::Atom;
 
 /// What LLVM has to be told for both builds. It would put parts of many functions and variables into one, and a small
 /// change would then be one of all of them.
@@ -60,6 +66,23 @@ impl fmt::Display for Impossible {
 
 impl std::error::Error for Impossible {}
 
+impl Impossible {
+    fn too_much(count: usize) -> Self {
+        Self(format!("too much changed for a patch: {count} functions"))
+    }
+
+    fn unknown_way(atom: &Atom<'_>) -> Self {
+        let told = atom.told();
+        Self(format!(
+            "{told} refers to something in a way that is not known"
+        ))
+    }
+
+    fn named_twice(name: &str) -> Self {
+        Self(format!("the app has two parts named {name}"))
+    }
+}
+
 impl From<object::Error> for Impossible {
     fn from(error: object::Error) -> Self {
         Self(format!("a file of the build cannot be read: {error}"))
@@ -86,12 +109,15 @@ pub fn make(
     let before = objects::read(&store.objects)?;
     let after = objects::read(&now.objects)?;
     let compared = compare::compare(&before, &after);
-    pack::pack(&pack::Between {
+    let between = pack::Between {
         before: &before,
         after: &after,
         compared: &compared,
         store: &program::Program::read(store.program)?,
         now: &program::Program::read(now.program)?,
         entrances,
-    })
+    };
+    between.refuse_other_entrances()?;
+    between.refuse_what_nobody_leads_to()?;
+    pack::pack(&between)
 }

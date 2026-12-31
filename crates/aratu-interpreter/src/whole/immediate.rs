@@ -61,14 +61,20 @@ pub(crate) fn constant(register: u8, value: u64) -> Op {
     }
 }
 
-// A function has only the place of its own instructions without a reference, for its tables of jumps.
+// Without a reference a function has the place of its own instructions, for its tables of jumps, and the pages of the
+// program that this is from.
 fn address(word: Word, here: Here) -> Option<Op> {
-    let away = word.signed(23, 5);
-    let is_inside = !word.has(31) && word.bits(30, 29) == 0 && here.has(away);
-    (is_inside || here.leads_away).then(|| {
-        let address = here.address().wrapping_add_signed(4 * away);
-        constant(written_to(word.d()), address)
-    })
+    const PAGE: u64 = 0xfff;
+    let (is_page, away, rest) = (word.has(31), word.signed(23, 5), word.bits(30, 29));
+    let is_inside = !is_page && rest == 0 && here.has(away);
+    let address = match here.at {
+        _ if is_inside || here.leads_away => here.address().wrapping_add_signed(4 * away),
+        Some(at) if is_page => {
+            (at & !PAGE).wrapping_add_signed((away << 2 | i64::from(rest)) << 12)
+        }
+        _ => return None,
+    };
+    Some(constant(written_to(word.d()), address))
 }
 
 fn add_or_subtract(word: Word) -> Op {

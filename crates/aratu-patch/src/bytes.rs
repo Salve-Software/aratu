@@ -9,6 +9,8 @@ use crate::patch::{
 pub const KIND: &str = "aratu p1";
 const WAYS: [Way; 3] = [Way::Whole, Way::Page, Way::InPage];
 const PLACES: u64 = 4;
+const KINDS_OF_WORDS: u64 = 2;
+const INSTRUCTION: u64 = 4;
 
 impl Patch {
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -20,20 +22,21 @@ impl Patch {
             out.number(one.may_be_missing.into());
             out.bytes(one.name.as_bytes());
         });
-        out.all(&self.functions, |out, function| match &function.words {
-            Words::Own(words) => {
-                out.number(0);
-                out.number(words.len() as u64);
-            }
-            Words::OfProgram { start, count } => {
-                out.number(*start);
-                out.number((*count).into());
-            }
+        let mut next = 0;
+        out.all(&self.functions, |out, function| {
+            out.all(&function.pieces, |out, piece| match piece {
+                Words::Own(words) => out.number(words.len() as u64 * KINDS_OF_WORDS),
+                Words::OfProgram { start, count } => {
+                    out.number(u64::from(*count) * KINDS_OF_WORDS + 1);
+                    out.distance(next, *start);
+                    next = start + u64::from(*count) * INSTRUCTION;
+                }
+            });
         });
-        for function in &self.functions {
-            if let Words::Own(words) = &function.words {
-                out.0
-                    .extend(words.iter().flat_map(|word| word.to_le_bytes()));
+        for piece in self.functions.iter().flat_map(|function| &function.pieces) {
+            if let Words::Own(words) = piece {
+                let words = words.iter().flat_map(|word| word.to_le_bytes());
+                out.0.extend(words);
             }
         }
         for function in &self.functions {
@@ -61,23 +64,23 @@ impl Patch {
                 name: read.text()?,
             })
         })?;
-        let places = read.all(|read| Ok((read.number()?, read.small()?)))?;
-        let mut functions = Vec::with_capacity(places.len());
-        for (start, count) in &places {
-            functions.push(match start {
-                0 => Words::Own(read.words(*count)?),
-                start => Words::OfProgram {
-                    start: *start,
-                    count: *count,
-                },
-            });
+        let mut next = 0;
+        let mut functions = read.all(|read| {
+            let pieces = read.all(|read| read.piece(&mut next))?;
+            let references = Vec::new();
+            Ok(Function { pieces, references })
+        })?;
+        for piece in functions
+            .iter_mut()
+            .flat_map(|function| &mut function.pieces)
+        {
+            if let Words::Own(words) = piece {
+                read.words(words)?;
+            }
         }
-        let functions = functions.into_iter().zip(places);
-        let functions = functions.map(|(words, (_, count))| {
-            let references = read.references(count.into())?;
-            Ok(Function { words, references })
-        });
-        let functions = functions.collect::<Result<_, _>>()?;
+        for function in &mut functions {
+            function.references = read.references(function.count() as u64)?;
+        }
         let data = read.data()?;
         let roots = read.all(|read| {
             Ok(Root {
@@ -140,6 +143,11 @@ impl Writer {
             number >>= 7;
         }
         self.0.push(number as u8);
+    }
+
+    fn distance(&mut self, from: u64, to: u64) {
+        let away = to.wrapping_sub(from) as i64;
+        self.number((away << 1 ^ away >> 63) as u64);
     }
 
     fn bytes(&mut self, bytes: &[u8]) {
@@ -228,10 +236,34 @@ impl<'a> Reader<'a> {
         self.take(length)
     }
 
-    fn words(&mut self, count: u32) -> Result<Vec<u32>, Damaged> {
-        let words = self.take((count as usize).checked_mul(4).ok_or(Damaged)?)?;
-        let words = words.as_chunks().0.iter().copied();
-        Ok(words.map(u32::from_le_bytes).collect())
+    // The instructions of all functions come after what is said of them.
+    fn piece(&mut self, next: &mut u64) -> Result<Words, Damaged> {
+        let told = self.number()?;
+        let count = u32::try_from(told / KINDS_OF_WORDS).map_err(|_| Damaged)?;
+        if told % KINDS_OF_WORDS == 0 {
+            let is_there = count as usize <= self.0.len();
+            return is_there
+                .then(|| Words::Own(vec![0; count as usize]))
+                .ok_or(Damaged);
+        }
+        let start = self.distance(*next)?;
+        let end = start.checked_add(u64::from(count) * INSTRUCTION);
+        *next = end.ok_or(Damaged)?;
+        Ok(Words::OfProgram { start, count })
+    }
+
+    fn words(&mut self, words: &mut [u32]) -> Result<(), Damaged> {
+        let bytes = self.take(words.len().checked_mul(4).ok_or(Damaged)?)?;
+        for (word, bytes) in words.iter_mut().zip(bytes.as_chunks().0) {
+            *word = u32::from_le_bytes(*bytes);
+        }
+        Ok(())
+    }
+
+    fn distance(&mut self, from: u64) -> Result<u64, Damaged> {
+        let away = self.number()?;
+        let away = (away >> 1) as i64 ^ -((away & 1) as i64);
+        from.checked_add_signed(away).ok_or(Damaged)
     }
 
     fn text(&mut self) -> Result<String, Damaged> {

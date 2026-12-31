@@ -120,6 +120,7 @@ pub(super) fn run_one(word: Word, registers: &mut Registers) -> bool {
         start: 0,
         index: 0,
         count: 1,
+        at: None,
         leads_away: false,
     };
     let Some(op) = decode(word, here) else {
