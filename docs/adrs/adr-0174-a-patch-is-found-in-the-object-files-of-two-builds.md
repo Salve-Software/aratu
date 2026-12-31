@@ -8,8 +8,8 @@
 
 ## Context
 
-An interpreter can run functions that came as data (ADR-0173). Somebody has to say which ones: too few, and the app does
-something that no version of it was meant to do; too many, and all of it is slow and has to be fetched.
+An interpreter can run functions that came as data (ADR-0173). Somebody has to say which ones: too few, and the app
+does something that no version of it was meant to do; too many, and all of it is slow and has to be fetched.
 
 The sources do not tell. A compiler puts one function into another, so a changed line can be in twenty of them. The
 finished program does not tell either: one instruction more moves everything after it, and each address is another one.
@@ -32,38 +32,39 @@ once for each touch or frame, and not once for each pixel.
 **Everything else is that of the program**: functions and variables by the address that the linker gave them, and
 constants wherever the program has the same bytes.
 
-**A patch is always for the build in the store**, and never for the patch before. A phone that missed three of them takes
-one. The number that a linker gives to each build is in the patch, and another build refuses it.
+**A patch is always for the build in the store**, and never for the patch before. A phone that missed three of them
+takes one. The number that a linker gives to each build is in the patch, and another build refuses it.
 
-**What cannot be right is refused as it is made**, with the name of the function: one that the system or a library calls
-by itself, an instruction that the interpreter does not know, a library that the program does not have.
+**What cannot be right is refused as it is made**, with the name of the function: one that the system or a library
+calls by itself, an instruction that the interpreter does not know, a library that the program does not have.
 
-**A patch is signed**, and an app looks at the signature each time that it takes it in, not only as it arrives. So is the
-list that says which patches there are. It has a time, for nobody to show an app an older one.
+**A patch is signed**, and an app looks at the signature each time that it takes it in, not only as it arrives. So is
+the list that says which patches there are. It has a time, for nobody to show an app an older one.
 
 ## Alternatives Considered
 
-- **A difference between two finished programs**, as `bsdiff` makes it. It is small, but gives back a whole program. That
-  is code, and an app may not fetch any.
-- **A table that every call goes through**, so that single functions can be exchanged, as `subsecond` has it. Nobody who
-  leads to a function would come along. Each call would cost more in every app, also in one that never gets a patch.
-- **Writing the address of the new function over that of the old one**, in the tables of the program. Fewer functions would
-  be data. Those pages are locked once the program is loaded, and whether an iPhone lets an app open them again is up
-  to the next system.
-- **Comparing sources**, and compiling only what changed. It would be quicker to make. It is wrong where one function is
-  in another.
+- **A difference between two finished programs**, as `bsdiff` makes it. It is small, but gives back a whole program.
+  That is code, and an app may not fetch any.
+- **A table that every call goes through**, so that single functions can be exchanged, as `subsecond` has it. Nobody
+  who leads to a function would come along. Each call would cost more in every app, also in one that never gets a
+  patch.
+- **Writing the address of the new function over that of the old one**, in the tables of the program. Fewer functions
+  would be data. Those pages are locked once the program is loaded, and whether an iPhone lets an app open them again
+  is up to the next system.
+- **Comparing sources**, and compiling only what changed. It would be quicker to make. It is wrong where one function
+  is in another.
 
 ## Consequences
 
 Measured with the example `mail`, and with a sample that the tests build:
 
 - Two builds are compared in 50 ms.
-- Another text changes 1 of 1,487 functions of the sample, and 2 are in the patch, which has 5 KB. A small correction in
-  `mail` changes 5 of 3,627, and 16 are in it: 30 KB packed. One in `aratu-ui` changes 31, with 133 in it: 227 KB.
-- The sample with other functions, types, tables, closures, variables, values of threads and parts of the standard library
-  that it never had shows the same with a patch as when it is built anew, on a Mac and on Android 17.
-- It needs a build with all crates as one (`lto = "fat"`, one unit), as `aratu new` sets it, and the same compiler as the
-  build in the store. Another compiler changes everything.
+- Another text changes 1 of 1,487 functions of the sample, and 2 are in the patch, which has 5 KB. A small correction
+  in `mail` changes 5 of 3,627, and 16 are in it: 30 KB packed. One in `aratu-ui` changes 31, with 133 in it: 227 KB.
+- The sample with other functions, types, tables, closures, variables, values of threads and parts of the standard
+  library that it never had shows the same with a patch as when it is built anew, on a Mac and on Android 17.
+- It needs a build with all crates as one (`lto = "fat"`, one unit), as `aratu new` sets it, and the same compiler as
+  the build in the store. Another compiler changes everything.
 - The object files of a build in the store have to be kept.
 - New values of threads work on Apple and Android. Linux has no room for them in a program that runs.
 
@@ -71,16 +72,16 @@ Measured with the example `mail`, and with a sample that the tests build:
 
 - [Ksplice](https://www.ksplice.com/doc/ksplice.pdf) by Arnold and Kaashoek corrected a running kernel in 2009: it
   "identifies the code modified by applying a patch by comparing the kernel's binary code before applying a patch (pre)
-  with the kernel's binary code after applying the patch (post)", since these differences "already express what we actually
-  care about". From here comes that object files are compared, with every function in a section of its own. It puts a
-  jump into the old function, which an app cannot do.
+  with the kernel's binary code after applying the patch (post)", since these differences "already express what we
+  actually care about". From here comes that object files are compared, with every function in a section of its own. It
+  puts a jump into the old function, which an app cannot do.
 - [kpatch](https://github.com/dynup/kpatch) does the same with `create-diff-object`. Of variables it says that "patches
   which modify statically allocated data are not directly supported". Here they are, since all that leads to one comes
   along.
-- [`subsecond`](https://docs.rs/subsecond/latest/subsecond/) has "diffing of object files for function invalidation" for
-  programs in Rust, as they are developed.
-- [Shorebird](https://docs.shorebird.dev/code-push/faq/) makes each patch from the release in the store, and an app takes
-  it at its next start.
+- [`subsecond`](https://docs.rs/subsecond/latest/subsecond/) has "diffing of object files for function invalidation"
+  for programs in Rust, as they are developed.
+- [Shorebird](https://docs.shorebird.dev/code-push/faq/) makes each patch from the release in the store, and an app
+  takes it at its next start.
 
 ## References
 
