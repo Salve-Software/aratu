@@ -75,6 +75,18 @@ impl AndroidDevice {
         Ok(value.trim().to_owned())
     }
 
+    pub(crate) fn system(&self) -> String {
+        let version = Sdk::find().and_then(|sdk| self.property(&sdk, "ro.build.version.release"));
+        let is_emulator =
+            (self.serial.as_ref()).is_some_and(|serial| serial.starts_with("emulator"));
+        let kind = if is_emulator {
+            "an emulator"
+        } else {
+            "a phone"
+        };
+        format!("{kind} with Android {}", version.unwrap_or_default())
+    }
+
     pub(crate) fn start(&mut self) -> Result<()> {
         if self.serial.is_some() {
             return Ok(());

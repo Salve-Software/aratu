@@ -90,15 +90,18 @@ final class PositionUpdates implements LocationListener {
         boolean canBeExact = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
         boolean isFused = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && manager.hasProvider(LocationManager.FUSED_PROVIDER);
+                && hasProvider(LocationManager.FUSED_PROVIDER);
         String usual = isFused ? LocationManager.FUSED_PROVIDER : LocationManager.NETWORK_PROVIDER;
         return withSatellites && isFused != canBeExact
                 ? List.of(usual, LocationManager.GPS_PROVIDER) : List.of(usual);
     }
 
+    private boolean hasProvider(String name) {
+        return manager.getAllProviders().contains(name);
+    }
+
     private void tellLast(String provider) {
-        Location last = manager.hasProvider(provider)
-                ? manager.getLastKnownLocation(provider) : null;
+        Location last = hasProvider(provider) ? manager.getLastKnownLocation(provider) : null;
         if (last != null) {
             tell(last);
         }
@@ -116,7 +119,7 @@ final class PositionUpdates implements LocationListener {
                                 : LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
                         .build();
                 manager.requestLocationUpdates(provider, request, THREAD, this);
-            } else if (manager.hasProvider(provider)) {
+            } else if (hasProvider(provider)) {
                 manager.requestLocationUpdates(provider, millis, meters, THREAD, this);
             }
         }

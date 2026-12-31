@@ -13,6 +13,8 @@ import android.view.SurfaceControlViewHost;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
 
 /** One native view, in a surface of its own that native code moves with its frames. */
@@ -27,7 +29,9 @@ final class NativeViewHost implements SurfaceHolder.Callback {
 
     final NativeViewRoot root;
     final NativeViewSurface surfaceView;
+    final View standIn;
     private final NativeViews views;
+    private final int number;
     private final long serial;
     private final Runnable updateLayout = this::updateLayout;
     private SurfaceControlViewHost viewHost;
@@ -41,14 +45,17 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     private int appDrags;
     private int colorUnder;
 
-    NativeViewHost(NativeViews views, long serial, View view) {
+    NativeViewHost(NativeViews views, int number, long serial, View view) {
         this.views = views;
+        this.number = number;
         this.serial = serial;
         root = new NativeViewRoot(views.activity, this, view);
         surfaceView = new NativeViewSurface(views.activity, this);
+        standIn = KeyboardOfView.IS_NEEDED ? new KeyboardOfView(this) : surfaceView;
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> tellField());
         surfaceView.getHolder().setFormat(PixelFormat.TRANSLUCENT);
         surfaceView.getHolder().addCallback(this);
-        views.container.addView(surfaceView, new FrameLayout.LayoutParams(1, 1));
+        views.container.addView(standIn, new FrameLayout.LayoutParams(1, 1));
     }
 
     synchronized void place(int[] placements, int at, SurfaceControl.Transaction transaction) {
@@ -104,7 +111,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
             layout.gravity = Gravity.TOP | Gravity.LEFT;
             layout.leftMargin = positionInWindow().x;
             layout.topMargin = positionInWindow().y;
-            surfaceView.setLayoutParams(layout);
+            standIn.setLayoutParams(layout);
             surfaceView.setImportantForAccessibility(isVisible()
                     ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -117,7 +124,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         updateLayout();
         if (viewHost != null) {
             FrameLayout.LayoutParams layout =
-                    (FrameLayout.LayoutParams) surfaceView.getLayoutParams();
+                    (FrameLayout.LayoutParams) standIn.getLayoutParams();
             viewHost.relayout(layout.width, layout.height);
         } else if (hasSurface) {
             show();
@@ -237,6 +244,28 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         return (appDrags >> direction & 1) != 0;
     }
 
+    boolean isInField() {
+        View focused = root.findFocus();
+        return focused != null && focused.onCheckIsTextEditor();
+    }
+
+    InputConnection connectField(EditorInfo info) {
+        View focused = root.findFocus();
+        return focused == null ? null : focused.onCreateInputConnection(info);
+    }
+
+    void tellField() {
+        View focused = standIn.isFocused() ? root.findFocus() : null;
+        Rect field = new Rect();
+        if (focused != null) {
+            focused.getDrawingRect(field);
+            root.offsetDescendantRectToMyCoords(focused, field);
+        }
+        if (field.intersect(0, 0, root.getWidth(), root.getHeight())) {
+            views.app.nativeFieldShown(number, field.left, field.top, field.right, field.bottom);
+        }
+    }
+
     void returnTouch(int action, int finger, long timeMillis, float screenX, float screenY) {
         views.container.getLocationOnScreen(windowOnScreen);
         views.app.touchReturned(action, finger, timeMillis, screenX - windowOnScreen[0],
@@ -253,7 +282,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         closed = true;
         views.asyncHandler.removeCallbacks(updateLayout);
         views.onClosed(this);
-        views.container.removeView(surfaceView);
+        views.container.removeView(standIn);
         if (viewHost != null) {
             viewHost.release();
             viewHost = null;

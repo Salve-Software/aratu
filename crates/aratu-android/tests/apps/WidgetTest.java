@@ -1,6 +1,7 @@
 package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
+import android.annotation.TargetApi;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
@@ -26,6 +27,14 @@ import java.util.function.Supplier;
 public final class WidgetTest extends AppTest {
     private static final ComponentName WIDGET =
             new ComponentName("dev.aratu.shopping", "dev.aratu.widgets.Widget_to_buy");
+    private static final boolean HAS_BOTH_LOOKS_AND_LINKS =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+    private static final String[] WIDTHS = {
+        AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+    };
+    private static final String[] HEIGHTS = {
+        AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT
+    };
     private static final SizeF SMALL = new SizeF(170, 180);
     private static final SizeF LARGE = new SizeF(340, 380);
 
@@ -51,23 +60,32 @@ public final class WidgetTest extends AppTest {
             await("it is drawn while the app is closed", () -> says("Nothing to buy"));
             check("as large as its place", picture().getWidth() == toPixels((int) SMALL.getWidth())
                     && picture().getHeight() == toPixels((int) SMALL.getHeight()));
-            check("in light colors", brightness(picture().getPixel(3, 3)) > LIGHT);
-            shell("cmd uimode night yes");
-            onMainThread(this::show);
-            await("and in dark ones with the phone",
-                    () -> image() != null && brightness(picture().getPixel(3, 3)) < DARK);
-            int around = shown().getBackgroundTintList().getDefaultColor();
-            check("which are around the picture too", around == picture().getPixel(3, 3));
+            check("in light colors", brightness(edge()) > LIGHT);
+            if (HAS_BOTH_LOOKS_AND_LINKS) {
+                goesDarkWithThePhone();
+            }
             isDrawnAnewInAnotherTimeZone();
             showsWhatTheAppHas();
+            readAllWindows();
             check("a tap opens the app", onMainThread(() -> shown().performClick()));
             waitFor("the app", () -> findText("Shopping"));
-            check("and one on an item its screen", onMainThread(() -> link("Milk").performClick()));
-            waitFor("the item", () -> findText("How many"));
+            if (HAS_BOTH_LOOKS_AND_LINKS) {
+                check("and one on an item its screen",
+                        onMainThread(() -> link("Milk").performClick()));
+                waitFor("the item", () -> findText("How many"));
+            }
         } finally {
             home.deleteAppWidgetId(number);
             shell("cmd uimode night " + mode);
         }
+    }
+
+    private void goesDarkWithThePhone() {
+        shell("cmd uimode night yes");
+        onMainThread(this::show);
+        await("and in dark ones with the phone", () -> image() != null && brightness(edge()) < DARK);
+        int around = shown().getBackgroundTintList().getDefaultColor();
+        check("which are around the picture too", around == edge());
     }
 
     private void isDrawnAnewInAnotherTimeZone() {
@@ -99,6 +117,7 @@ public final class WidgetTest extends AppTest {
         await("it is drawn again as it is pulled larger", () -> picture().getWidth() == wide);
     }
 
+    @TargetApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private boolean isInTheList() {
         int known = manager().getInstalledProvidersForPackage(app, null).get(0).generatedPreviewCategories;
         return known == AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN;
@@ -112,6 +131,12 @@ public final class WidgetTest extends AppTest {
         Bundle options = new Bundle();
         options.putParcelableArrayList(
                 AppWidgetManager.OPTION_APPWIDGET_SIZES, new ArrayList<>(List.of(size)));
+        for (String width : WIDTHS) {
+            options.putInt(width, (int) size.getWidth());
+        }
+        for (String height : HEIGHTS) {
+            options.putInt(height, (int) size.getHeight());
+        }
         return options;
     }
 
@@ -149,6 +174,10 @@ public final class WidgetTest extends AppTest {
         View shown = onMainThread(this::shown);
         View first = shown == null ? null : ((ViewGroup) shown).getChildAt(0);
         return first instanceof ImageView && ((ImageView) first).getDrawable() != null ? (ImageView) first : null;
+    }
+
+    private int edge() {
+        return picture().getPixel(picture().getWidth() / 2, 3);
     }
 
     private Bitmap picture() {

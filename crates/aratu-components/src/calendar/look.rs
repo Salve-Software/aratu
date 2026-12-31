@@ -94,7 +94,8 @@ impl DayLook {
         self
     }
 
-    /// Sets what a screen reader says after the date: "2 of 3 done". Without it that is the part of the ring and the text.
+    /// Sets what a screen reader says after the date, which a test finds as the `value` of the day: "2 of 3 done".
+    /// Without it that is the part of the ring and the text.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

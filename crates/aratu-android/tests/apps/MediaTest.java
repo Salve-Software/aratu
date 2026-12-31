@@ -7,7 +7,9 @@ import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -29,6 +31,8 @@ public final class MediaTest extends ServicesTest {
     private static final long PAUSE_OF_FILM_MILLIS = 300;
     private static final int LENGTH_OF_DRAG = 300;
     private static final int HEARD_BY_NOBODY = 0;
+    private static final boolean MAY_ASK_FROM_BEHIND =
+            Build.VERSION.SDK_INT != Build.VERSION_CODES.VANILLA_ICE_CREAM;
 
     private AudioManager audio;
 
@@ -44,7 +48,10 @@ public final class MediaTest extends ServicesTest {
             testInSight();
             testOutOfSight();
             testButtonsOutside();
-            testAnotherApp();
+            if (MAY_ASK_FROM_BEHIND) {
+                testAnotherApp();
+            }
+            testStop();
             testFilm();
             testEnd();
         } finally {
@@ -96,9 +103,9 @@ public final class MediaTest extends ServicesTest {
         SystemClock.sleep(OUT_OF_SIGHT_MILLIS);
         check("it goes on out of sight", audio.isMusicActive());
         check("in a service in the foreground", service().contains("isForeground=true"));
-        shell("cmd media_session dispatch pause");
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE);
         await("the button of headphones pauses it", () -> !audio.isMusicActive());
-        shell("cmd media_session dispatch play");
+        press(KeyEvent.KEYCODE_MEDIA_PLAY);
         await("the button plays it again", audio::isMusicActive);
     }
 
@@ -113,7 +120,7 @@ public final class MediaTest extends ServicesTest {
         await("its button pauses it", () -> !audio.isMusicActive());
         pressOutside("Play");
         await("its button plays it", audio::isMusicActive);
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+        shell("cmd statusbar collapse");
     }
 
     private void pressOutside(String label) {
@@ -149,6 +156,9 @@ public final class MediaTest extends ServicesTest {
         await("it is silent for a voice", () -> !audio.isMusicActive());
         audio.abandonAudioFocusRequest(briefly);
         await("it goes on by itself after it", audio::isMusicActive);
+    }
+
+    private void testStop() {
         comeBackToApp();
         open(SEA);
         await("the app stops it", () -> !audio.isMusicActive());

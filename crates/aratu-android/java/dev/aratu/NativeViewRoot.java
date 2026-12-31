@@ -64,6 +64,11 @@ final class NativeViewRoot extends FrameLayout {
     }
 
     @Override
+    public boolean restoreDefaultFocus() {
+        return hasWindowFocus() && super.restoreDefaultFocus();
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         return super.dispatchKeyEvent(event) || back.take(event);
     }
@@ -171,7 +176,7 @@ final class NativeViewRoot extends FrameLayout {
             postDelayed(takeFocus, HOLD_MILLIS);
         } else if (action == MotionEvent.ACTION_UP && !isForApp) {
             takeFocus();
-            if (takesFocus && !hasWindowFocus()) {
+            if (takesFocus && !hasWindowFocus() && !KeyboardOfView.IS_NEEDED) {
                 holdTouches(FOCUS_TIMEOUT_MILLIS);
             }
         }
@@ -184,8 +189,8 @@ final class NativeViewRoot extends FrameLayout {
 
     private void takeFocus() {
         removeCallbacks(takeFocus);
-        if (takesFocus && !host.surfaceView.isFocused()) {
-            host.surfaceView.requestFocus();
+        if (takesFocus && !host.standIn.isFocused()) {
+            host.standIn.requestFocus();
         }
     }
 

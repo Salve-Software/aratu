@@ -9,7 +9,7 @@ use super::Headless;
 use crate::host::{access, environment, look_ahead};
 use crate::language::{self, user};
 use crate::net::network;
-use crate::{Date, Time, locale, place, today};
+use crate::{Date, Time, clocks, locale, today};
 
 thread_local! {
     static AT_FIRST: Cell<Preferences> = const { Cell::new(Preferences::NONE) };
@@ -50,8 +50,7 @@ impl Headless {
     /// `("America/Sao_Paulo", -3.0)`. It is in `UTC` at first.
     pub fn set_time_zone(&mut self, name: &str, hours: f32) {
         locale::set_time_zone_of_test(name, (hours * 3_600.0).round() as i32);
-        today::look_at_the_clock();
-        place::tell_if_it_is_another();
+        clocks::look_again();
         self.flush();
     }
 
@@ -82,7 +81,7 @@ impl Headless {
         self.flush();
     }
 
-    /// Takes the network away, or gives it back, also for the next launch. Without one every request,
+    /// Takes the network away, or gives it back, also for a `relaunch`. Without one every request,
     /// socket and image fails, and what is on its way is lost.
     pub fn set_online(&mut self, is_online: bool) {
         network::set_in_test(is_online);
@@ -163,8 +162,8 @@ impl Headless {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Date, Headless, Locale, Time, column, display_scale, is_screen_reader_on, local_time,
-        locale, row, signal, text,
+        Date, Headless, Locale, Moment, Time, column, display_scale, is_screen_reader_on,
+        local_time, locale, row, signal, text,
     };
 
     #[test]
@@ -203,6 +202,14 @@ mod tests {
 
         let _another_phone = Headless::new(40.0, 30.0, 1.0, || row().fill());
         assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
+    }
+
+    #[test]
+    fn what_is_made_before_the_app_of_a_test_is_of_the_same_day() {
+        let (sent, day) = (Moment::now(), Date::today());
+        let _app = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert_eq!((Moment::now(), Date::today()), (sent, day));
+        assert_eq!(day.to_string(), "2026-01-15");
     }
 
     #[test]

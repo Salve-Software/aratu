@@ -149,7 +149,11 @@ impl Headless {
     }
 
     pub(super) fn is_touchable(&self, frame: [f32; 4]) -> bool {
-        self.height_in_sight(frame) >= frame[3] / 4.0
+        self.height_in_sight(frame) >= frame[3] / 4.0 && self.is_across(frame)
+    }
+
+    fn is_across(&self, [x, _, width, _]: [f32; 4]) -> bool {
+        (0.0..=self.size.0).contains(&(x + width / 2.0))
     }
 
     #[track_caller]
@@ -157,6 +161,11 @@ impl Headless {
         let [x, y, width, _] = frame;
         let is_touchable = self.is_touchable(frame);
         let is_covered = keyboard::is_wanted() && y < self.size.1;
+        assert!(
+            self.is_across(frame),
+            "{label:?} is at {frame:?}, beside the screen: what is wider than a screen goes in a \
+             `horizontal_scroll`"
+        );
         assert!(
             is_touchable || !is_covered,
             "{label:?} is under the keyboard. A person drags it away or touches beside the fields: \

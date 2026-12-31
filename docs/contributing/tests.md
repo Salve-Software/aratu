@@ -36,6 +36,26 @@ what only its system does, says so and is left out: `#[cfg_attr(not(target_vendo
 ignore = "it is about the fonts of an iPhone")]`. Others hold with any font: they compare two
 texts, or ask for the frame of one, and expect no width of letters as a number.
 
+## On older phones
+
+What needs a phone runs on a new system, day by day. **Before a version, and after a change of what only an older one
+does, it runs on older ones too** (ADR-0172).
+
+- **Android 11**: `sdkmanager "system-images;android-30;default;arm64-v8a"`, then `avdmanager create avd -n oldest -d
+  pixel_5 -k "system-images;android-30;default;arm64-v8a"` and `emulator -avd oldest`. With `ANDROID_SERIAL` as `adb
+  devices` has it, `sh crates/aratu-android/test.sh` runs there. Its web view is of 2020, where a phone has a new one
+  from the store. What that one cannot do, such as a private page, the tests know.
+- **Android 12 to 16**: the same with `android-31` to `android-36`. The way to the window, to the keyboard of a native
+  view and to a web page is another one on almost each. `ONLY="RestTest FieldTest PageTest"` before the command runs
+  these three, in a few minutes.
+- **iOS 18**: Xcode downloads it under Settings, Components, and `xcrun simctl create oldest "iPhone 16"
+  com.apple.CoreSimulator.SimRuntime.iOS-18-3` makes the phone. `ARATU_SIMULATOR` has its number. It hides the keyboard
+  until it is told not to, after each start: `xcrun simctl spawn <number> defaults write
+  com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false`.
+
+Where an old system does something else, the test asks for the version and says what it expects there. The keyboard of
+each phone is another one, so a test that writes brings its own, `PlainKeyboard`.
+
 ## Pixels
 
 A drawing test builds a small scene, draws it offscreen and checks exact pixels and uploaded bytes.

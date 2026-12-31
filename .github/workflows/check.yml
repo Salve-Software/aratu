@@ -47,7 +47,7 @@ jobs:
       INTO: ${{ github.base_ref }}
       BEFORE: ${{ github.event.before }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - if: github.event_name == 'pull_request'
@@ -79,7 +79,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt
       - run: rustup target add ${{ matrix.targets }}
       # The texts of the tests have the widths of a font, so each machine has the same.
@@ -106,7 +106,7 @@ jobs:
     env:
       AGAINST: ${{ inputs.against || github.base_ref }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
@@ -135,7 +135,7 @@ jobs:
     env:
       AGAINST: ${{ inputs.against || github.base_ref }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -173,13 +173,17 @@ jobs:
           fi
 
   # The one that the rules of `develop` and of the branches of versions ask for, whatever the others are called. What
-  # the plan left out is skipped, and that is fine.
+  # the plan left out is skipped, and that is fine. A job that got no machine has neither failed nor was it cancelled.
   checked:
     name: Checked
     needs: [plan, part, cost, costs]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.plan.result != 'success'
-        run: exit 1
-      - run: echo "all parts are fine"
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          test "$PLAN" = success
+          jq --exit-status 'all(. == "success" or . == "skipped")' <<< "$RESULTS"

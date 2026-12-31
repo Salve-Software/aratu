@@ -6,6 +6,7 @@ use aratu_reactive::{Signal, is_tracking, signal, unowned};
 
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
+use crate::clocks;
 use crate::locale::{name_of_time_zone, unix_millis, utc_offset_at};
 
 const HALF_A_YEAR: i64 = 182 * 86_400;
@@ -49,6 +50,7 @@ pub(crate) fn follow() {
     if !IS_READ.replace(true) {
         let is_named = NAMED.with_borrow(Option::is_some);
         LAST_TOLD.with(|place| place.set_untracked(here(is_named)));
+        clocks::follow();
     }
     LAST_TOLD.with(|place| place.with(|_| ()));
 }

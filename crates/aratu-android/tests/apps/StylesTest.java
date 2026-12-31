@@ -19,7 +19,7 @@ public final class StylesTest extends AppTest {
         openApp();
         waitFor("a button for a note", () -> findText("New note"))
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        waitFor("the note", this::note);
+        waitFor("the page of the note", () -> findText("Delete note"));
         check("its page comes to rest", becomesIdle(SETTLING_MILLIS));
         note().performAction(AccessibilityNodeInfo.ACTION_FOCUS);
         waitFor("the focus", () -> note().isFocused() ? note() : null);

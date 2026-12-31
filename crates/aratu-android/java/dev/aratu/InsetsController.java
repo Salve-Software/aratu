@@ -1,10 +1,12 @@
 package dev.aratu;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.View;
 import android.view.Window;
@@ -31,27 +33,37 @@ final class InsetsController {
     private static final int TRACKED_TYPES = BAR_TYPES | WindowInsets.Type.ime();
     private static final long KEYBOARD_MILLIS = 285;
     private static final Interpolator KEYBOARD_CURVE = new PathInterpolator(0.2f, 0, 0, 1);
+    // The system slides the keyboard of another window than this one, and tells nobody where it is.
+    private static final long SYSTEM_SHOWING_MILLIS = 275;
+    private static final long SYSTEM_HIDING_MILLIS = 340;
+    private static final Interpolator SYSTEM_CURVE = new PathInterpolator(0.4f, 0, 0.2f, 1);
     private static final int HELD = -1;
     private static final long DRIVEN_BY_APP = 0;
     private static final int CURVE_POINTS = 129;
+    private static final int MOST_FRAMES_AHEAD = 4;
 
     private final Activity activity;
     private final Native app;
     private final Window window;
     private final Handler asyncHandler;
+    private final Runnable tellNativeField;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
+    private final AnimationCallback heardMotions = new AnimationCallback();
     private Insets insets;
     private Insets lastSent;
     private boolean hidesBars;
     private KeyboardControl control;
+    private SystemSlide systemSlide;
     private BackGesture backGesture;
     private boolean isKeyboardControllable;
     private boolean keyboardVisible;
 
-    InsetsController(Activity activity, Native app, Handler asyncHandler) {
+    InsetsController(
+            Activity activity, Native app, Handler asyncHandler, Runnable tellNativeField) {
         this.activity = activity;
         this.app = app;
         this.asyncHandler = asyncHandler;
+        this.tellNativeField = tellNativeField;
         window = activity.getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backGesture = BackGesture.forKeyboard(activity, app, this);
@@ -60,7 +72,7 @@ final class InsetsController {
             update(all);
             return view.onApplyWindowInsets(all);
         });
-        window.getDecorView().setWindowInsetsAnimationCallback(new AnimationCallback());
+        window.getDecorView().setWindowInsetsAnimationCallback(heardMotions);
         window.getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
             isKeyboardControllable = (types & WindowInsets.Type.ime()) != 0;
             if (control != null) {
@@ -78,6 +90,13 @@ final class InsetsController {
 
     void setBarsHidden(boolean areHidden) {
         hidesBars = true;
+        View decor = window.getDecorView();
+        decor.setWindowInsetsAnimationCallback(null);
+        moveBars(areHidden);
+        decor.setWindowInsetsAnimationCallback(heardMotions);
+    }
+
+    private void moveBars(boolean areHidden) {
         WindowInsetsController bars = window.getInsetsController();
         if (bars != null && areHidden) {
             bars.setSystemBarsBehavior(
@@ -147,16 +166,37 @@ final class InsetsController {
         insets = insetsIn(all);
         keyboardVisible = all.isVisible(WindowInsets.Type.ime());
         updateBackGesture();
+        slideWithSystem();
         reportInsetsAtRest();
     }
 
     void reportInsetsAtRest() {
-        if (insets != null && control == null && animations.isEmpty()) {
+        boolean isAtRest = control == null && animations.isEmpty() && systemSlide == null;
+        if (insets != null && isAtRest) {
             send(insets);
         }
     }
 
+    private void slideWithSystem() {
+        boolean slides = ValueAnimator.areAnimatorsEnabled()
+                && window.getCurrentFocus() instanceof NativeViewSurface;
+        if (!slides || lastSent == null || control != null || !animations.isEmpty()) {
+            return;
+        }
+        int before = keyboardIn(lastSent);
+        int to = keyboardIn(insets);
+        if (before != to) {
+            lastSent = insets;
+            systemSlide = new SystemSlide(systemSlide == null ? before : systemSlide.height(), to);
+        }
+    }
+
+    private int keyboardIn(Insets insets) {
+        return insets.bottom > bottomBarInset() ? insets.bottom : 0;
+    }
+
     private void send(Insets insets) {
+        tellNativeField.run();
         lastSent = insets;
         int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
         app.insetsChanged(sides, bottomBarInset());
@@ -180,6 +220,7 @@ final class InsetsController {
             curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
         }
         long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
+        tellNativeField.run();
         app.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
     }
 
@@ -263,6 +304,40 @@ final class InsetsController {
             }
             if (animations.remove(animation)) {
                 asyncHandler.post(InsetsController.this::reportInsetsAtRest);
+            }
+        }
+    }
+
+    private final class SystemSlide implements Choreographer.FrameCallback {
+        private final int from;
+        private final int to;
+        private final long start;
+        private final long millis;
+
+        SystemSlide(int from, int to) {
+            this.from = from;
+            this.to = to;
+            start = AnimationUtils.currentAnimationTimeMillis();
+            millis = to > from ? SYSTEM_SHOWING_MILLIS : SYSTEM_HIDING_MILLIS;
+            reportKeyboardMotion(from, to, start, millis, SYSTEM_CURVE);
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        int height() {
+            float gone = AnimationUtils.currentAnimationTimeMillis() - start;
+            float part = SYSTEM_CURVE.getInterpolation(Math.min(1, gone / millis));
+            return Math.round(from + (to - from) * part);
+        }
+
+        @Override
+        public void doFrame(long nanos) {
+            app.presentKeyboardFrame(nanos);
+            long last = (start + millis) * 1_000_000 + MOST_FRAMES_AHEAD * refreshPeriodNanos();
+            if (systemSlide == this && nanos < last) {
+                Choreographer.getInstance().postFrameCallback(this);
+            } else if (systemSlide == this) {
+                systemSlide = null;
+                reportInsetsAtRest();
             }
         }
     }
@@ -371,19 +446,25 @@ final class InsetsController {
         }
 
         @Override
-        public void onCancelled(WindowInsetsAnimationController controller) {
-            if (release(controller) && controller == null) {
+        public void onCancelled(WindowInsetsAnimationController ended) {
+            boolean cameBeforeItBegan = control == this && controller == null && ended == null;
+            if (cameBeforeItBegan) {
+                asyncHandler.post(this::leaveItToSystem);
+            }
+            release(ended);
+        }
+
+        private void leaveItToSystem() {
+            if (control == null) {
                 requestKeyboard(targetVisible);
             }
         }
 
-        private boolean release(WindowInsetsAnimationController ended) {
-            boolean isCurrent = control == this && ended == controller;
-            if (isCurrent) {
+        private void release(WindowInsetsAnimationController ended) {
+            if (control == this && ended == controller) {
                 control = null;
                 asyncHandler.post(InsetsController.this::reportInsetsAtRest);
             }
-            return isCurrent;
         }
     }
 }

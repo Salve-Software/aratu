@@ -59,6 +59,14 @@ impl Device {
         }
     }
 
+    pub(crate) fn system(&self) -> String {
+        match self {
+            Self::Desktop => "a window".to_owned(),
+            Self::Simulator(simulator) => format!("a simulator with {}", simulator.system),
+            Self::Android(device) => device.system(),
+        }
+    }
+
     pub(crate) fn start(&mut self) -> Result<()> {
         match self {
             Self::Desktop => Ok(()),

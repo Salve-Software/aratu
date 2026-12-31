@@ -1,8 +1,8 @@
 # ADR-0136: What every second app needs
 
 **Status:** Accepted
-**Date:** 2026-12-27
-**Version:** 1.1
+**Date:** 2026-12-27, amended 2026-12-31
+**Version:** 1.2
 
 ---
 
@@ -50,6 +50,11 @@ tools over a photo, and the page under it as a finger goes back. So `safe_area` 
 with the bars, for as long as they are hidden and while they fade. Android has that number,
 `getInsetsIgnoringVisibility`. UIKit has not, so the last insets at the same size of the window are
 kept until the bars are back. A photo fills the screen without `safe_area`, as it did before.
+
+**Android is not asked to tell the way of the bars** (version 1.2). It tells each step of it to an app that listens,
+and nothing here goes with them. In an app that also draws in the surface of its window, as ours do, they stayed on the
+screen of Android 12, while the system took them for hidden. A plain app with both does the same, and one with either
+of them does not. So nobody listens while the motion begins.
 
 ### A password that shows is still a password
 

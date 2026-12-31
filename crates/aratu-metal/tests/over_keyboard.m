@@ -200,7 +200,9 @@ static void testBar(void) {
     check(@"a finger beside its key goes to what shows through it", ^BOOL {
         BOOL isClear = NSClassFromString(@"UIGlassEffect") != nil;
         UIView *bar = focused().inputAccessoryView;
-        return hitInBar(0.2) == (isClear ? nil : bar) && [hitInBar(0.85) isDescendantOfView:bar];
+        UIView *beside = hitInBar(0.2);
+        BOOL isRight = isClear ? !beside : [beside isDescendantOfView:bar];
+        return isRight && [hitInBar(0.85) isDescendantOfView:bar];
     });
     check(@"which is a part of the keyboard", ^BOOL {
         UIView *bar = focused().inputAccessoryView;

@@ -204,6 +204,25 @@ fn an_element_over_another_with_its_key_comes_from_it_and_goes_back() {
 }
 
 #[test]
+fn an_element_sets_off_as_faded_as_one_past_full_shows() {
+    let is_open = signal(false);
+    let small = row().opacity(1.2).child(marked(60.0, 40.0));
+    let viewer = move || column().fill().child(marked(300.0, 200.0));
+    let root = column()
+        .fill()
+        .child(column().opacity(0.5).child(small))
+        .child(over(show(move || is_open.get(), viewer)));
+    let mut scene = open(root);
+    let faded = |scene: &Scene| boxes(scene, MARK)[0].0.opacity();
+    assert_eq!(faded(&scene), 0.5);
+
+    is_open.set(true);
+    flush(&mut scene);
+
+    assert_eq!(faded(&scene), 0.5);
+}
+
+#[test]
 fn an_element_goes_straight_while_the_content_it_came_in_slides_and_fades() {
     let is_open = signal(false);
     let transition = Transition::fade().slide([1.0, 0.0]);

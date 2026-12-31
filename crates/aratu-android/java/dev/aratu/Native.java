@@ -56,9 +56,9 @@ final class Native {
 
     native void memoryLow();
 
-    native void surfaceCreated(Surface surface);
+    native void surfaceCreated(Surface surface, Surface parent);
 
-    native void surfaceChanged(Surface surface);
+    native void surfaceChanged(Surface surface, Surface parent);
 
     native void surfaceRedrawNeeded();
 
@@ -110,6 +110,8 @@ final class Native {
     native void focusRingChanged(int id, int color, int width);
 
     native void nativeViewDrawn(long serial);
+
+    native void nativeFieldShown(int view, int left, int top, int right, int bottom);
 
     native void touchReturned(int action, int finger, long timeMillis, float x, float y);
 }

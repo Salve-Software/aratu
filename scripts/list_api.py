@@ -25,6 +25,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
   `text("Hi")`, `text(count)`, `text(move || format!("{} left", count.get()))`.
 - A method that returns nothing here returns what it is called on, to go on with, as in
   `column().gap(8.0).child(text("Hi"))`.
+- The traits of a type are at the end of its line, as `Copy + Ord + Hash + Serialize`, without those that come
+  with them: what is `Copy` is `Clone`, what is `Ord` is `Eq`, and what is `Serialize` is `Deserialize`.
 - `use aratu::prelude::*;` is for all files of an app: it has what is in `aratu`, the controls of
   `aratu::components`, and `persisted`. The rest is in the module that a heading names. Some modules
   need a feature of `aratu` in `Cargo.toml`.
@@ -111,6 +113,11 @@ RULE = re.compile(r"    fn (\w+)")
 CONSTANT = re.compile(r"    pub const (\w+):")
 MADE = re.compile(r'^    ([A-Z][A-Z_]*)(?: [a-z]+)? "', re.M)
 IMPL = re.compile(r"impl(?:<.*?>)? (?!.* for )(\w+)")
+IMPL_OF_TRAIT = re.compile(r"^impl(?:<.*?>)? (?:\w+::)*(\w+)(?:<.*?>)? for (\w+)", re.M)
+DERIVED = re.compile(r"#\[derive\((.*)\)\]")
+KEPT_AS_TEXT = re.compile(r"^kept_as_text!\((.*)\);", re.M)
+# What an app wants to know of a type, each with those that come with it and are not told.
+TRAITS = {"Copy": "Clone", "Clone": "", "Default": "", "Ord": "PartialOrd Eq PartialEq", "PartialOrd": "PartialEq", "Eq": "PartialEq", "PartialEq": "", "Hash": "", "Display": "", "FromStr": "", "Serialize": ""}
 USE = re.compile(r"^pub use ([^;{]*)(?:\{([^}]*)\})?;", re.M)
 HIDDEN_USE = re.compile(r"#\[doc\(hidden\)\]\n(#\[.*\]\n)?pub use [^;]*;")
 
@@ -118,13 +125,17 @@ HIDDEN_USE = re.compile(r"#\[doc\(hidden\)\]\n(#\[.*\]\n)?pub use [^;]*;")
 class Crate:
     def __init__(self, name):
         self.folder = ROOT / "crates" / f"aratu-{name}".rstrip("-") / "src"
-        self.files, self.items, self.methods, self.constants = {}, {}, {}, {}
+        self.files, self.items, self.methods, self.constants, self.traits = {}, {}, {}, {}, {}
         for path in sorted(self.folder.rglob("*.rs")):
             if "tests" not in path.parts and path.name != "tests.rs":
                 self.files[path] = path.read_text().split("\n#[cfg(test)]\nmod tests {")[0].split("\n")
                 self.read(path)
 
     def read(self, path):
+        text = "\n".join(self.files[path])
+        kept = [("Serialize", name) for names in KEPT_AS_TEXT.findall(text) for name in names.split(", ")]
+        for trait, name in IMPL_OF_TRAIT.findall(text) + kept:
+            self.traits.setdefault(name, set()).add(trait)
         owner = None
         for at, line in enumerate(self.files[path]):
             if found := ITEM.match(line):
@@ -149,6 +160,14 @@ class Crate:
             return None
         said = " ".join(line[3:].strip() for line in block if line.startswith("///"))
         return OF_ALL_CONTROLS.sub("", said.split(" ```")[0]).strip()
+
+    def is_what(self, name, path, at):
+        """The traits of a type, as `Copy + Hash`."""
+        above = "\n".join(self.files[path][max(at - 12, 0) : at]).rsplit("\n\n", 1)[-1]
+        derived = {trait.strip().split("::")[-1] for traits in DERIVED.findall(above) for trait in traits.split(",")}
+        has = (derived | self.traits.get(name, set())) & TRAITS.keys()
+        come_along = {other for trait in has for other in TRAITS[trait].split()}
+        return " + ".join(trait for trait in TRAITS if trait in has - come_along)
 
     def signature(self, path, at):
         text = []
@@ -179,22 +198,37 @@ class Crate:
             depth += code.count("{") - code.count("}")
 
 
+def with_bounds(text):
+    """A signature with what its `where` asks of a type beside the first name of the type."""
+    text, _, asked = text.partition(" where ")
+    left = []
+    for bound in re.split(r", (?=\w+: )", asked.rstrip(", ")) if asked else []:
+        name = bound.split(":")[0]
+        declared = re.compile(rf"^((?:async )?\w+<(?:[^<>]*, )?){name}(?=[,>])")
+        text, count = declared.subn(lambda found: found[1] + bound, text)
+        left += [] if count else [bound]
+    return text + (f" where {', '.join(left)}" if left else "")
+
+
 def simplified(signature):
-    text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
+    text = re.sub(r"\s+", " ", signature).rstrip("{; ")
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
+    text = with_bounds(text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoState<T, Kind>", "~T")
     text = re.sub(r"impl IntoItems<(\w+), \w*Kind>", r"~Vec<\1>", text)
     text = text.replace("impl IntoPace", "f32 | Duration | (f32, Curve) | Spring")
     text = text.replace("impl IntoNumberRange<V::Number, Kind>", "~RangeInclusive<V::Number>")
     text = text.replace("<P: Pair>", "").replace("impl IntoIterator<Item = P>", "[(name, value)]")
+    text = re.sub(r"\bPoint\b", "[f32; 2]", text)
     if "<W: Words>" in text:
         text = text.replace("<W: Words>", "").replace("Option<W>", "Option<text>")
     if "R: Ignorable" in text:
         text = re.sub(r"(, )?R: Ignorable| -> R\b", "", text).replace("<>", "")
     text = re.sub(r"<(\w*Kind(, )?)+>|, \w*Kind(?=>)", "", text)
     text = re.sub(r",? \)", ")", text.replace("( ", "("))
-    return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").replace(", mut ", ", ").strip()
+    text = text.replace(" + 'static", "").replace(": 'static", "").replace(" -> Self", "").replace("(mut ", "(")
+    return text.replace(", mut ", ", ").strip()
 
 
 def uses(lines):
@@ -253,7 +287,9 @@ class Reader:
         if doc is None or kind not in ("struct", "enum"):
             return []
         parts = ", ".join(home.parts(path, at))
-        lines = [f"- `{kind} {shown}{f' {{ {parts} }}' if parts else ''}`" + (f": {doc}" if doc else "")]
+        is_what = f"`{told}`" if (told := home.is_what(name, path, at)) else ""
+        said = " ".join(part for part in (doc, is_what) if part)
+        lines = [f"- `{kind} {shown}{f' {{ {parts} }}' if parts else ''}`" + (f": {said}" if said else "")]
         if constants := home.constants.get(name):
             lines.append(f"- `{shown}::{{{', '.join(constants)}}}`")
         if name != "Element":

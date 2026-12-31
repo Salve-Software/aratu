@@ -102,6 +102,12 @@ pub fn time_zone() -> String {
     system::time_zone().unwrap_or_else(|| "UTC".into())
 }
 
+/// Tells each time that the clock or the time zone is set, by the user or by the network, from any thread.
+/// Called once in a process. Linux and Windows tell nothing.
+pub fn watch_clocks(tell: fn()) {
+    system::watch_clocks(tell);
+}
+
 /// Reads the clock of the system, in the time zone of the user. Windows gives it in UTC.
 pub fn local_time() -> LocalTime {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);

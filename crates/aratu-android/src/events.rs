@@ -103,17 +103,36 @@ pub enum Event {
     InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),
-    FieldFilled { number: u32, text: String },
+    FieldFilled {
+        number: u32,
+        text: String,
+    },
     TextSubmitted,
     FocusLost,
     MenuClosed,
     Back(BackEvent),
     MemoryLow,
     LinkOpened(String),
-    AccessibilityChanged { enabled: bool },
-    AccessibilityAction { id: i32, action: AccessAction },
-    FocusRingChanged { id: i32, color: i32, width: i32 },
-    NativeViewDrawn { serial: i64 },
+    AccessibilityChanged {
+        enabled: bool,
+    },
+    AccessibilityAction {
+        id: i32,
+        action: AccessAction,
+    },
+    FocusRingChanged {
+        id: i32,
+        color: i32,
+        width: i32,
+    },
+    NativeViewDrawn {
+        serial: i64,
+    },
+    /// Somebody writes in the view with this number. The sides are those of the field in it, in pixels.
+    NativeFieldShown {
+        view: u32,
+        sides: [i32; 4],
+    },
     TouchReturned(ReturnedTouch),
 }
 

@@ -3,13 +3,13 @@
 
 use std::panic::Location;
 
-use aratu_ui::{Mistake, Rect, Warning, take_warnings};
+use aratu_ui::{Mistake, Rect, Warning, is_of_app, take_warnings};
 
 use crate::exploration::{Exploration, Reached, Task};
 use crate::finding::{Finding, Rule};
 use crate::phone::Phone;
 use crate::report::{Found, Proof};
-use crate::screen::{Screen, is_of_app, quoted};
+use crate::screen::{Screen, quoted};
 use crate::session::{Session, Way};
 use crate::shape::{Line, line_of};
 use crate::step::Step;

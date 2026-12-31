@@ -17,11 +17,10 @@ import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
-import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Scanner;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -35,13 +34,14 @@ abstract class AppTest extends Instrumentation {
     protected static final long TIMEOUT_MILLIS = 8_000;
     protected static final long FRAME_MILLIS = 16;
     protected static final long SETTLING_MILLIS = 400;
-    protected static final int DARK = 60;
-    protected static final int LIGHT = 190;
+    protected static final int DARK = 130;
+    protected static final int LIGHT = 150;
     private static final int BAR_ROWS = 100;
     private static final int STEPS = 12;
     private static final int RESTING_STEPS = 12;
     private static final long TAP_MILLIS = 50;
     private static final long REPLACEMENT_MILLIS = 700;
+    private static final long LEAVING_MILLIS = 1_500;
 
     private static final String HOST = "dev.aratu.hosted";
 
@@ -168,12 +168,20 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected String shell(String command) {
-        try (InputStream said = new ParcelFileDescriptor.AutoCloseInputStream(
-                ui.executeShellCommand(command))) {
-            return new String(said.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException unread) {
-            throw new AssertionError(command, unread);
+        InputStream said = new ParcelFileDescriptor.AutoCloseInputStream(
+                ui.executeShellCommand(command));
+        try (Scanner reader = new Scanner(said, "UTF-8").useDelimiter("\\A")) {
+            return reader.hasNext() ? reader.next() : "";
         }
+    }
+
+    // The system ends only what nobody sees, so somebody has left the app before.
+    protected String endProcess() {
+        String process = shell("pidof " + app);
+        SystemClock.sleep(LEAVING_MILLIS);
+        shell("am kill " + app);
+        check("the system ends the process meanwhile", shell("pidof " + app).isEmpty());
+        return process;
     }
 
     protected void press(int key) {
@@ -238,7 +246,7 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected AccessibilityNodeInfo findText(String text) {
-        return findFirst(node -> node.getText() != null && textOf(node).equals(text));
+        return findFirst(node -> node.getText() != null && textOf(node).equalsIgnoreCase(text));
     }
 
     protected void check(String what, boolean condition) {

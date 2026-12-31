@@ -191,7 +191,8 @@ public final class AratuDelegate {
     }
 
     private void addViews() {
-        insets = new InsetsController(activity, app, asyncHandler);
+        insets = new InsetsController(
+                activity, app, asyncHandler, () -> nativeViews.tellField());
         editor = new Editor(activity, app, insets);
         activity.addContentView(editor, new ViewGroup.LayoutParams(1, 1));
         nativeViews = new NativeViews(activity, app, this::reportConfiguration);
@@ -229,7 +230,7 @@ public final class AratuDelegate {
     @SuppressWarnings("deprecation")
     private void takeWindow() {
         Window window = activity.getWindow();
-        surface = new WindowSurface(app, asyncHandler);
+        surface = new WindowSurface(app, window, asyncHandler);
         window.takeSurface(surface);
         window.setFormat(PixelFormat.TRANSLUCENT);
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
@@ -461,13 +462,24 @@ public final class AratuDelegate {
     }
 
     private void updateBarIcons() {
-        WindowInsetsController bars = activity.getWindow().getInsetsController();
+        Window window = activity.getWindow();
+        WindowInsetsController bars = window.getInsetsController();
         if (bars != null) {
             int status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
             int buttons = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             bars.setSystemBarsAppearance((areDark(topIcons) ? status : 0)
                     | (areDark(bottomIcons) ? buttons : 0), status | buttons);
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            forgetIconsOfTheme(window.getDecorView());
+        }
+    }
+
+    // Android 11 has dark icons as long as the theme of the start asks for them.
+    @SuppressWarnings("deprecation")
+    private static void forgetIconsOfTheme(View decor) {
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+                & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
     }
 
     private boolean areDark(int icons) {

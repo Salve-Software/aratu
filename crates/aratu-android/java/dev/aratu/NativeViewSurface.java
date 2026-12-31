@@ -22,8 +22,7 @@ final class NativeViewSurface extends SurfaceView {
     NativeViewSurface(Activity activity, NativeViewHost host) {
         super(activity);
         this.host = host;
-        setFocusable(true);
-        setFocusableInTouchMode(true);
+        setFocusableInTouchMode(!KeyboardOfView.IS_NEEDED);
     }
 
     @Override
@@ -45,14 +44,12 @@ final class NativeViewSurface extends SurfaceView {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        View focused = host.root.findFocus();
-        return focused != null && focused.onCheckIsTextEditor();
+        return host.isInField();
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        View focused = host.root.findFocus();
-        return focused == null ? null : focused.onCreateInputConnection(info);
+        return host.connectField(info);
     }
 
     void forwardInsets() {

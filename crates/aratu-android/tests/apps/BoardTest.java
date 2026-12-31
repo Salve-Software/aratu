@@ -23,6 +23,8 @@ public final class BoardTest extends AppTest {
         openApp();
         waitFor("the sample", () -> findText("Board"))
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        waitFor("the board", () -> findText("Paint the hull"));
+        SystemClock.sleep(LANDING_MILLIS);
         Rect hull = placeOf("Paint the hull");
         Rect winch = placeOf("Oil the winch");
         check("the winch is in the next list", winch.left > hull.right);

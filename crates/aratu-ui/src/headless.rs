@@ -232,35 +232,45 @@ impl Headless {
 
     #[track_caller]
     fn come_to_rest(&mut self, waits_for_server: fn() -> bool) {
+        if let Err(why) = self.try_to_rest(waits_for_server) {
+            panic!("{why}");
+        }
+    }
+
+    // What other threads do takes no time of the app: how much it would be is up to the machine.
+    fn try_to_rest(&mut self, waits_for_server: fn() -> bool) -> Result<(), String> {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
+        let mut by = self.frame;
         loop {
-            while self.step(self.frame) || task::is_any_ready() || waits_for_server() {
-                let what = if waits_for_server() {
-                    "waiting for a server, whose answer `advance` goes on to,"
-                } else {
-                    "moving"
-                };
-                assert!(
-                    self.clock < end,
-                    "still {what} after {MAX_SETTLE_SECONDS} seconds"
-                );
-            }
-            let is_waiting = background::is_any_pending() || is_any_decoding();
-            if task::is_any_ready() {
+            let is_moving = self.step(by);
+            let waits = waits_for_server();
+            if is_moving || waits {
+                if self.clock >= end {
+                    let what = if waits {
+                        "waiting for a server, whose answer `advance` goes on to,"
+                    } else {
+                        "moving"
+                    };
+                    return Err(format!("still {what} after {MAX_SETTLE_SECONDS} seconds"));
+                }
+                by = self.frame;
                 continue;
             }
-            if !is_waiting {
-                if untrack(app_state) == AppState::Active && settled::tell() {
-                    continue;
+            by = 0.0;
+            let is_waiting = background::is_any_pending() || is_any_decoding();
+            if !task::is_any_ready() {
+                if !is_waiting {
+                    if untrack(app_state) == AppState::Active && settled::tell() {
+                        continue;
+                    }
+                    gestures::end_streak();
+                    return Ok(());
                 }
-                return gestures::end_streak();
+                std::thread::sleep(Duration::from_millis(1));
             }
-            let waited = began.elapsed().as_secs_f64();
-            assert!(
-                waited < MAX_SETTLE_SECONDS,
-                "still at work after {MAX_SETTLE_SECONDS} seconds"
-            );
-            std::thread::sleep(Duration::from_millis(1));
+            if began.elapsed().as_secs_f64() >= MAX_SETTLE_SECONDS {
+                return Err(format!("still at work after {MAX_SETTLE_SECONDS} seconds"));
+            }
         }
     }
 
@@ -381,6 +391,24 @@ mod tests {
         app.settle();
         assert_eq!(answer.get(), Some(7));
         thread.join().expect("the other thread");
+    }
+
+    #[test]
+    fn the_work_of_other_threads_takes_no_time_of_the_app() {
+        let (is_late, answer) = (signal(false), signal(0));
+        let mut app = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        after(Duration::from_millis(500), move || is_late.set(true));
+        crate::spawn(async move {
+            for _ in 0..3 {
+                let slow = || std::thread::sleep(Duration::from_millis(50));
+                crate::background(slow).await;
+                answer.update(|answer| *answer += 1);
+            }
+        });
+        let before = app.clock;
+        app.settle();
+        assert_eq!((answer.get(), is_late.get()), (3, false));
+        assert!(app.clock - before < 2.0 * FRAME_SECONDS, "{}", app.clock);
     }
 
     #[test]

@@ -57,6 +57,10 @@ impl<T> Screens<T> {
         self.entries.iter()
     }
 
+    pub(super) fn at(&self, number: usize) -> &Entry<T> {
+        &self.entries[number]
+    }
+
     pub(super) fn top(&self, depth: usize) -> Option<u32> {
         self.entries.get(depth - 1).map(|entry| entry.id)
     }

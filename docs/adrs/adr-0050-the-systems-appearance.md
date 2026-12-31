@@ -1,8 +1,8 @@
 # ADR-0050: The system's appearance
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-26
-**Version:** 1.2
+**Date:** 2026-12-21, amended 2026-12-26 and 2026-12-31
+**Version:** 1.3, the bars of Android 11
 
 ---
 
@@ -38,7 +38,9 @@ so the elements, the window behind them and what the system shows over them chan
 gets it as the style of the window, macOS as the appearance of the application, and Android in the
 theme of the activity and the icons of the bars, which already followed the view. The app says it
 again each time that it starts. The keyboard of Android is an app of its own, and follows the system
-only.
+only. Android 11 keeps dark icons as long as the theme with which the app starts asks for them, whatever
+the window says later. So what the theme asked for is taken back there (version 1.3): the clock of a
+dark app was dark on dark in a light system.
 
 **A text with no color can always be read** (version 1.2). It is black or white, by what is behind
 the app in the appearance of now, or `Config::text_color` and `dark_text_color`. So are icons, and

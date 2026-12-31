@@ -188,7 +188,8 @@ def parts_of(changes, files, crates):
     yield "source"
     if is_seen(changes, crates, "linux"):
         yield "lint-linux"
-    if any(file.endswith(".java") or file == "scripts/check_java.sh" for file in files):
+    of_java = ("scripts/check_java.sh", "scripts/android_versions.py")
+    if any(file.endswith(".java") or file in of_java for file in files):
         yield "java"
     if is_seen(changes, crates, "android"):
         yield "lint-android"

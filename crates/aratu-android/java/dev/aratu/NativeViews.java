@@ -1,6 +1,7 @@
 package dev.aratu;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -19,6 +20,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener;
 import android.widget.FrameLayout;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -96,7 +98,7 @@ final class NativeViews {
     }
 
     void add(int number, long serial, View view, int colorUnder) {
-        NativeViewHost host = new NativeViewHost(this, serial, view);
+        NativeViewHost host = new NativeViewHost(this, number, serial, view);
         host.setSurroundings(colorUnder, 0);
         closeAfterItsLastFrame(hosts.put(number, host));
         place(placements);
@@ -107,7 +109,7 @@ final class NativeViews {
     }
 
     void removeAll() {
-        for (Integer number : List.copyOf(hosts.keySet())) {
+        for (Integer number : new ArrayList<>(hosts.keySet())) {
             remove(number);
         }
     }
@@ -194,6 +196,7 @@ final class NativeViews {
     }
 
     // An assistive technology cannot see what is outside of the touchable region.
+    @TargetApi(Build.VERSION_CODES.S)
     private boolean hasAssistiveTechnology() {
         List<AccessibilityServiceInfo> services = accessibility.getEnabledAccessibilityServiceList(
                 AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
@@ -249,6 +252,12 @@ final class NativeViews {
     void onAppVisibilityChanged(boolean isVisible) {
         for (NativeViewHost host : hosts.values()) {
             host.root.dispatchWindowVisibilityChanged(isVisible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    void tellField() {
+        for (NativeViewHost host : hosts.values()) {
+            host.tellField();
         }
     }
 

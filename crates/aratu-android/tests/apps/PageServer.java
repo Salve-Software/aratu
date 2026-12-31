@@ -23,7 +23,7 @@ final class PageServer implements AutoCloseable {
     final List<String> asked = new CopyOnWriteArrayList<>();
     volatile int visits;
     private final ServerSocket socket;
-    private int visitors;
+    volatile int visitors;
 
     PageServer() throws IOException {
         socket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));

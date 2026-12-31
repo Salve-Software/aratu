@@ -222,6 +222,39 @@ fn what_is_in_sight_stays_there_when_rows_come_or_go_above_it() {
 }
 
 #[test]
+fn what_is_in_sight_stays_there_when_thousands_of_rows_come_above_it() {
+    let items = signal((1..=1_000).collect::<Vec<u32>>());
+    let position = signal(0.0);
+    let mut scene = open(tiles(items).fill().position(position));
+    position.set(2_020.0);
+    flush(&mut scene);
+    let seen = drawn(&scene);
+    items.update(|items| drop(items.splice(0..0, 5_000..8_000)));
+    flush(&mut scene);
+    assert_eq!((drawn(&scene), position.get()), (seen, 152_020.0));
+}
+
+#[test]
+fn a_list_with_other_items_is_not_searched_to_its_end() {
+    let asked = Rc::new(Cell::new(0));
+    let (items, count) = (signal(0), 100_000);
+    let keys = {
+        let asked = Rc::clone(&asked);
+        move |index: usize| {
+            asked.set(asked.get() + 1);
+            items.get() + index
+        }
+    };
+    let row = |_| row().background(Rgba::BLACK);
+    let list = list(move || count, TALL, row).keys(keys).fill();
+    let mut scene = open(list);
+    asked.set(0);
+    items.set(1_000_000);
+    flush(&mut scene);
+    assert!(asked.get() < 700, "{} keys", asked.get());
+}
+
+#[test]
 fn a_row_that_is_leaving_stays_in_place_when_others_come_above_it() {
     let items = signal((1..=1_000).collect::<Vec<u32>>());
     let position = signal(0.0);

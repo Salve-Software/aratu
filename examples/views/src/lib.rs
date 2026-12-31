@@ -39,6 +39,7 @@ fn app() -> Element {
         .child(web_page("A page that fits", &paragraphs(1)))
         .child(web_page("A longer page", &paragraphs(LINES_OF_LONG_PAGE)))
         .child(output())
+        .child(name())
         .children((1..=ROWS).map(|row| body(format!("Row {row}")).height(40.0)))
         .into()
 }
@@ -51,6 +52,11 @@ fn volume() -> Element {
 fn output() -> Element {
     let menu = native(platform::menu(&["Speaker", "Headphones", "Television"])).height(48.0);
     card().child(heading("Output")).child(menu)
+}
+
+fn name() -> Element {
+    let field = native(platform::field("Name of the room")).height(48.0);
+    card().child(heading("Name")).child(field)
 }
 
 fn greeting() -> Element {

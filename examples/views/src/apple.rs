@@ -42,6 +42,24 @@ pub(crate) fn label(text: &'static str) -> NativeView {
     })
 }
 
+pub(crate) fn field(hint: &'static str) -> NativeView {
+    NativeView::new(move |_| {
+        let hint = NSString::from_str(hint);
+        // SAFETY: both are views with a hint, made on the main thread.
+        unsafe {
+            if cfg!(target_os = "ios") {
+                let field: Retained<AnyObject> = msg_send![class!(UITextField), new];
+                let _: () = msg_send![&*field, setPlaceholder: &*hint];
+                field
+            } else {
+                let field: Retained<AnyObject> = msg_send![class!(NSTextField), new];
+                let _: () = msg_send![&*field, setPlaceholderString: &*hint];
+                field
+            }
+        }
+    })
+}
+
 #[cfg(target_os = "ios")]
 pub(crate) fn menu(options: &'static [&'static str]) -> NativeView {
     const SYSTEM_BUTTON: isize = 1;

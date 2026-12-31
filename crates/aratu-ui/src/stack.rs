@@ -128,6 +128,16 @@ impl<T: 'static> Stack<T> {
         self.depth.get()
     }
 
+    /// Returns the current screen, the one on top. Reactive.
+    pub fn current(self) -> T
+    where
+        T: Clone,
+    {
+        let depth = self.depth.get();
+        self.screens
+            .with(|screens| screens.at(depth - 1).screen.clone())
+    }
+
     /// Opens a screen on top of the current one, with an animation.
     pub fn push(self, screen: T) {
         text_input::leave_field();

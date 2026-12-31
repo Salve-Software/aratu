@@ -14,8 +14,8 @@ use aratu_shell::{Appearance, BackEdge, BackPreview, Config};
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{environment, flush, gestures};
 use crate::{
-    Element, Headless, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved,
-    signal, stack, text,
+    Element, Headless, Rgba, Signal, Stack, animation, column, effect, memo, mount, on_cleanup,
+    row, saved, signal, stack, text,
 };
 
 const WIDTH: f32 = 400.0;
@@ -440,6 +440,60 @@ fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     nav.pop();
     settle(&mut scene);
     assert!(take_requests().shows_another_screen, "the one below");
+}
+
+#[test]
+fn what_depends_on_the_current_screen_follows_the_one_on_top() {
+    let nav = Stack::new(0);
+    let read = Rc::new(RefCell::new(Vec::new()));
+    let told = Rc::clone(&read);
+    let current = memo(move || nav.current());
+    effect(move || told.borrow_mut().push(current.get()));
+    let mut scene = start(nav);
+    nav.push(1);
+    nav.push(2);
+    settle(&mut scene);
+    nav.pop();
+    assert_eq!(nav.current(), 1, "though the other one still leaves");
+    settle(&mut scene);
+    nav.set([0, 3]);
+    settle(&mut scene);
+    nav.pop_to_root();
+    settle(&mut scene);
+    assert_eq!(*read.borrow(), [0, 1, 2, 1, 3, 0]);
+}
+
+#[test]
+fn a_tap_waits_for_what_comes_in_with_its_screen() {
+    let nav = Stack::new(0);
+    let is_saved = signal(false);
+    let mut app = Headless::new(WIDTH, 800.0, 1.0, move || {
+        stack(nav, move |number| {
+            let button = row().size(120.0, 60.0);
+            let button = match number {
+                0 => button.child(text("New")).on_tap(move || nav.push(1)),
+                _ => button
+                    .child(text("Save"))
+                    .on_tap(move || is_saved.set(true)),
+            };
+            screen(number).child(button)
+        })
+    });
+    app.tap("New");
+    app.tap("Save");
+    assert!(is_saved.get());
+}
+
+#[test]
+#[should_panic(expected = "beside the screen")]
+fn a_tap_beside_the_screen_is_told() {
+    let far = || {
+        row()
+            .fill()
+            .child(row().width(500.0).shrink(0.0))
+            .child(text("Far").on_tap(|| {}))
+    };
+    Headless::new(WIDTH, 800.0, 1.0, far).tap("Far");
 }
 
 #[test]

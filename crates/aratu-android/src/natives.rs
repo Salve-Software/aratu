@@ -38,7 +38,7 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 40] = [
+const NATIVES: [NativeMethod; 41] = [
     native_method! { static fn take_turn(app: jlong) },
     native_method! { static fn share_a_thread() -> jboolean },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
@@ -60,8 +60,12 @@ const NATIVES: [NativeMethod; 40] = [
         )
     },
     native_method! { fn memory_low() },
-    native_method! { fn surface_created(surface: android.view.Surface) },
-    native_method! { fn surface_changed(surface: android.view.Surface) },
+    native_method! {
+        fn surface_created(surface: android.view.Surface, parent: android.view.Surface)
+    },
+    native_method! {
+        fn surface_changed(surface: android.view.Surface, parent: android.view.Surface)
+    },
     native_method! { fn surface_redraw_needed() },
     native_method! { fn surface_destroyed() },
     native_method! {
@@ -115,6 +119,9 @@ const NATIVES: [NativeMethod; 40] = [
     native_method! { fn accessibility_action(id: jint, action: jint, text: JString) },
     native_method! { fn focus_ring_changed(id: jint, color: jint, width: jint) },
     native_method! { fn native_view_drawn(serial: jlong) },
+    native_method! {
+        fn native_field_shown(view: jint, left: jint, top: jint, right: jint, bottom: jint)
+    },
     native_method! {
         fn touch_returned(action: jint, finger: jint, time_millis: jlong, x: jfloat, y: jfloat)
     },
@@ -291,19 +298,21 @@ fn surface_created<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
     surface: JObject<'local>,
+    parent: JObject<'local>,
 ) -> Result<()> {
-    surface_changed(env, app, surface)
+    surface_changed(env, app, surface, parent)
 }
 
 fn surface_changed<'local>(
     env: &mut Env<'local>,
     app: JObject<'local>,
     surface: JObject<'local>,
+    parent: JObject<'local>,
 ) -> Result<()> {
     let Some(inbox) = inbox_of(env, &app)? else {
         return Ok(());
     };
-    let Some(window) = Window::from_surface(env, &surface) else {
+    let Some(window) = Window::from_surfaces(env, &surface, &parent) else {
         return Ok(());
     };
     if inbox.has_window(&window) {
@@ -496,6 +505,20 @@ fn native_view_drawn<'local>(
     serial: jlong,
 ) -> Result<()> {
     tell(env, &app, Event::NativeViewDrawn { serial })
+}
+
+fn native_field_shown<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    view: jint,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) -> Result<()> {
+    let sides = [left, top, right, bottom];
+    let view = view.unsigned_abs();
+    tell(env, &app, Event::NativeFieldShown { view, sides })
 }
 
 /// Runs the app of an activity on this thread, for `on_run!`. Both pointers are those that Java

@@ -10,6 +10,7 @@ mod background;
 mod bars;
 pub mod canvas;
 mod clock;
+mod clocks;
 mod curve;
 mod date;
 mod editing;
@@ -128,6 +129,8 @@ pub use element::props::{Fixed, FromSignal, IntoProp, IntoState, IntoText, React
 #[doc(hidden)]
 #[expect(deprecated, reason = "the notes are for who takes them by these names")]
 pub use element::signposts::{Color, ColorScheme, color_scheme};
+#[doc(hidden)]
+pub use element::source::is_of_app;
 pub use element::texts::{icon, text};
 pub use element::words::Words;
 pub use element::{Element, column, row};
@@ -239,7 +242,9 @@ pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 #[doc(hidden)]
-pub use unseen::{is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by, works_unseen};
+pub use unseen::{
+    do_before_opening, is_open, is_unseen, run_unseen, turn_of_unseen, wake_unseen_by, works_unseen,
+};
 pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};

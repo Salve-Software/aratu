@@ -1,7 +1,7 @@
 use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
-    let selected = signal(0);
+    let selected = saved("tab", 0);
     let screen = |text: &'static str| move || column().fill().center().child(body(text));
     let tabs = tab_view(selected)
         .tab(icons::LIST, "Notes", screen("The notes"))

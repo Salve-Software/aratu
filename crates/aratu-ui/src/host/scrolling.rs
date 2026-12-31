@@ -177,10 +177,12 @@ impl Host {
     }
 }
 
-pub(super) fn publish_signals() -> bool {
+pub(super) fn publish_signals(is_placed: bool) -> bool {
     let (moved, pulled, sizes, mut told, has_rare_news) = with(|host| {
         let mut told = host.changed_focus_signals();
-        host.push_edges_near(&mut told);
+        if is_placed {
+            host.push_edges_near(&mut told);
+        }
         let (moved, sizes) = (host.changed_positions(), host.changed_sizes());
         let has_rare_news = host.fields.has_news() || host.pictures.has_news();
         (moved, host.changed_pulls(), sizes, told, has_rare_news)

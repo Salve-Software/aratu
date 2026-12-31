@@ -76,6 +76,24 @@ fn the_end_is_far_again_once_rows_come() {
 }
 
 #[test]
+fn what_loads_rows_as_the_end_comes_near_loads_no_more_than_it_needs() {
+    let (count, position, is_near) = (signal(40), signal(0.0), signal(false));
+    effect(move || {
+        if is_near.get() {
+            count.update(|count| *count += 40);
+        }
+    });
+    let list = rows(count).position(position).near_end(800.0, is_near);
+    let mut scene = open(list);
+    assert_eq!(count.get(), 40, "it opens far from its end");
+    for shown in [40, 80, 120] {
+        position.set(f64::from(TALL) * shown as f64 - 400.0);
+        flush(&mut scene);
+        assert_eq!((count.get(), is_near.get()), (shown + 40, false));
+    }
+}
+
+#[test]
 fn a_glide_wakes_the_app_as_it_passes_and_not_before() {
     let (position, is_near) = (signal(0.0), signal(false));
     let content = (0..200).map(|_| row().height(TALL).shrink(0.0).background(Rgba::BLACK));

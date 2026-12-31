@@ -92,6 +92,7 @@ static void runTests(void) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         slider().value = 0.5;
     });
+    usleep(200000);
     dragFrom(volume, DRAGGED, 0, STILL);
     expect(@"a drag along a slider moves it", onMain(^CGFloat { return slider().value; }), 0.7, 0.9);
     expect(@"and not the list", listPosition() - place, 0, 0);

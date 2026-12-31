@@ -30,6 +30,7 @@ const FIXED_SIZE: usize = 0;
 #[cfg(target_os = "ios")]
 pub(crate) mod system {
     use objc2::class;
+    use objc2_foundation::NSArray;
 
     use super::{
         AnyObject, CGPoint, CGRect, CGSize, MainThreadMarker, Message, RawWindowHandle, Retained,
@@ -57,6 +58,24 @@ pub(crate) mod system {
         // SAFETY: as above.
         let _: () = unsafe { msg_send![view, setBounds: part] };
         layer_of(view).setPosition(part.origin);
+    }
+
+    pub(super) fn first_responder_in(view: &View) -> Option<Retained<View>> {
+        // SAFETY: `UIView` has both, and its subviews are views.
+        let (is_first, inside): (bool, Retained<NSArray<View>>) =
+            unsafe { (msg_send![view, isFirstResponder], msg_send![view, subviews]) };
+        if is_first {
+            return Some(view.retain());
+        }
+        inside.iter().find_map(|view| first_responder_in(&view))
+    }
+
+    pub(super) fn place_in(of: &View, around: &View) -> CGRect {
+        // SAFETY: `UIView` has both, and the two are in one window.
+        unsafe {
+            let own: CGRect = msg_send![of, bounds];
+            msg_send![of, convertRect: own, toView: around]
+        }
     }
 
     pub(super) fn window_view(window: RawWindowHandle) -> Option<Retained<View>> {
@@ -535,6 +554,24 @@ impl SceneView {
         if tracked || is_moved {
             mount.cut_corners(layer, scale, self.main);
         }
+    }
+
+    /// Returns the number of the native view that has the keyboard, and where in it somebody writes.
+    #[cfg(target_os = "ios")]
+    pub fn native_field(&self) -> Option<(u32, [f32; 4])> {
+        let mounts = self.mounts.borrow();
+        mounts.iter().find_map(|(number, mount)| {
+            let field = system::first_responder_in(&mount.holder)?;
+            let CGRect { origin, size } = system::place_in(&field, &mount.holder);
+            let whole = bounds_of(&mount.holder).size;
+            let within = |from: f64, length: f64, whole: f64| {
+                let [start, end] = [from, from + length].map(|side| side.clamp(0.0, whole));
+                [start, end - start].map(|side| side as f32)
+            };
+            let [x, width] = within(origin.x, size.width, whole.width);
+            let [y, height] = within(origin.y, size.height, whole.height);
+            Some((*number, [x, y, width, height]))
+        })
     }
 
     /// Returns the native view with this number, for hit testing.

@@ -9,19 +9,39 @@ use raw_window_handle::{
 use crate::activity::{load_class, with_activity};
 
 /// The surface of the window of an activity.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Window(NativeWindow);
+#[derive(Clone, Debug)]
+pub struct Window {
+    surface: NativeWindow,
+    parent_of_others: Option<NativeWindow>,
+}
+
+impl PartialEq for Window {
+    fn eq(&self, other: &Self) -> bool {
+        self.surface == other.surface
+    }
+}
+
+impl Eq for Window {}
+
+fn native_window(env: &Env, surface: &JObject) -> Option<NativeWindow> {
+    if surface.is_null() {
+        return None;
+    }
+    // SAFETY: the environment is the one of this thread, and Java gives a `Surface`.
+    unsafe { NativeWindow::from_surface(env.get_raw().cast(), surface.as_raw()) }
+}
 
 impl Window {
-    pub(crate) fn from_surface(env: &Env, surface: &JObject) -> Option<Self> {
-        // SAFETY: the environment is the one of this thread, and Java gives a `Surface`.
-        let window = unsafe { NativeWindow::from_surface(env.get_raw().cast(), surface.as_raw()) };
-        window.map(Self)
+    pub(crate) fn from_surfaces(env: &Env, surface: &JObject, parent: &JObject) -> Option<Self> {
+        Some(Self {
+            surface: native_window(env, surface)?,
+            parent_of_others: native_window(env, parent),
+        })
     }
 
     /// Returns the width and the height in pixels.
     pub fn size(&self) -> [u32; 2] {
-        [self.0.width(), self.0.height()].map(|side| side.max(0).unsigned_abs())
+        [self.surface.width(), self.surface.height()].map(|side| side.max(0).unsigned_abs())
     }
 
     /// Gives the window a buffer with nothing in it, and leaves it free for others to draw in. One
@@ -29,7 +49,7 @@ impl Window {
     pub fn show_blank(&self) -> bool {
         let shown = with_activity(|env, activity| {
             let copy = self.copy(env, activity)?;
-            let is_shown = Self::from_surface(env, &copy).is_some_and(|copy| draw_blank(&copy.0));
+            let is_shown = native_window(env, &copy).is_some_and(|copy| draw_blank(&copy));
             env.call_method(&copy, jni_str!("release"), jni_sig!("()V"), &[])?;
             Ok(is_shown)
         });
@@ -44,7 +64,7 @@ impl Window {
     ) -> jni::errors::Result<JObject<'local>> {
         // SAFETY: the environment is the one of this thread, and gets a new local reference.
         let surface = unsafe {
-            let raw = self.0.to_surface(env.get_raw().cast());
+            let raw = self.surface.to_surface(env.get_raw().cast());
             JObject::from_raw(env, raw)
         };
         let class = load_class(env, activity, jni_str!("dev.aratu.SurfaceCopy"))?;
@@ -57,14 +77,15 @@ impl Window {
         .l()
     }
 
-    pub(crate) fn raw(&self) -> *mut ndk_sys::ANativeWindow {
-        self.0.ptr().as_ptr()
+    pub(crate) fn raw_parent_of_others(&self) -> *mut ndk_sys::ANativeWindow {
+        let parent = self.parent_of_others.as_ref().unwrap_or(&self.surface);
+        parent.ptr().as_ptr()
     }
 
     /// Asks the display for this many frames a second. With 0 the system chooses.
     pub fn set_frame_rate(&self, rate: f32) {
         let kind = FrameRateCompatibility::Default;
-        let _ = self.0.set_frame_rate(rate, kind);
+        let _ = self.surface.set_frame_rate(rate, kind);
     }
 }
 
@@ -78,7 +99,7 @@ fn draw_blank(window: &NativeWindow) -> bool {
 
 impl HasWindowHandle for Window {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        self.0.window_handle()
+        self.surface.window_handle()
     }
 }
 

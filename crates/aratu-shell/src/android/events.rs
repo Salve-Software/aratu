@@ -113,6 +113,12 @@ impl<A: App> Runner<A> {
                 self.painter.view_drawn(serial);
                 None
             }
+            Event::NativeFieldShown { view, sides } => {
+                let scale = self.scale();
+                let [left, top, right, bottom] = sides.map(|side| side as f32 / scale);
+                let frame = [left, top, right - left, bottom - top];
+                Some(Input::NativeField { view, frame })
+            }
             Event::TouchReturned(touch) => {
                 self.take_returned_touch(touch);
                 None

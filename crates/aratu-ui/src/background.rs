@@ -18,6 +18,7 @@ use crate::headless::device::{self, Folder};
 use crate::host::{environment, labels};
 use crate::language::{self, Languages, user};
 use crate::listen::{Reply, ask_outside};
+use crate::locale::{self, ClockOfTest};
 use crate::system::{self, DoesAs};
 use crate::tape;
 use crate::tape::at_work::{self, AtWork};
@@ -43,6 +44,7 @@ struct OfApp {
     font: Option<&'static FontFamily>,
     languages: Languages,
     locale: Option<Locale>,
+    clock: Option<ClockOfTest>,
     does_as: DoesAs,
     folder: Option<Folder>,
     tape: Option<AtWork>,
@@ -54,6 +56,7 @@ impl OfApp {
             font: environment::font_of_app(),
             languages: language::of_app(),
             locale: user::locale_of_test(),
+            clock: locale::clock_for_work(),
             does_as: system::of_app(),
             folder: device::folder_of_app(),
             tape: at_work::for_work(door),
@@ -69,6 +72,7 @@ impl OfApp {
         system::set_for_work(self.does_as);
         environment::set_font_of_work(self.font);
         user::set_for_work(self.locale);
+        locale::set_clock_for_work(self.clock);
         language::set_for_work(self.languages);
     }
 }
@@ -195,6 +199,10 @@ where
     ask_outside(name, |sender| POOL.begin(move || sender.send(work())))
 }
 
+pub(crate) fn begin(work: impl FnOnce() + Send + 'static) {
+    POOL.begin(work);
+}
+
 /// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {
@@ -259,6 +267,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::{Date, Headless, Moment, Time, local_time, signal, spawn, text, time_zone};
 
     fn wait_until(what: impl Fn() -> bool) {
         let began = Instant::now();
@@ -282,6 +291,20 @@ mod tests {
 
         assert_eq!(BEGUN.load(Ordering::Relaxed), 1);
         drop((first, kept));
+    }
+
+    #[test]
+    fn work_has_the_time_of_its_app() {
+        let told = signal(None);
+        let mut app = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        app.set_time_zone("America/Sao_Paulo", -3.0);
+        let (day, time) = (Date::new(2026, 5, 4), Time::new(22, 30));
+        app.set_local_time(day.expect("a day"), time.expect("a time"));
+        app.advance(0.5);
+        let clocks = || (Moment::now(), local_time(), time_zone());
+        spawn(async move { told.set(Some(background(clocks).await)) });
+        app.settle();
+        assert_eq!(told.get(), Some(clocks()));
     }
 
     #[test]

@@ -34,7 +34,9 @@ be over another, and the layout had placed it, where it was before.
 - **What is put away with opacity 0 stays where it is until it shows** (`host/panes/hidden.rs`). It
   is not carried along and has no path in a plan of the compositor. All in it is placed as it shows.
   What others go by stays exact meanwhile: shared elements, the field that is written in, and
-  `ElementRef::frame`, which works it out as it is asked for.
+  `ElementRef::frame`, which works it out as it is asked for. A plan of the compositor counts only
+  the hidden shared elements that a flight sets off from: the others are placed again as the app
+  wakes at its end, so that a screen with photos in every tab is played as one without them.
 - **A page remembers how far it reached** when it was last sorted among the others, and is sorted
   again once it reaches elsewhere (`host/floats.rs`).
 - **A scroll element is asked for its position, its edges and its rows only if it has any** to tell.

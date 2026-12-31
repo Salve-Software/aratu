@@ -13,6 +13,7 @@ use aratu_scene::{LayerId, Placement, Rect, Scene, ShapeTracks, Track};
 
 use super::bindings::{DRAWS, Pose, only_paints};
 use super::culling::{overlap, thrice};
+use super::flights::Origin;
 use super::flush::flush;
 use super::glide::Glide;
 use super::less_motion::is_asked;
@@ -135,7 +136,8 @@ impl Host {
     }
 
     // What is hidden all the way has no path. It is placed once it shows. What flies out of a hidden
-    // screen is seen.
+    // screen is seen, and so is what it flies from. Other shared elements that are kept exact while
+    // hidden are placed again as the app wakes at the end, and are no part of the plan.
     fn moving_paths(&mut self, scene: &mut Scene, moved: &[usize]) -> Option<Vec<PanePath>> {
         let mut is_moving = vec![false; self.panes.all.len()];
         for pane in moved {
@@ -143,12 +145,13 @@ impl Host {
             is_moving[*pane] = true;
         }
         self.place_needed_while_hidden();
+        let is_origin = self.origins_of_flights();
         let mut is_hidden = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
         for &pane in &self.panes.order {
             let (around, is_moved) = (self.panes[pane].parent, is_moving[pane]);
             let hides = self.panes[pane].shown_opacity() == 0.0 && !is_moved;
-            let is_seen = || self.panes.marks.is_needed(pane) || self.is_in_flight(pane);
+            let is_seen = || is_origin[pane] || self.is_in_flight(pane);
             is_hidden[pane] = (hides || is_hidden[around]) && !is_seen();
             is_moving[pane] = (is_moved || is_moving[around]) && !is_hidden[pane];
             if is_moving[pane] {
@@ -165,6 +168,25 @@ impl Host {
         let is_drawn = |path: &&PanePath| self.panes[path.pane].layers.first.is_some();
         let drawn = paths.iter().filter(is_drawn).count();
         (drawn <= MAX_BAKED_PANES).then_some(paths)
+    }
+
+    // The hidden panes that a flight sets off from, and those around them that are hidden too.
+    fn origins_of_flights(&self) -> Vec<bool> {
+        let mut is_origin = vec![false; self.panes.all.len()];
+        for pane in &self.panes.all {
+            let Some(Origin::Element(node)) = pane.flight.as_ref().map(|flight| flight.from) else {
+                continue;
+            };
+            let mut at = self.panes.moved.get(node);
+            while let Some(pane) = at.filter(|pane| *pane != 0 && !is_origin[*pane]) {
+                if !self.panes.marks.is_needed(pane) {
+                    break;
+                }
+                is_origin[pane] = true;
+                at = Some(self.panes[pane].parent);
+            }
+        }
+        is_origin
     }
 
     fn have_thumbs(&self, paths: &[PanePath]) -> bool {

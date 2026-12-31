@@ -17,21 +17,37 @@ fn widget<'a>(
     env.new_object(class, jni_sig!("(Landroid/content/Context;)V"), &context)
 }
 
+fn widget_with<'a>(
+    env: &mut Env<'a>,
+    class: &JNIStr,
+    activity: &JObject<'a>,
+    setter: &JNIStr,
+    text: &str,
+) -> errors::Result<JObject<'a>> {
+    let made = widget(env, class, activity)?;
+    let text = env.new_string(text)?;
+    let signature = jni_sig!("(Ljava/lang/CharSequence;)V");
+    env.call_method(&made, setter, signature, &[JValue::Object(&text)])?;
+    Ok(made)
+}
+
 pub(crate) fn slider() -> NativeView {
     NativeView::new(|env, activity| widget(env, jni_str!("android/widget/SeekBar"), activity))
 }
 
 pub(crate) fn label(text: &'static str) -> NativeView {
     NativeView::new(move |env, activity| {
-        let label = widget(env, jni_str!("android/widget/TextView"), activity)?;
-        let text = env.new_string(text)?;
-        env.call_method(
-            &label,
-            jni_str!("setText"),
-            jni_sig!("(Ljava/lang/CharSequence;)V"),
-            &[JValue::Object(&text)],
-        )?;
-        Ok(label)
+        let class = jni_str!("android/widget/TextView");
+        widget_with(env, class, activity, jni_str!("setText"), text)
+    })
+}
+
+pub(crate) fn field(hint: &'static str) -> NativeView {
+    NativeView::new(move |env, activity| {
+        let class = jni_str!("android/widget/EditText");
+        let field = widget_with(env, class, activity, jni_str!("setHint"), hint)?;
+        env.call_method(&field, jni_str!("setSingleLine"), jni_sig!("()V"), &[])?;
+        Ok(field)
     })
 }
 

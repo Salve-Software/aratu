@@ -177,7 +177,7 @@ The goals beyond the phases:
 
 - [x] Render thread separate from the UI thread, on Android (ADR-0037)
 - [x] The scene told to it by messages, with no call to the driver from the app's thread (ADR-0057)
-- [ ] The same on the Metal path
+- [x] Whether the Metal path needs one too: no, as no screen of an app goes there (ADR-0009, version 2.4)
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
 - [x] Scale and rotation of a subtree through its layers' transform, also by axis (ADR-0028)
@@ -191,7 +191,7 @@ The goals beyond the phases:
 - [x] The same tracks played by a render thread on Android (ADR-0037)
 - [x] The same for elements changed by hand, and animations that can be held and that tell their end
   (ADR-0107)
-- [ ] And on the Metal path
+- [x] And on the Metal path: not needed, for the same reason
 - [ ] Layout and shaping on workers
 
 ## Phase 6 — Startup from a ready-made frame
@@ -229,7 +229,8 @@ The goals beyond the phases:
   can begin (ADR-0084)
 - [ ] The same on Android 11 and 12, which tell the deadline of a frame in another way
 - [x] Drags whose frames begin as late as they can, too, and still move in every refresh (ADR-0084)
-- [ ] A list that is dragged placed by the render thread, also while the app is busy
+- [x] Whether a list that is dragged needs another thread than that of the app: no, as nothing keeps it for as long
+  as a frame of 120 Hz in seven small apps that are used, but what an app does there for longer by itself (#60)
 - [x] Boxes that let touches through to what is under them (ADR-0108)
 - [x] The way of a finger one refresh ahead, for apps that ask for it (ADR-0131)
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
@@ -318,6 +319,7 @@ The goals beyond the phases:
 - [ ] App state kept when the framework or the manifest changes, as in a reload
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
+- [x] An error of Aratu itself, reported from the terminal of whoever meets it (ADR-0170)
 - [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
   sheets, dialogs, menus, badges, toasts, empty pages, and 74 icons
 - [x] A gallery with every component beside its code (`examples/components`)
@@ -424,6 +426,7 @@ The goals beyond the phases:
   system are called (`PrivacyInfo.xcprivacy`)
 - [x] Reports of crashes with the names of functions, although the app has no symbols
   (`aratu symbolicate`, ADR-0072)
+- [x] What broke an app, told to its next start, also if it breaks as it opens (`on_crash`, ADR-0171)
 - [ ] One app on TestFlight and on the internal testing of Google Play, used by 10 to 20 people for
   some weeks
 
@@ -473,9 +476,14 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
 - [x] What agents stumble over is made right in the framework: fields that tell when they are left
   and go on to the next, errors that stay over the keyboard, lists that tell loading from empty, a
   field for a part of a value, icons
-- [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
-  Passes if a small model finishes each in ten minutes, without reading the sources. Two of four
-  pass: it takes 13.1 minutes for reminders with a calendar and 10.8 for a chat
+- [x] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation. A small
+  model finishes each of the four in less than ten minutes, by the median of its runs: a chat, which took 10.8 to
+  12.7, takes 7.0 to 8.6, and reminders with a calendar, which took 13.1, take 7.5, 8.2 and once 16.3
+- [x] The same app by the same models in React Native, Flutter and Compose, and what is wrong in it at the end
+  (`docs/benchmarks/2026-12-31-other-frameworks.md`)
+- [ ] And in SwiftUI, where nobody can go on to the next day: a simulator has the clock of the Mac
+- [x] From the session of an error to the proof that it is gone, with nobody touching a phone: a small model does it for
+  seven of seven (`docs/benchmarks/2026-12-31-recorded-errors.md`)
 - [x] A field for a number, with its range, and a `calendar` that shows something for each day, which
   took 45 to 150 lines by hand. Rows go to the edges of a `card` by themselves (ADR-0137)
 - [ ] The first build of a new project: 77 s on an M4 with a browser open, and it was 128

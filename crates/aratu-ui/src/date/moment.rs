@@ -24,7 +24,8 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Returns the moment that it is now. In a test it goes on with `advance`.
+    /// Returns the moment that it is now. In a test it goes on with `advance`, and `background` has the
+    /// one in which it was begun.
     pub fn now() -> Self {
         Self {
             millis: unix_millis(),
