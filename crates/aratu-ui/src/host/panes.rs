@@ -172,7 +172,8 @@ impl Pane {
     }
 
     pub(super) fn shown_opacity(&self) -> f32 {
-        if self.is_replaced { 0.0 } else { self.opacity }
+        let opacity = if self.is_replaced { 0.0 } else { self.opacity };
+        opacity.clamp(0.0, 1.0)
     }
 
     pub(super) fn placement(&self, [x, y]: [f32; 2]) -> Placement {
@@ -607,7 +608,6 @@ impl Host {
     }
 
     pub(super) fn set_opacity(&mut self, pane: usize, opacity: f32) {
-        let opacity = opacity.clamp(0.0, 1.0);
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
             self.place_again(pane);

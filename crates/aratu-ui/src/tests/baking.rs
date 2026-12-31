@@ -9,8 +9,8 @@ use crate::host::wishes::wishes;
 use crate::host::{baking, environment, flush, scrolling, testing};
 use crate::root::Root;
 use crate::{
-    AppState, Element, Headless, Rgba, Signal, Spring, Stack, Transition, animate, animation,
-    clock, column, mount, repeat, row, scroll, show, signal, spring, stack, text,
+    AppState, Element, Headless, Node, Rgba, Signal, Spring, Stack, Transition, animate, animation,
+    clock, column, element_ref, mount, repeat, row, scroll, show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -137,6 +137,51 @@ fn a_spring_that_fades_past_full_is_baked_as_a_layer_can_show_it() {
         shown.iter().all(|opacity| (0.0..=1.0).contains(opacity)),
         "{shown:?}"
     );
+}
+
+fn most_seen_on_its_way(card: Element, before: fn(Node), after: fn(Node)) -> f32 {
+    let away = signal(0.0_f32);
+    let (mut scene, around) = (Scene::new(), element_ref());
+    mount(
+        &mut scene,
+        column().fill().reference(around),
+        400.0,
+        800.0,
+        1.0,
+    );
+    let card = Node::new(card.size(100.0, 40.0).background(RED));
+    before(card);
+    around.node().expect("it is mounted").append(card);
+    flush(&mut scene);
+    after(card);
+    card.set_offset(move || [away.get(), 0.0]);
+    flush(&mut scene);
+    animate(away, 200.0, 0.5);
+    assert!(baking::bake(&mut scene));
+
+    let [(_, track)] = &tracks(&scene)[..] else {
+        panic!("one layer moves");
+    };
+    let seen = track.places().iter().map(|place| place.opacity);
+    seen.fold(0.0, f32::max)
+}
+
+#[test]
+fn an_opacity_past_full_moves_as_a_layer_can_show_it() {
+    let seen = most_seen_on_its_way(row().opacity(1.2), |_| {}, |_| {});
+    assert_eq!(seen, 1.0);
+}
+
+#[test]
+fn an_opacity_past_full_set_before_it_is_in_the_tree_moves_as_a_layer_can_show_it() {
+    let seen = most_seen_on_its_way(row(), |card| card.set_opacity(1.2), |_| {});
+    assert_eq!(seen, 1.0);
+}
+
+#[test]
+fn an_opacity_past_full_set_once_it_is_there_moves_as_a_layer_can_show_it() {
+    let seen = most_seen_on_its_way(row(), |_| {}, |card| card.set_opacity(1.2));
+    assert_eq!(seen, 1.0);
 }
 
 #[test]
