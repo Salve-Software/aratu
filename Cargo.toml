@@ -28,6 +28,7 @@ aratu-fonts = { path = "crates/aratu-fonts" }
 aratu-scene = { path = "crates/aratu-scene" }
 aratu-geo = { path = "crates/aratu-geo" }
 aratu-image = { path = "crates/aratu-image" }
+aratu-interpreter = { path = "crates/aratu-interpreter" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-location = { path = "crates/aratu-location" }
 aratu-lottie = { path = "crates/aratu-lottie" }
