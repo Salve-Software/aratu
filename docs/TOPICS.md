@@ -421,11 +421,11 @@ nobody else may see. Say this to who is asked, in the words of the app.
 
 ## canvas
 
-Points are counted from the top left corner. The function runs again when a signal that it reads
-changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
-itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
-of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to
-sign.
+Points are counted from the top left corner, and a place is a `Rect::new(x, y, width, height)`. The
+function runs again when a signal that it reads changes, and only what differs is painted. `clip`
+shows a part of a drawing, as of a line that draws itself. Letters grow as the user asks the system
+for, so `measure_text` tells the room for the words of an axis. `aratu docs chart` has a chart that a
+finger reads, and `aratu docs ink` a place to sign.
 
 ## images
 
@@ -629,9 +629,13 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `Notification::new("High tide").body("At 21:40").id("tide")` is shown with `show()`,
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
-is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+is closed and after the phone was started again. The same `id` takes the place of the one before, with
+all its days, so call it again when something changes, and `cancel("tide")` when it is deleted. In a test
+`answer_requests_with(Permission::Granted)`, of `system`, allows them, and `notified()` has them. What a
 server sends is in `push`.
+
+Android may be some minutes late. A clock or a calendar, and Google Play allows it to no other app, is on
+time with `permissions = ["android.permission.USE_EXACT_ALARM"]` under `[package.metadata.aratu.android]`.
 
 ## push
 
@@ -1035,9 +1039,13 @@ by side. Look at it, for what is only ugly no rule tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
-itself. `check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")`
-tells whether the `canvas` with that label has something in it. What is meant to be so is left out by its
-rule and its file:
+itself. An app that is empty at first shows more with something in it, in a second test:
+`explore(|| { persisted("habits", samples()); run() })`, as whoever asks first for a key says what it
+begins with.
+
+`check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")` tells
+whether the `canvas` with that label has something in it. What is meant to be so is left out by its rule
+and its file:
 
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();

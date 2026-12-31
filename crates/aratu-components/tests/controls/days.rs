@@ -1,7 +1,7 @@
 //! What a calendar shows for each day beside its number.
 
 use aratu_components::{Calendar, DayLook, calendar, calendar_view, theme};
-use aratu_ui::{Appearance, Date, Headless, Rgba, Role, column, safe_area, signal};
+use aratu_ui::{Appearance, Date, Headless, Rgba, Role, Time, column, one_of, safe_area, signal};
 
 use crate::ink::{bounds, contrast, frame, middle, pixel_at};
 use crate::phone::{Phone, SMALL, USUAL, enlarge, open};
@@ -102,6 +102,22 @@ fn a_calendar_that_only_shows_has_no_day_to_choose() {
     app.tap("Next month");
     app.settle();
     assert!(app.find("Saturday, February 28, 2026").is_some());
+}
+
+#[test]
+fn a_calendar_that_ends_today_goes_on_with_the_day() {
+    let looks = |_| DayLook::ring(0.5);
+    let mut app = open(USUAL, move || {
+        one_of(Date::today, move |today| {
+            calendar_view(looks).range(date(1, 1)..=today).into()
+        })
+    });
+    for today in [16, 17] {
+        app.set_local_time(date(1, today), Time::default());
+        app.settle();
+        let shown = [today, today + 1].map(|day| app.find(&name(day)).expect("the day").value);
+        assert_eq!(shown, ["50%", ""], "on the {today}th");
+    }
 }
 
 #[test]

@@ -87,7 +87,8 @@ impl Calendar {
         Self { days, month: None }
     }
 
-    /// Allows only the days of a range.
+    /// Allows only the days of a range. It is read once, so a calendar that ends today is made anew each day:
+    /// `one_of(Date::today, move |today| calendar_view(looks).range(first..=today).into())`.
     pub fn range(mut self, range: RangeInclusive<Date>) -> Self {
         self.days.range = range;
         self

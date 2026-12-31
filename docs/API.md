@@ -1092,11 +1092,11 @@ nobody else may see. Say this to who is asked, in the words of the app.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
-Points are counted from the top left corner. The function runs again when a signal that it reads
-changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
-itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
-of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to
-sign.
+Points are counted from the top left corner, and a place is a `Rect::new(x, y, width, height)`. The
+function runs again when a signal that it reads changes, and only what differs is painted. `clip`
+shows a part of a drawing, as of a line that draws itself. Letters grow as the user asks the system
+for, so `measure_text` tells the room for the words of an axis. `aratu docs chart` has a chart that a
+finger reads, and `aratu docs ink` a place to sign.
 
 - `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path or a text is painted with. A gradient goes over the box around it.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
@@ -1551,7 +1551,7 @@ or a `button`, has its padding.
 - `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
 - `calendar_view(looks: impl Fn(Date) -> DayLook) -> Calendar`: A month that only shows something for each day, such as how much was done on it: what `looks` returns, which is called again when a signal changes that it read. No day is chosen in it.
 - `struct Calendar`
-- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range. It is read once, so a calendar that ends today is made anew each day: `one_of(Date::today, move |today| calendar_view(looks).range(first..=today).into())`.
 - `.looks(looks: impl Fn(Date) -> DayLook)`: Shows more on each day of the range than its number, as `calendar_view` does: what is booked, what a day costs.
 - `.month(month: Signal<Date>)`: Binds the month that is shown to a signal of a day in it, both ways, as to load what it shows.
 - `struct DayLook`: What a day of a calendar shows beside its number. Its color is the accent of the theme, if it is given no other.
@@ -1563,7 +1563,7 @@ or a `button`, has its padding.
 - `.dot(color: Rgba)`: Adds a dot under the number, as for an event. Three are shown at most.
 - `.text(words: impl Words)`: Writes something short under the number, such as a price, in place of the dots.
 - `.disabled()`: Shows the day as one that is not to be had, such as one that is booked. It cannot be chosen.
-- `.label(label: impl Into<String>)`: Sets what a screen reader says after the date: "2 of 3 done". Without it that is the part of the ring and the text.
+- `.label(label: impl Into<String>)`: Sets what a screen reader says after the date, which a test finds as the `value` of the day: "2 of 3 done". Without it that is the part of the ring and the text.
 - `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
 - `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it, and a keyboard that it covered comes back. It can be anywhere in the tree, where it takes no space.
 - `struct Dialog`
@@ -1772,9 +1772,13 @@ Ask when the user sees why: `if request_permission().await.is_granted()`. Then
 `Notification::new("High tide").body("At 21:40").id("tide")` is shown with `show()`,
 `show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
 `show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
-is closed. The same `id` takes the place of the one before, so call it again when something changes,
-and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them. What a
+is closed and after the phone was started again. The same `id` takes the place of the one before, with
+all its days, so call it again when something changes, and `cancel("tide")` when it is deleted. In a test
+`answer_requests_with(Permission::Granted)`, of `system`, allows them, and `notified()` has them. What a
 server sends is in `push`.
+
+Android may be some minutes late. A clock or a calendar, and Google Play allows it to no other app, is on
+time with `permissions = ["android.permission.USE_EXACT_ALARM"]` under `[package.metadata.aratu.android]`.
 
 - `struct Notification`: A notification that is being described. Nothing happens until one of the `show` methods.
 - `Notification::new(title: impl Into<String>)`
@@ -2600,9 +2604,13 @@ by side. Look at it, for what is only ugly no rule tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
-itself. `check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")`
-tells whether the `canvas` with that label has something in it. What is meant to be so is left out by its
-rule and its file:
+itself. An app that is empty at first shows more with something in it, in a second test:
+`explore(|| { persisted("habits", samples()); run() })`, as whoever asks first for a key says what it
+begins with.
+
+`check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")` tells
+whether the `canvas` with that label has something in it. What is meant to be so is left out by its rule
+and its file:
 
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
