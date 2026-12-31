@@ -35,7 +35,7 @@ impl Random {
 
     // On whole pixels as often as not, or almost.
     fn side(&mut self, limit: u32) -> f32 {
-        let part = self.pick(&[0.0, 0.0, 0.0, 0.5, 0.31, 0.005, 0.995]);
+        let part = self.pick(&[0.0, 0.0, 0.0, 0.5, 0.31, 0.005, 0.985]);
         self.below(limit) as f32 + part
     }
 

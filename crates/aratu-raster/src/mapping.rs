@@ -7,7 +7,7 @@ use aratu_scene::{Placement, Rect};
 use crate::canvas::Area;
 
 const LEAST_VISIBLE_PART: f32 = 1.0 / 512.0;
-pub(crate) const WHOLE_PIXEL_SLACK: f32 = 0.02;
+pub(crate) const WHOLE_PIXEL_SLACK: f32 = 0.01;
 
 // A layer may be scaled by more across than down. Its corners, lines and blurs grow by the smaller of
 // both, as `points_per_pixel` has it, and `evened` lengths by what is left of the other.
