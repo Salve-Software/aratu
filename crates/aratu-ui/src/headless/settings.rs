@@ -9,7 +9,7 @@ use super::Headless;
 use crate::host::{access, environment, look_ahead};
 use crate::language::{self, user};
 use crate::net::network;
-use crate::{Date, Time, locale, place, today};
+use crate::{Date, Time, clocks, locale, today};
 
 thread_local! {
     static AT_FIRST: Cell<Preferences> = const { Cell::new(Preferences::NONE) };
@@ -50,8 +50,7 @@ impl Headless {
     /// `("America/Sao_Paulo", -3.0)`. It is in `UTC` at first.
     pub fn set_time_zone(&mut self, name: &str, hours: f32) {
         locale::set_time_zone_of_test(name, (hours * 3_600.0).round() as i32);
-        today::look_at_the_clock();
-        place::tell_if_it_is_another();
+        clocks::look_again();
         self.flush();
     }
 

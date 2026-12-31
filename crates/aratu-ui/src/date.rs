@@ -33,8 +33,8 @@ impl Date {
         is_day.then_some(Self { year, month, day })
     }
 
-    /// Returns the day on the clock of the user. Reactive: what reads it follows when another day
-    /// begins, at midnight or while nobody used the app.
+    /// Returns the day on the clock of the user. Reactive: what reads it follows when another day begins, at
+    /// midnight, while nobody used the app, or as the clock or the time zone of the phone is set.
     pub fn today() -> Self {
         if is_tracking() {
             today::follow();

@@ -720,7 +720,7 @@ Before there are words for it, a test sees the app mirrored with `Headless::set_
 ## dates: Days, times, numbers and money as the user writes them
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
-and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
+when the app is opened again on another day, and after a flight. Keep a `Date` and a `Time` as they are, in `persisted`
 or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
 day is a set of days, and nothing has to be cleared at night. `day.weekday()` is 0 on a Monday.
 
@@ -755,7 +755,7 @@ test is in `UTC`, until `app.set_time_zone("America/Sao_Paulo", -3.0)` takes it 
 
 - `struct Date`: A day of the Gregorian calendar. Later days are greater. It is kept, written and read as `2026-03-09`.
 - `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
-- `Date::today()`: Returns the day on the clock of the user. Reactive: what reads it follows when another day begins, at midnight or while nobody used the app.
+- `Date::today()`: Returns the day on the clock of the user. Reactive: what reads it follows when another day begins, at midnight, while nobody used the app, or as the clock or the time zone of the phone is set.
 - `.year() -> i32`
 - `.month() -> u8`: Returns the month, from 1 to 12.
 - `.day() -> u8`: Returns the day of the month, from 1.

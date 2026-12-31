@@ -1,13 +1,20 @@
 //! How days and numbers are written in the language and region of the user, or in those of a tag.
 
 use std::ffi::CStr;
+use std::sync::OnceLock;
 
 use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
-use jni::{Env, jni_sig, jni_str};
+use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
 
-use crate::activity::{load_class, with_activity};
+use crate::activity::{NativeClass, load_class, with_activity};
 
 type Answer<T> = Result<T, jni::errors::Error>;
+
+static CLOCKS: NativeClass = NativeClass::new(jni_str!("dev.aratu.ClockMonitor"), || {
+    const NATIVES: [NativeMethod; 1] = [native_method! { static fn changed() }];
+    &NATIVES
+});
+static TELL_OF_CLOCKS: OnceLock<fn()> = OnceLock::new();
 
 /// Returns the tags of the languages that the user reads, the first one first.
 pub fn tags_of_user() -> Option<Vec<String>> {
@@ -26,6 +33,27 @@ pub fn tags_of_user() -> Option<Vec<String>> {
 /// Returns the name of the time zone of the user, from where the C library has it too.
 pub fn time_zone() -> Option<String> {
     property(c"persist.sys.timezone")
+}
+
+/// Tells each time that the clock or the time zone is set, on a thread of the system.
+pub fn watch_clocks(tell: fn()) {
+    TELL_OF_CLOCKS.get_or_init(|| tell);
+    CLOCKS.with_context(|env, class, context| {
+        let start = jni_sig!("(Landroid/content/Context;)V");
+        env.call_static_method(class, jni_str!("start"), start, &[JValue::Object(context)])?;
+        Ok(())
+    });
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn changed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    if let Some(tell) = TELL_OF_CLOCKS.get() {
+        tell();
+    }
+    Ok(())
 }
 
 /// Returns a property of the system, such as `ro.build.version.release`.

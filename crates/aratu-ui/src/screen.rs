@@ -20,8 +20,8 @@ use crate::tape::calls::Call;
 use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{
-    animation, back, bars, clock, frame_time, language, link, place, root, saved, task, timer,
-    today, unseen,
+    animation, back, bars, clock, clocks, frame_time, language, link, place, root, saved, task,
+    timer, today, unseen,
 };
 
 pub(crate) struct ScreenApp<F> {
@@ -397,6 +397,7 @@ pub(crate) fn forget_unowned() {
     today::forget();
     relative::forget();
     place::forget();
+    clocks::forget();
     network::forget();
     bars::forget();
     frame_time::forget();

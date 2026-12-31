@@ -195,6 +195,10 @@ where
     ask_outside(name, |sender| POOL.begin(move || sender.send(work())))
 }
 
+pub(crate) fn begin(work: impl FnOnce() + Send + 'static) {
+    POOL.begin(work);
+}
+
 /// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {

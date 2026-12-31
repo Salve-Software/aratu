@@ -1,8 +1,8 @@
 # ADR-0132: Days and reminders follow the clock of the user
 
 **Status:** Accepted
-**Date:** 2026-12-27, amended 2026-12-28
-**Version:** 1.2
+**Date:** 2026-12-27, amended 2026-12-31
+**Version:** 1.3
 
 ---
 
@@ -48,6 +48,14 @@ zone of `date` and `time`, so that they agree: in a property of the system on An
 again only if the clocks are others by then, or if the app comes back to the front. What reads it follows,
 as with a moment. A test has no table of zones, and says both: `set_time_zone("America/Sao_Paulo", -3.0)`.
 
+**A clock that is set under an open app is told by the system** (version 1.3), as after a flight, when the
+network gives the phone the time of the place. The timer had counted to the midnight of the clock before, so the
+screen was that of yesterday until somebody touched it, and that touch went to what was replaced. Android says
+`ACTION_TIME_CHANGED` and `ACTION_TIMEZONE_CHANGED`, Apple's systems `NSSystemClockDidChange` and
+`NSSystemTimeZoneDidChange`. They are asked for once something reads the day or the zone so, and on a thread of
+the pool: Android took 0.2 to 6 ms to register as an app opened on an emulator, of which its thread pays 35 µs
+now. Linux and Windows tell nothing, and there the next touch does.
+
 **A reminder is a day and a time, or days of the week and a time**, and not a moment: `show_at(day,
 time)` and `show_every(weekdays, time)`. The system of an iPhone takes them as they are, as one
 request for each weekday, or one for all seven. Android has only alarms at a moment. So the rule is
@@ -68,8 +76,8 @@ cancels the reminder: that is what a form with no day chosen means.
   to the systems, beside those that Aratu has, for a function of some lines on each.
 - **A signal `today()` beside `Date::today()`.** Then the shorter way is the one that goes wrong at
   midnight.
-- **The notices of the systems** (`NSCalendarDayChanged`, `ACTION_DATE_CHANGED`). Two more pieces of
-  native code, none on Linux and Windows, and a test would still need its own way.
+- **The notices of the systems at midnight** (`NSCalendarDayChanged`, `ACTION_DATE_CHANGED`) in place of the
+  timer. There are none on Linux and Windows, and a test would still need its own way.
 - **Many reminders set ahead, each once.** An iPhone keeps 64, and the user has to open the app
   before they run out.
 - **The rule worked out in Rust, on Android too.** The receiver would load the library, 4 MB, to
@@ -103,9 +111,13 @@ cancels the reminder: that is what a form with no day chosen means.
   of Foundation, without which an app has the zone that it opened in.
 - [Theory and pragmatics of the tz code and data](https://data.iana.org/time-zones/theory.html), for what the
   names are made of.
+- [`Intent.ACTION_TIME_CHANGED`](https://developer.android.com/reference/android/content/Intent#ACTION_TIME_CHANGED)
+  of Android, and `NSSystemClockDidChange` of
+  [Foundation](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nssystemclockdidchange),
+  for a clock that is set.
 
 ## References
 
 - [ADR-0069](adr-0069-services-of-the-system-in-crates-of-their-own.md),
   [ADR-0121](adr-0121-a-test-does-what-a-person-can.md)
-- `crates/aratu-ui/src/{date,today,locale,place}.rs`, `crates/aratu-notifications`
+- `crates/aratu-ui/src/{date,today,locale,place,clocks}.rs`, `crates/aratu-notifications`
