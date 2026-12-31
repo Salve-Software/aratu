@@ -1639,6 +1639,28 @@ There it hears of all, and in a screen it can tell the user that a draft is not 
 `error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
 which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
+An app that breaks on the phone of somebody else tells nobody. `on_crash` hears of it at the next start:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_crash(|crash| async move {
+        let report = Request::post("https://example.com/crashes", crash.to_string());
+        fetch(report).await.is_ok_and(|answer| answer.ok().is_ok())
+    });
+    aratu::run(Config::default(), app)
+}
+```
+
+It is `true` once the server has it. Until then it comes at each start, as somebody may have no network. An app that
+broke as it opened waits for this before it opens again, for 3 seconds at most, or it would break before anything is
+sent. If this breaks too, nothing more is told of either, so that the app opens.
+
+`crash.place` is the file and the line of a panic, and `crash.calls` what led to it, without names: save the text that
+your server got, and `aratu symbolicate crash.txt --symbols boats.symbols` puts them in. Without a `place` it was no
+panic: Android says what it was, such as a signal in native code, and an iPhone only that the app was in front and is
+gone. Nothing that the user wrote is in it, so what a panic said is there only if it has no values. In a test,
+`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.
@@ -1704,6 +1726,9 @@ for: `aratu docs sdks`.
 - `async pick_contacts() -> Vec<Contact>`: Lets the user choose contacts, which are all that the app gets of them, and asks for no permission. Android before version 17 gives one, with the phone number that is tapped.
 - `pick_contacts_with(pick: impl Fn() -> Vec<Contact>)`: Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.
 - `struct Contact { name: String, phones: Vec<String>, emails: Vec<String> }`: Somebody that the user chose, as their contacts have them.
+- `leave_crash(place: Option<&str>)`: Has the phone of a headless app say at the next start that the app broke, for tests: at a place in the code such as `src/boats.rs:12:5`, or by something else than a panic. `app.relaunch(run)` is that start.
+- `on_crash<F>(tell: impl FnOnce(Crash) -> F)`: Gives `tell` what broke the app the last time, at each start until it returns `true`, as when a server has it. It belongs in `run`, before `aratu::run`: an app that broke as it opened waits there for `tell`, for 3 s at most.
+- `struct Crash { at: Moment, after: Option<Duration>, version: String, system: String, place: Option<String>, said: Option<String>, calls: String }`: What broke the app. Nothing of its user is in it, so `crash.to_string()` can go to a server, and `aratu symbolicate` puts the names of the functions into that text.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
 - `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.

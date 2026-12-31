@@ -18,6 +18,7 @@ mod calendar_file;
 #[cfg(target_os = "ios")]
 mod contact_picker;
 mod contacts;
+mod crash;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod desktop;
 mod directories;
@@ -72,6 +73,7 @@ pub use apple::{load_system_framework, text_of_framework};
 pub use appointments::{Appointment, appointments, keep_appointments};
 pub use awake::{is_kept_awake, keep_awake};
 pub use contacts::{Contact, pick_contact, pick_contacts, pick_contacts_with};
+pub use crash::{Crash, leave_crash, on_crash};
 pub use directories::{cache_directory, data_directory, local_directory};
 #[doc(hidden)]
 pub use files::{ask_for_file, ask_for_files};

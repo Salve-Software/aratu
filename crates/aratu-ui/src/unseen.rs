@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::future::Future;
 use std::rc::Rc;
-use std::sync::mpsc::channel;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use aratu_shell::Waker;
@@ -47,10 +47,8 @@ pub(crate) fn as_unseen<R>(f: impl FnOnce() -> R) -> R {
 }
 
 fn wait_for(work: impl Future<Output = ()> + 'static, end: Instant) -> bool {
-    let (sender, woken) = channel();
-    wake_unseen_by(move || {
-        let _ = sender.send(());
-    });
+    let this_thread = thread::current();
+    wake_unseen_by(move || this_thread.unpark());
     let is_done = Rc::new(Cell::new(false));
     let done = Rc::clone(&is_done);
     spawn(async move {
@@ -63,8 +61,14 @@ fn wait_for(work: impl Future<Output = ()> + 'static, end: Instant) -> bool {
         if is_done.get() || now >= end {
             return is_done.get();
         }
-        let _ = woken.recv_timeout(next.saturating_duration_since(now));
+        thread::park_timeout(next.saturating_duration_since(now));
     }
+}
+
+/// Does this in `run`, before the app opens, which waits for it at most this long. Then it goes on beside the app.
+#[doc(hidden)]
+pub fn do_before_opening(work: impl Future<Output = ()> + 'static, longest: Duration) {
+    wait_for(work, Instant::now() + longest);
 }
 
 /// Returns whether an app is open on this thread, which then goes on with its futures by itself.

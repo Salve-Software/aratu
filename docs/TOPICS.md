@@ -534,6 +534,28 @@ There it hears of all, and in a screen it can tell the user that a draft is not 
 `error.key` say what it is. No part of a value is in it, so it may go to a server. It comes once for each value,
 which is tried again as it changes and as the app is left. In a test, `refuse_storage(true)` makes such a phone.
 
+An app that breaks on the phone of somebody else tells nobody. `on_crash` hears of it at the next start:
+
+```rust
+pub fn run() -> Result<(), Error> {
+    on_crash(|crash| async move {
+        let report = Request::post("https://example.com/crashes", crash.to_string());
+        fetch(report).await.is_ok_and(|answer| answer.ok().is_ok())
+    });
+    aratu::run(Config::default(), app)
+}
+```
+
+It is `true` once the server has it. Until then it comes at each start, as somebody may have no network. An app that
+broke as it opened waits for this before it opens again, for 3 seconds at most, or it would break before anything is
+sent. If this breaks too, nothing more is told of either, so that the app opens.
+
+`crash.place` is the file and the line of a panic, and `crash.calls` what led to it, without names: save the text that
+your server got, and `aratu symbolicate crash.txt --symbols boats.symbols` puts them in. Without a `place` it was no
+panic: Android says what it was, such as a signal in native code, and an iPhone only that the app was in front and is
+gone. Nothing that the user wrote is in it, so what a panic said is there only if it has no values. In a test,
+`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start.
+
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
 What is large and can be fetched again goes to `local_directory()`, which no backup has.

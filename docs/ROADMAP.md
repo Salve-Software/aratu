@@ -425,6 +425,7 @@ The goals beyond the phases:
   system are called (`PrivacyInfo.xcprivacy`)
 - [x] Reports of crashes with the names of functions, although the app has no symbols
   (`aratu symbolicate`, ADR-0072)
+- [x] What broke an app, told to its next start, also if it breaks as it opens (`on_crash`, ADR-0171)
 - [ ] One app on TestFlight and on the internal testing of Google Play, used by 10 to 20 people for
   some weeks
 

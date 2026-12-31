@@ -53,7 +53,8 @@ and on Android it is an error, and the app goes on without it.
 
 Several are loaded one at a time, in the order in which the app asked for them, also from different parts of
 it. Each is started before the next one is loaded, as a start would wait for that, and the screen with it.
-Ask first for the one that reports crashes.
+Ask first for the one that reports crashes. What breaks the app before that comes to `on_crash`, at the next start:
+`aratu docs system`.
 
 ### What the user asks for before that
 
