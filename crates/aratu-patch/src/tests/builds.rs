@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::{env, fs};
 
-use crate::make::Build;
+use crate::make::{Build, FOR_LLVM};
 
 const MAIN: &str = include_str!("sample/main.rs");
 const PIER: &str = include_str!("sample/pier.rs");
@@ -83,11 +83,12 @@ fn write_project(folder: &Path) {
         own.display()
     );
     let linker = folder.join("linker.sh");
-    let flags = if is_for_apple() {
-        ""
-    } else {
-        "\"-C\", \"link-arg=-Wl,--build-id\""
-    };
+    let mut flags = vec![format!("llvm-args={}", FOR_LLVM[0])];
+    if !is_for_apple() {
+        flags.push("link-arg=-Wl,--build-id".into());
+    }
+    let flags = flags.iter().map(|flag| format!("\"-C\", \"{flag}\""));
+    let flags = flags.collect::<Vec<_>>().join(", ");
     let config = format!(
         "[target.'cfg(unix)']\nlinker = \"{}\"\nrustflags = [{flags}]\n",
         linker.display()

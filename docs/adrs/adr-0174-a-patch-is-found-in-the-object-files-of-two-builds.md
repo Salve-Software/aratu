@@ -20,14 +20,21 @@ finished program does not tell either: one instruction more moves everything aft
 compiler is done, with all crates as one, and no address is decided yet: each function has its instructions, and by
 name what they refer to.
 
-**A part is the same if it does the same.** Its instructions and its data are equal, and it refers to parts of the same
-name. What has no name of its own, as a text or the third closure of a function, is known by what is in it, since a
-compiler counts it anew each time.
+**A part is the same if it does the same, and so does all that it leads to.** Its instructions and its data are equal,
+and it refers to parts that are the same. Names do not count, since a compiler numbers what it makes, and does it anew
+each time. Only variables are known by their names: two of them are not one because they begin alike.
 
 **All that leads to a part that changed comes along**, up to where the app is entered. So a function of the program
 never calls one of the patch by itself, nothing has to be redirected, and no variable is there twice: whoever could
 reach the old one is in the patch as well. It costs little to run them as data, as what is close to the entrance runs
 once for each touch or frame, and not once for each pixel.
+
+**The way ends where the app does.** Almost every function can panic, and leads to what the standard library does then.
+When that differs, all of the app would come along. The old one ends the app just as well.
+
+**LLVM keeps functions and variables apart in such a build.** It would cut out what many functions have in common, and
+put variables next to each other to reach them by one address. One more function would then change many. In a small app
+for Android this costs 136 bytes.
 
 **Everything else is that of the program**: functions and variables by the address that the linker gave them, and
 constants wherever the program has the same bytes.

@@ -28,6 +28,15 @@ pub(super) enum Place {
     Many,
 }
 
+impl Place {
+    pub(super) fn single(self) -> Option<u64> {
+        match self {
+            Self::At(place) => Some(place),
+            Self::Many => None,
+        }
+    }
+}
+
 struct Section<'a> {
     start: u64,
     content: &'a [u8],
@@ -113,6 +122,16 @@ impl<'a> Program<'a> {
 
     pub(super) fn place_of_thread(&self, name: &str) -> Option<u64> {
         self.of_threads.get(name).copied()
+    }
+
+    pub(super) fn exports(&self) -> Vec<String> {
+        let names = self
+            .exports
+            .iter()
+            .map(|name| String::from_utf8_lossy(name));
+        let mut names: Vec<String> = names.map(Into::into).collect();
+        names.sort();
+        names
     }
 
     pub(super) fn gives(&self, name: &str) -> bool {

@@ -12,6 +12,13 @@ use std::fmt;
 
 use crate::Patch;
 
+/// What LLVM has to be told for both builds. It would put parts of many functions and variables into one, and a small
+/// change would then be one of all of them.
+pub const FOR_LLVM: [&str; 2] = [
+    "-aarch64-enable-global-merge=false",
+    "-enable-machine-outliner=never",
+];
+
 /// A build of an app: what its linker got, which are object files and archives of them, and what it made of them,
 /// with the names of its functions.
 #[derive(Clone, Debug, Default)]
@@ -55,6 +62,16 @@ impl From<object::Error> for Impossible {
     fn from(error: object::Error) -> Self {
         Self(format!("a file of the build cannot be read: {error}"))
     }
+}
+
+/// The number that a linker gave a program.
+pub fn number_of(program: &[u8]) -> Result<Vec<u8>, Impossible> {
+    Ok(program::Program::read(program)?.build)
+}
+
+/// The names of the functions of a library that others can call.
+pub fn exports_of(program: &[u8]) -> Result<Vec<String>, Impossible> {
+    Ok(program::Program::read(program)?.exports())
 }
 
 /// Finds what `now` has that differs from the build that is in the store. A patch without functions says that nothing

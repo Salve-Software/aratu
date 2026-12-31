@@ -88,7 +88,8 @@ impl FromStr for Key {
     }
 }
 
-pub(crate) fn digits_of(bytes: &[u8]) -> String {
+#[doc(hidden)]
+pub fn digits_of(bytes: &[u8]) -> String {
     let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
     let digits = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
     digits.map(digit).collect()

@@ -22,6 +22,8 @@ mod threads;
 pub use build::build_of;
 #[cfg(any(test, feature = "make"))]
 pub use key::SecretKeyOfApp;
+#[doc(hidden)]
+pub use key::digits_of;
 pub use key::{Key, NotSigned};
 pub use list::{List, Listed};
 pub use load::{Loaded, Refused};

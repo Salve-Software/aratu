@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use aratu_interpreter::{self as interpreter, Program as Interpreted, Refused};
 
 use super::atoms::{Atom, Atoms, Kind, Reference, Target};
-use super::compare::Compared;
+use super::compare::{self, Compared};
 use super::program::{Place, Program};
 use super::region::Region;
 use super::relocations::Sort;
@@ -33,7 +33,7 @@ pub(super) fn pack(between: &Between<'_, '_>) -> Result<Made, Impossible> {
     let mut roots = Vec::new();
     for name in between.entrances.roots {
         let number = between.after.named.get(name).copied();
-        if let Some(number) = number.filter(|number| between.compared.is_changed[*number]) {
+        if let Some(number) = number.filter(|number| between.compared.is_changed(*number)) {
             roots.push(Root {
                 name: (*name).to_owned(),
                 function: packer.number_of(number),
@@ -48,8 +48,8 @@ impl Between<'_, '_> {
     fn refuse_other_entrances(&self) -> Result<(), Impossible> {
         let Entrances { roots, stay } = self.entrances;
         let is_known = |name: &&str| roots.contains(name) || stay.contains(name);
-        let atoms = self.after.all.iter().zip(&self.compared.is_changed);
-        for (atom, _) in atoms.filter(|(_, is_changed)| **is_changed) {
+        let atoms = self.after.all.iter().enumerate();
+        for (_, atom) in atoms.filter(|(number, _)| self.compared.is_changed(*number)) {
             if atom.is_for_system {
                 return Err(Impossible(format!(
                     "{} changed, or what it leads to, and the system reads it before the app begins",
@@ -256,28 +256,26 @@ impl<'a, 'b> Packer<'a, 'b> {
             ..
         } = self.between;
         let atom = self.atom(number);
-        if compared.is_changed[number] || atom.is_cut_out() {
-            return Ok(None);
-        }
-        let twin = compared.twins[number].map(|twin| &before.all[twin]);
-        let names = twin.iter().flat_map(|twin| &twin.names);
+        let twins = compared.twins[number].iter().map(|twin| &before.all[*twin]);
+        let names = twins.flat_map(|twin| &twin.names);
         let mut places = names.filter_map(|name| Some((*name, store.place_of(name)?)));
-        let place = match (places.next(), atom.kind) {
-            (Some((name, Place::Many)), Kind::Variable | Kind::PlaceOfThread) => {
-                return Err(named_twice(name));
+        match atom.kind {
+            Kind::Code if atom.is_cut_out() => Ok(None),
+            Kind::Code => Ok(places.find_map(|(_, place)| place.single())),
+            Kind::Constant => {
+                let pointers: Vec<u64> = atom.references.iter().map(|one| one.at).collect();
+                let has_it = |place: &u64| store.has(*place, &atom.content, &pointers);
+                let mut places = places.filter_map(|(_, place)| place.single());
+                let find = || store.find(&atom.content, atom.own_alignment());
+                let place = places.find(has_it);
+                Ok(place.or_else(|| pointers.is_empty().then(find)?))
             }
-            (Some((_, Place::At(place))), _) => Some(place),
-            _ => None,
-        };
-        if atom.kind != Kind::Constant {
-            return Ok(place);
+            _ => match places.next() {
+                Some((name, Place::Many)) => Err(named_twice(name)),
+                Some((_, Place::At(place))) => Ok(Some(place)),
+                None => Ok(None),
+            },
         }
-        let pointers: Vec<u64> = atom.references.iter().map(|one| one.at).collect();
-        let place = place.filter(|place| store.has(*place, &atom.content, &pointers));
-        Ok(place.or_else(|| {
-            let is_alone = pointers.is_empty();
-            is_alone.then(|| store.find(&atom.content, atom.own_alignment()))?
-        }))
     }
 
     fn place_with(&mut self, reference: &Reference<'a>) -> Result<To, Impossible> {
@@ -297,11 +295,8 @@ impl<'a, 'b> Packer<'a, 'b> {
                 "a value of a thread is of another library".into(),
             ));
         };
-        let twin = self.between.compared.twins[number];
-        let twin = twin.filter(|_| !self.between.compared.is_changed[number]);
-        let mut names = twin
-            .iter()
-            .flat_map(|twin| &self.between.before.all[*twin].names);
+        let twins = self.between.compared.twins[number].iter();
+        let mut names = twins.flat_map(|twin| &self.between.before.all[*twin].names);
         let place = names.find_map(|name| self.between.store.place_of_thread(name));
         let place = place.ok_or_else(|| {
             let told = self.atom(number).told();
@@ -314,6 +309,7 @@ impl<'a, 'b> Packer<'a, 'b> {
 
     fn finish(self, roots: Vec<Root>) -> Result<Made, Impossible> {
         let Between {
+            before,
             after,
             compared,
             store,
@@ -341,11 +337,13 @@ impl<'a, 'b> Packer<'a, 'b> {
         let own = |library: &&&[u8]| !store.libraries.contains(library);
         let libraries = now.libraries.iter().filter(own);
         let libraries = libraries.map(|name| String::from_utf8_lossy(name).into_owned());
-        let is_new = |number: &&usize| compared.twins[**number].is_none();
+        let is_another = |number: &&usize| {
+            compared.is_changed(**number) && compare::is_another([before, after], **number)
+        };
         let told = |number: &usize| after.all[*number].told();
         Ok(Made {
             functions: self.order.iter().map(told).collect(),
-            changed: self.order.iter().filter(is_new).map(told).collect(),
+            changed: self.order.iter().filter(is_another).map(told).collect(),
             all: after
                 .all
                 .iter()

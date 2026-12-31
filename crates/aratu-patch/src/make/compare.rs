@@ -1,183 +1,169 @@
-//! Which parts of a build another one has too. A compiler counts what has no name of its own, so that is known by
-//! what it does.
+//! Which parts of a build another one has too. Two parts are the same if they do the same, and so does all that they
+//! lead to. Names do not count: a compiler numbers what it makes, and does it anew each time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::atoms::{Atom, Atoms, Kind, Target};
 
 const NO_EFFECT: [u8; 4] = 0xd503_201f_u32.to_le_bytes();
-const MOST_ROUNDS: usize = 12;
-const IN_A_CIRCLE: Sign = [0, 0];
-
-type Sign = [u64; 2];
-type Names<'a> = HashMap<&'a str, &'a str>;
 
 pub(super) struct Compared {
-    pub(super) twins: Vec<Option<usize>>,
-    pub(super) is_changed: Vec<bool>,
+    pub(super) twins: Vec<Vec<usize>>,
+}
+
+pub(super) fn compare(before: &Atoms<'_>, after: &Atoms<'_>) -> Compared {
+    let [of_store, of_new] = signs_of([before, after]);
+    let mut by_sign: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (number, sign) in of_store.iter().enumerate() {
+        by_sign.entry(*sign).or_default().push(number);
+    }
+    let twins = |sign: &u64| by_sign.get(sign).cloned().unwrap_or_default();
+    Compared {
+        twins: of_new.iter().map(twins).collect(),
+    }
+}
+
+impl Compared {
+    pub(super) fn is_changed(&self, number: usize) -> bool {
+        self.twins[number].is_empty()
+    }
+}
+
+// Each round tells apart what leads to parts that the last one told apart, until one finds nothing more.
+fn signs_of(builds: [&Atoms<'_>; 2]) -> [Vec<u64>; 2] {
+    let known = Variables::of(builds);
+    let mut signs = [0, 1].map(|build| {
+        let atoms = builds[build].all.iter().enumerate();
+        atoms
+            .map(|(number, atom)| sign_alone(atom, known.identity_of(atom, (build, number))))
+            .collect::<Vec<_>>()
+    });
+    let mut count = 0;
+    loop {
+        let all: HashSet<u64> = signs.iter().flatten().copied().collect();
+        if all.len() == count {
+            return signs;
+        }
+        count = all.len();
+        signs = [0, 1].map(|build| {
+            let atoms = builds[build].all.iter().zip(&signs[build]);
+            atoms
+                .map(|(atom, sign)| sign_with_others(atom, *sign, &signs[build]))
+                .collect()
+        });
+    }
+}
+
+fn sign_alone(atom: &Atom<'_>, identity: Option<Identity<'_>>) -> u64 {
+    let size = has_a_size(atom).then_some(atom.size);
+    let mut hasher = DefaultHasher::new();
+    if let Some(end) = atom.end_of_app() {
+        end.hash(&mut hasher);
+        return hasher.finish();
+    }
+    let content = without_what_fills_it(atom);
+    (atom.kind, atom.is_for_system, size, content, identity).hash(&mut hasher);
+    for reference in &atom.references {
+        (reference.at, reference.sort, reference.away).hash(&mut hasher);
+        if let Target::Name { name, .. } = reference.to {
+            name.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+fn sign_with_others(atom: &Atom<'_>, own: u64, signs: &[u64]) -> u64 {
+    if atom.end_of_app().is_some() {
+        return own;
+    }
+    let mut hasher = DefaultHasher::new();
+    own.hash(&mut hasher);
+    for reference in &atom.references {
+        if let Target::Atom(number) = reference.to {
+            signs[number].hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+pub(super) fn is_another([before, after]: [&Atoms<'_>; 2], number: usize) -> bool {
+    let name = after.all[number].name();
+    let other = name.and_then(|name| before.named.get(name));
+    other.is_none_or(|other| is_other_part([before, after], [*other, number]))
+}
+
+fn is_other_part(builds: [&Atoms<'_>; 2], numbers: [usize; 2]) -> bool {
+    let [one, other] = [0, 1].map(|build| &builds[build].all[numbers[build]]);
+    let is_alike = one.references.len() == other.references.len()
+        && without_what_fills_it(one) == without_what_fills_it(other);
+    let mut pairs = one.references.iter().zip(&other.references);
+    !is_alike
+        || pairs.any(|(one, other)| match (one.to, other.to) {
+            (Target::Atom(one), Target::Atom(other)) => {
+                let [first, second] = [&builds[0].all[one], &builds[1].all[other]];
+                let is_own = first.name().is_none() && second.name().is_none();
+                is_own && is_other_part(builds, [one, other])
+            }
+            _ => false,
+        })
 }
 
 #[derive(Hash)]
-enum Called<'a> {
+enum Identity<'a> {
     Name(&'a str),
-    Sign(Sign),
+    Alone(usize, usize),
 }
 
-struct Signs<'a, 'b> {
-    atoms: &'b Atoms<'a>,
-    names: &'b Names<'a>,
-    known: Vec<Option<Sign>>,
+// Two variables are not the same one because they begin alike, so these do have names. A number after one is only good
+// among the same variables.
+struct Variables<'a> {
+    names: [HashMap<&'a str, Vec<&'a str>>; 2],
 }
 
-pub(super) fn compare<'a>(before: &Atoms<'a>, after: &Atoms<'a>) -> Compared {
-    let store = Store::new(before);
-    let mut names = Names::new();
-    let mut twins = store.twins_of(after, &names);
-    for _ in 0..MOST_ROUNDS {
-        let told = names_in_store(before, after, &twins);
-        if told == names {
-            break;
-        }
-        names = told;
-        twins = store.twins_of(after, &names);
-    }
-    loop {
-        let told = names_in_store(before, after, &twins);
-        let count = names.len();
-        names.retain(|name, other| told.get(name) == Some(other));
-        if names.len() == count {
-            break;
-        }
-        twins = store.twins_of(after, &names);
-    }
-    let is_changed = with_all_that_lead_there(after, &twins);
-    Compared { twins, is_changed }
-}
-
-struct Store<'a, 'b> {
-    atoms: &'b Atoms<'a>,
-    signs: Vec<Sign>,
-    by_sign: HashMap<(Kind, Sign), usize>,
-}
-
-impl<'a, 'b> Store<'a, 'b> {
-    fn new(atoms: &'b Atoms<'a>) -> Self {
-        let signs = Signs::all(atoms, &Names::new());
-        let mut by_sign = HashMap::new();
-        for (number, (atom, sign)) in atoms.all.iter().zip(&signs).enumerate() {
-            by_sign.entry((atom.kind, *sign)).or_insert(number);
-        }
-        Self {
-            atoms,
-            signs,
-            by_sign,
-        }
-    }
-
-    // Two values that change are not the same one because they begin alike.
-    fn twins_of(&self, after: &Atoms<'a>, names: &Names<'a>) -> Vec<Option<usize>> {
-        let signs = Signs::all(after, names);
-        let twin = |(atom, sign): (&Atom<'a>, Sign)| {
-            let of_name = atom.name().and_then(|name| self.atoms.named.get(name));
-            let is_same = |other: &&usize| {
-                self.atoms.all[**other].kind == atom.kind && self.signs[**other] == sign
-            };
-            if let Some(other) = of_name.filter(is_same) {
-                return Some(*other);
+impl<'a> Variables<'a> {
+    fn of(builds: [&Atoms<'a>; 2]) -> Self {
+        let names = builds.map(|atoms| {
+            let mut names: HashMap<_, Vec<_>> = HashMap::new();
+            let variables = atoms.all.iter().filter(|atom| has_a_size(atom));
+            for name in variables.filter_map(Atom::name) {
+                names.entry(without_number(name)).or_default().push(name);
             }
-            let is_by_content = matches!(atom.kind, Kind::Code | Kind::Constant);
-            let other = self.by_sign.get(&(atom.kind, sign));
-            other.filter(|_| is_by_content).copied()
-        };
-        after.all.iter().zip(signs).map(twin).collect()
-    }
-}
-
-fn names_in_store<'a>(before: &Atoms<'a>, after: &Atoms<'a>, twins: &[Option<usize>]) -> Names<'a> {
-    let other_name = |(atom, twin): (&Atom<'a>, &Option<usize>)| {
-        let names = (atom.name()?, before.all[(*twin)?].name()?);
-        (names.0 != names.1).then_some(names)
-    };
-    after.all.iter().zip(twins).filter_map(other_name).collect()
-}
-
-fn with_all_that_lead_there(atoms: &Atoms<'_>, twins: &[Option<usize>]) -> Vec<bool> {
-    let mut users: Vec<Vec<usize>> = vec![Vec::new(); atoms.all.len()];
-    for (user, atom) in atoms.all.iter().enumerate() {
-        for reference in &atom.references {
-            if let Target::Atom(number) = reference.to {
-                users[number].push(user);
+            for names in names.values_mut() {
+                names.sort_unstable();
             }
-        }
-    }
-    let mut is_changed: Vec<bool> = twins.iter().map(Option::is_none).collect();
-    let mut left: Vec<usize> = (0..twins.len()).filter(|one| is_changed[*one]).collect();
-    while let Some(number) = left.pop() {
-        for user in &users[number] {
-            if !std::mem::replace(&mut is_changed[*user], true) {
-                left.push(*user);
-            }
-        }
-    }
-    is_changed
-}
-
-impl<'a, 'b> Signs<'a, 'b> {
-    fn all(atoms: &'b Atoms<'a>, names: &'b Names<'a>) -> Vec<Sign> {
-        let mut signs = Self {
-            atoms,
-            names,
-            known: vec![None; atoms.all.len()],
-        };
-        (0..atoms.all.len())
-            .map(|number| signs.of(number))
-            .collect()
-    }
-
-    fn of(&mut self, number: usize) -> Sign {
-        if let Some(sign) = self.known[number] {
-            return sign;
-        }
-        self.known[number] = Some(IN_A_CIRCLE);
-        let atom = &self.atoms.all[number];
-        let mut references: Vec<_> = atom
-            .references
-            .iter()
-            .map(|reference| {
-                let called = self.called(reference.to);
-                (reference.at, reference.sort, called, reference.away)
-            })
-            .collect();
-        references.sort_by_key(|(at, ..)| *at);
-        let content = without_what_fills_it(atom);
-        let size = has_a_size(atom).then_some(atom.size);
-        let sign = [1_u8, 2].map(|half| {
-            let mut hasher = DefaultHasher::new();
-            (half, atom.is_for_system, size, content, &references).hash(&mut hasher);
-            hasher.finish()
+            names
         });
-        self.known[number] = Some(sign);
-        sign
+        Self { names }
     }
 
-    fn called(&mut self, to: Target<'a>) -> Called<'a> {
-        let number = match to {
-            Target::Name { name, .. } => return Called::Name(name),
-            Target::Atom(number) => number,
-        };
-        match self.atoms.all[number].name() {
-            Some(name) => Called::Name(self.names.get(name).copied().unwrap_or(name)),
-            None => Called::Sign(self.of(number)),
+    fn identity_of(&self, atom: &Atom<'a>, place: (usize, usize)) -> Option<Identity<'a>> {
+        if !has_a_size(atom) {
+            return None;
         }
+        let known = |name: &'a str| {
+            let common = without_number(name);
+            let [before, after] = [0, 1].map(|build| self.names[build].get(common));
+            match (before?, after?) {
+                (before, after) if before == after => Some(name),
+                (before, after) if before.len() == 1 && after.len() == 1 => Some(common),
+                _ => None,
+            }
+        };
+        let name = atom.name().and_then(known);
+        Some(name.map_or(Identity::Alone(place.0, place.1), Identity::Name))
     }
+}
+
+fn without_number(name: &str) -> &str {
+    let name_alone = name.trim_end_matches(|letter: char| letter.is_ascii_digit());
+    name_alone.strip_suffix('.').unwrap_or(name)
 }
 
 fn has_a_size(atom: &Atom<'_>) -> bool {
     !matches!(atom.kind, Kind::Code | Kind::Constant)
 }
 
-// What comes after a part in the file can move it to an address that is round, and does not belong to it.
 fn without_what_fills_it<'b>(atom: &'b Atom<'_>) -> &'b [u8] {
     let mut content = &*atom.content;
     if atom.kind == Kind::Code {

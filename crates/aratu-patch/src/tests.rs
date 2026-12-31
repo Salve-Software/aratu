@@ -49,7 +49,7 @@ fn a_new_text_is_a_small_patch() {
     assert_ne!(shown_by(store, None), expected);
     assert_eq!(shown_by(store, Some(&made.patch)), expected);
     assert!(made.changed.len() <= 2, "{:?}", made.changed);
-    assert!(made.functions.len() <= 4, "{:?}", made.functions);
+    assert!(made.functions.len() <= 8, "{:?}", made.functions);
     assert!(made.all > 200, "{} functions", made.all);
 }
 

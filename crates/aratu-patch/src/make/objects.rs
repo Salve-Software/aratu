@@ -86,8 +86,11 @@ impl<'a> Reader<'a> {
         }
         self.name_all(file, &places)?;
         for section in file.sections() {
-            if places.contains_key(&section.index()) {
+            if let Some((starts, first)) = places.get(&section.index()) {
                 self.add_references(file, &section, &places)?;
+                for atom in &mut self.atoms.all[*first..first + starts.len()] {
+                    atom.references.sort_by_key(|reference| reference.at);
+                }
             }
         }
         Ok(())
@@ -107,7 +110,11 @@ impl<'a> Reader<'a> {
             if is_apple && !name.starts_with('_') {
                 continue;
             }
-            self.atoms.all[number].names.push(name);
+            let atom = &mut self.atoms.all[number];
+            atom.names.push(name);
+            if (1..atom.size).contains(&symbol.size()) && atom.kind == Kind::Variable {
+                atom.shorten(symbol.size());
+            }
             if symbol.is_global() {
                 if self.is_known_everywhere.insert(name) {
                     self.told_twice.remove(name);
@@ -203,6 +210,12 @@ fn find(places: &Places, section: SectionIndex, at: u64) -> Option<(usize, u64)>
 }
 
 impl Atom<'_> {
+    fn shorten(&mut self, size: u64) {
+        let content = self.content.to_mut();
+        content.truncate(size as usize);
+        self.size = size;
+    }
+
     // An object file of Apple has what is to be added in the place of the pointer.
     fn take_pointer(&mut self, at: usize) -> i64 {
         let Some(place) = self.content.to_mut().get_mut(at..at + POINTER) else {
