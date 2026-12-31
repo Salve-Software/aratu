@@ -198,9 +198,22 @@ class Crate:
             depth += code.count("{") - code.count("}")
 
 
+def with_bounds(text):
+    """A signature with what its `where` asks of a type beside the first name of the type."""
+    text, _, asked = text.partition(" where ")
+    left = []
+    for bound in re.split(r", (?=\w+: )", asked.rstrip(", ")) if asked else []:
+        name = bound.split(":")[0]
+        declared = re.compile(rf"^((?:async )?\w+<(?:[^<>]*, )?){name}(?=[,>])")
+        text, count = declared.subn(lambda found: found[1] + bound, text)
+        left += [] if count else [bound]
+    return text + (f" where {', '.join(left)}" if left else "")
+
+
 def simplified(signature):
-    text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
+    text = re.sub(r"\s+", " ", signature).rstrip("{; ")
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
+    text = with_bounds(text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoState<T, Kind>", "~T")
     text = re.sub(r"impl IntoItems<(\w+), \w*Kind>", r"~Vec<\1>", text)
@@ -214,7 +227,8 @@ def simplified(signature):
         text = re.sub(r"(, )?R: Ignorable| -> R\b", "", text).replace("<>", "")
     text = re.sub(r"<(\w*Kind(, )?)+>|, \w*Kind(?=>)", "", text)
     text = re.sub(r",? \)", ")", text.replace("( ", "("))
-    return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").replace(", mut ", ", ").strip()
+    text = text.replace(" + 'static", "").replace(": 'static", "").replace(" -> Self", "").replace("(mut ", "(")
+    return text.replace(", mut ", ", ").strip()
 
 
 def uses(lines):

@@ -469,11 +469,11 @@ let title = binding(move || book.get().title, move |title| book.update(|book| bo
 - `.push(item: T)`: Adds an item at the end, in a signal of a `Vec`.
 - `.retain(stays: impl FnMut(&T) -> bool)`: Keeps only the items for which `stays` returns true, in a signal of a `Vec`.
 - `.move_item(from: usize, to: usize)`: Puts an item at another index, in a signal of a `Vec`, as a `reorderable` list asks for.
-- `.get() -> T`
-- `.get_untracked() -> T`
+- `.get() -> T where T: Clone`
+- `.get_untracked() -> T where T: Clone`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`
 - `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
-- `.set(value: T)`: Notifies observers only if the value changed. Like the other changes, it does nothing after what made the signal is gone, such as a screen that was closed.
+- `.set(value: T) where T: PartialEq`: Notifies observers only if the value changed. Like the other changes, it does nothing after what made the signal is gone, such as a screen that was closed.
 - `.update(f: impl FnOnce(&mut T))`: Changes the value in place and always notifies observers.
 - `.maybe_update(f: impl FnOnce(&mut T) -> bool)`: Changes the value in place, and notifies observers if `f` returns true.
 - `.is_alive() -> bool`: Returns whether what made the signal is still there. If not, it cannot be read.
@@ -481,12 +481,12 @@ let title = binding(move || book.get().title, move |title| book.update(|book| bo
 - `binding<T: Clone + PartialEq>(read: impl Fn() -> T, write: impl Fn(T)) -> Signal<T>`: A signal that follows what `read` returns, and hands what it is set to over to `write`: for a field or a switch that changes a part of something, as the title of one book of a list.
 - `memo<T: PartialEq>(f: impl FnMut() -> T) -> Memo<T>`
 - `struct Memo`: A derived value, recomputed only when one of its dependencies changes. `Copy`
-- `.get() -> T`
-- `.get_untracked() -> T`
+- `.get() -> T where T: Clone`
+- `.get_untracked() -> T where T: Clone`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`
 - `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
 - `effect(f: impl FnMut()) -> Effect`: Runs `f` now, and again when a signal that it read changes, until what it was made in ends: an element, a scope or another effect. One that is made in a handler, as of a tap, never ends.
-- `saved<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is restored if the system ends the app while it is in the background, and when the app is reloaded in development. If its type changed, it starts as `initial` again.
+- `saved<T: Serialize + DeserializeOwned>(key: &str, initial: T) -> Signal<T>`: A signal whose value is restored if the system ends the app while it is in the background, and when the app is reloaded in development. If its type changed, it starts as `initial` again.
 - `batch<R>(f: impl FnOnce() -> R) -> R`: Groups several writes; effects run once, at the end.
 - `untrack<R>(f: impl FnOnce() -> R) -> R`: Reads signals without creating a dependency.
 - `unowned<R>(f: impl FnOnce() -> R) -> R`: Runs `f` outside the current scope; what it creates lives until it is disposed.
@@ -511,17 +511,17 @@ top: a message that comes in for the chat that is open is read already.
 - `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum. `Copy`
 - `Stack::new(root: T)`
 - `Stack::with_screens(root: T, others: impl IntoIterator<Item = T>)`: Creates a stack that starts with other screens over the first one.
-- `Stack::saved(key: &str, root: T)`: Creates a stack whose open screens are restored like the value of a `saved` signal.
+- `Stack::saved(key: &str, root: T) where T: Serialize + DeserializeOwned`: Creates a stack whose open screens are restored like the value of a `saved` signal.
 - `.swipe_back(enabled: bool)`: Enables going back by dragging the screen to the right. It is on by default on iOS.
 - `.back_preview(enabled: bool)`: Moves the screen along with the system's back gesture, before it ends. It is on by default.
 - `.back_look(look: impl Fn(BackGesture) -> Option<BackLook>)`: Sets how screens that are not mounted yet look along the system's back gesture, in place of the transition. With `None` they stay still until it ends.
 - `.transition(transition: StackTransition)`: Sets how screens change, for those that are not mounted yet. They slide by default.
 - `.depth() -> usize`: Returns the number of open screens. Reactive.
-- `.current() -> T`: Returns the current screen, the one on top. Reactive.
+- `.current() -> T where T: Clone`: Returns the current screen, the one on top. Reactive.
 - `.push(screen: T)`: Opens a screen on top of the current one, with an animation.
 - `.pop() -> bool`: Closes the current screen, with an animation. Returns `false` when it is the first one.
 - `.pop_to_root() -> bool`: Goes back to the first screen, with a single animation.
-- `.set(screens: impl IntoIterator<Item = T>)`: Opens these screens in place of those that are open, of which it keeps the ones that it finds again. Another one at the end comes in, or back if it was open, with one animation.
+- `.set(screens: impl IntoIterator<Item = T>) where T: PartialEq`: Opens these screens in place of those that are open, of which it keeps the ones that it finds again. Another one at the end comes in, or back if it was open, with one animation.
 - `struct StackTransition`: How a screen of a `Stack` takes the place of another. `Copy + Default + PartialEq`
 - `StackTransition::new(ahead: Transition, covered: Transition)`: `ahead` is the look of a screen before it opens and after it closes, and `covered` its look under another. Only what they do to opacity, scale and place counts.
 - `StackTransition::slide()`: Slides a screen over the one below, which moves aside and darkens. This is the default.
@@ -641,7 +641,7 @@ photo. `is_running` is for a spinner, and `app.restart(run)` tries it in a test.
 - `struct Resumable`: A task that `start` begins, and that begins again if the system ended the app before it was done. `Copy`
 - `.start()`: Begins the task, unless it runs. It ends with the element that it was described in.
 - `.is_running() -> bool`: Returns whether the task runs. Reactive.
-- `async step<T, F>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
+- `async step<T: Serialize + DeserializeOwned, F: Future<Output = T>>(work: impl FnOnce() -> F) -> T`: Does a part of a `resumable` task, and keeps what comes of it until the task is done, so that a task that begins again has it at once. A task has the same steps in the same order each time.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
 - `struct Sleep`: The future of a `sleep` call.
 - `async settled()`: Waits until the app has been active for 2 seconds, nothing moves or is on its way, and nobody writes. It is for what can wait, as numbers of use. After 10 seconds it only waits for who writes to pause for 2.
@@ -1620,7 +1620,7 @@ or a `button`, has its padding.
 - `.checked(checked: ~bool)`: Shows a check before the item while `checked` is true, for the one that is chosen.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true.
 - `context_menu(content: impl Into<Element>) -> Menu`: Content with a menu that a long press opens, where the finger is. A screen reader offers the items by their names.
-- `toast<T>(message: Signal<Option<T>>) -> Element`: Shows a message for a while each time `message` is set, and then clears it: a text, or a `Toast` with a button. A new one takes the place of the last. One `toast` in the app is enough, anywhere.
+- `toast<T: Into<Toast> + Clone + PartialEq>(message: Signal<Option<T>>) -> Element`: Shows a message for a while each time `message` is set, and then clears it: a text, or a `Toast` with a button. A new one takes the place of the last. One `toast` in the app is enough, anywhere.
 - `struct Toast`: What a toast says, and what it offers to do about it. `Clone + PartialEq`
 - `Toast::new(text: impl Into<String>)`
 - `.action(label: impl Into<String>, on_tap: impl FnOnce())`: Adds a button, such as one that takes back what was done. A tap on it closes the toast.
@@ -1753,7 +1753,7 @@ for: `aratu docs sdks`.
 - `pick_contacts_with(pick: impl Fn() -> Vec<Contact>)`: Chooses the contacts for the user of a headless app, for tests. Without it they choose nobody.
 - `struct Contact { name: String, phones: Vec<String>, emails: Vec<String> }`: Somebody that the user chose, as their contacts have them. `Clone + Default + Eq + Serialize`
 - `leave_crash(place: Option<&str>)`: Has the phone of a headless app say at the next start that the app broke, for tests: at a place in the code such as `src/boats.rs:12:5`, or by something else than a panic. `app.relaunch(run)` is that start.
-- `on_crash<F>(tell: impl FnOnce(Crash) -> F)`: Gives `tell` what broke the app the last time, at each start until it returns `true`, as when a server has it. It belongs in `run`, before `aratu::run`: an app that broke as it opened waits there for `tell`, for 3 s at most.
+- `on_crash<F: Future<Output = bool>>(tell: impl FnOnce(Crash) -> F)`: Gives `tell` what broke the app the last time, at each start until it returns `true`, as when a server has it. It belongs in `run`, before `aratu::run`: an app that broke as it opened waits there for `tell`, for 3 s at most.
 - `struct Crash { at: Moment, after: Option<Duration>, version: String, system: String, place: Option<String>, said: Option<String>, calls: String }`: What broke the app. Nothing of its user is in it, so `crash.to_string()` can go to a server, and `aratu symbolicate` puts the names of the functions into that text. `Clone + Eq + Display + Serialize`
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
@@ -1766,7 +1766,7 @@ for: `aratu docs sdks`.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service. `Copy + Default + Eq + Serialize`
 - `.is_granted() -> bool`
-- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
+- `persisted<T: Serialize + DeserializeOwned>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of this phone, for tokens and passwords, and gets to no other one. The same key gives the same signal everywhere. Setting `None` deletes the value.
 - `on_storage_error(handler: impl FnMut(&StorageError))`: Calls `handler` when the phone does not keep a `secret` or a `persisted` value, or does not give it back, until its scope ends. It is told once, until it works again. In `run`, it hears of the work of `on_refresh` too.
 - `struct StorageError { kind: StorageErrorKind, key: String, reason: String }`: Why the phone does not keep a value, or does not give it back. No part of the value is in it, so `error.to_string()` can go to a server. `Clone + Eq + Display + Serialize`
