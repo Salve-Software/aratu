@@ -1,4 +1,4 @@
-//! Which version of the app is it, and on which system.
+//! Which version of the app is it, with which update, and on which system.
 
 use std::sync::OnceLock;
 
@@ -23,6 +23,24 @@ pub(super) fn facts() -> &'static Facts {
         version: version().unwrap_or_else(|| "no version".into()),
         system: system(),
     })
+}
+
+#[cfg(feature = "updates")]
+pub(super) fn update() -> Option<u32> {
+    let running = aratu_updates::Running::of_this_process();
+    running.map(|update| update.number)
+}
+
+#[cfg(not(feature = "updates"))]
+pub(super) fn update() -> Option<u32> {
+    None
+}
+
+pub(super) fn with_update(version: &str, update: Option<u32>) -> String {
+    match update {
+        Some(number) => format!("{version}, update {number}"),
+        None => version.to_owned(),
+    }
 }
 
 #[cfg(target_vendor = "apple")]

@@ -47,7 +47,7 @@ refresh = ["dep:aratu-refresh", "aratu-push?/refresh", "aratu-dylib?/refresh"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 transfers = ["dep:aratu-transfers", "aratu-dylib?/transfers"]
 # What changed in the app since a store gave it out. `aratu patch` makes it, and the app fetches it.
-updates = ["dep:aratu-updates", "aratu-dylib?/updates"]
+updates = ["dep:aratu-updates", "aratu-dylib?/updates", "aratu-system?/updates"]
 # Enters the app by what takes an update in. `aratu build` enables it.
 updates-entry = ["updates", "aratu-updates/entry"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
