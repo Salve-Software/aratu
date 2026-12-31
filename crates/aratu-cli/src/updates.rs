@@ -17,6 +17,7 @@ use aratu_patch::make::FOR_LLVM;
 use serde::Deserialize;
 
 use crate::cargo::Toolchain;
+use crate::order::name_with_crates;
 use crate::project::Project;
 use crate::{Destination, Platform, android, apple, linker};
 
@@ -143,6 +144,7 @@ pub(crate) fn enter_by_them(
             "an app that takes updates has no `crate-type` in `Cargo.toml`: the tool asks for what each \
              system needs"
         );
+        name_with_crates(toolchain, target);
         linker::stand_before(toolchain, target, "cc".into())?;
         toolchain.link_arguments.push(ENTRY_ON_APPLE.into());
     }
@@ -213,5 +215,7 @@ mod tests {
         assert!(environment.contains(&(TOLD.into(), told.into())));
         let panic = "profile.release.panic='abort'".to_owned();
         assert!(toolchain.config.contains(&panic));
+        let has_crates = |config: &String| config.contains("symbol-mangling-version=v0");
+        assert!(toolchain.config.iter().any(has_crates));
     }
 }

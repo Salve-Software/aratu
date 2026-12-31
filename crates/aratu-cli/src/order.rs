@@ -25,12 +25,16 @@ const PART_OF_MANY_FUNCTIONS: &str = "OUTLINED_FUNCTION_";
 
 // Cargo links again when an argument changed, so the list is told by one.
 pub(crate) fn link_in_order(toolchain: &mut Toolchain, target: &str) {
-    let flags = "['-C', 'symbol-mangling-version=v0']";
-    let config = format!("target.{target}.rustflags={flags}");
-    toolchain.config.push(config);
+    name_with_crates(toolchain, target);
     let list = BuildHasherDefault::<DefaultHasher>::default().hash_one(RAN_ON_ANDROID);
     let argument = format!("{ORDERED_BY}{list:x}");
     toolchain.link_arguments.push(argument);
+}
+
+pub(crate) fn name_with_crates(toolchain: &mut Toolchain, target: &str) {
+    let flags = "['-C', 'symbol-mangling-version=v0']";
+    let config = format!("target.{target}.rustflags={flags}");
+    toolchain.config.push(config);
 }
 
 pub(crate) fn arguments_for(arguments: &[OsString], library: &Path) -> Result<[String; 2]> {
