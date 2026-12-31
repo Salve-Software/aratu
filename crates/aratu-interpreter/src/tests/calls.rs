@@ -1,11 +1,14 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
-use std::{env, fs, slice};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::{env, fs, slice, thread};
 
 use object::{Object, ObjectSection, ObjectSymbol, SectionKind};
 
 use super::native::{PLACE_IN_CODE, place_in_code};
 use super::samples;
+use crate::bridge::room::count_of_segments;
 use crate::op::Word;
 use crate::program::{Function, Place, Program, Reference, Way};
 
@@ -84,7 +87,7 @@ impl Copied {
         let is_known = |function: &u64| {
             Program::check(&[Function {
                 words: words(*function),
-                references: &[],
+                references: &self.references(*function),
             }])
             .is_ok()
         };
@@ -197,6 +200,38 @@ fn threads_share_what_they_do() {
 }
 
 #[test]
+fn what_a_thread_does_as_it_ends_can_be_data_too() {
+    type Sample = fn(u64) -> u64;
+    static ENDED: AtomicU64 = AtomicU64::new(0);
+
+    struct AtTheEnd(Cell<Option<Sample>>);
+
+    impl Drop for AtTheEnd {
+        fn drop(&mut self) {
+            let told = self.0.get().map(|recursion| recursion(7));
+            ENDED.store(told.unwrap_or_default(), Ordering::SeqCst);
+        }
+    }
+
+    thread_local! {
+        static AT_THE_END: AtTheEnd = const { AtTheEnd(Cell::new(None)) };
+    }
+
+    let recursion = as_data(samples::recursion);
+    for seed in 0..200 {
+        recursion(seed);
+    }
+    assert_eq!(count_of_segments(), 1, "each call has the room of the last");
+    let ended = thread::spawn(move || {
+        AT_THE_END.with(|at_the_end| at_the_end.0.set(Some(recursion)));
+        recursion(3)
+    });
+    let before = ended.join().expect("nothing broke");
+    assert_eq!(before, samples::recursion(3));
+    assert_eq!(ENDED.load(Ordering::SeqCst), samples::recursion(7));
+}
+
+#[test]
 fn the_program_and_the_functions_call_each_other_as_deep_as_they_like() {
     type Sample = fn(u64) -> u64;
     static BACK: OnceLock<fn(u64, Sample) -> u64> = OnceLock::new();
@@ -216,9 +251,7 @@ fn the_program_and_the_functions_call_each_other_as_deep_as_they_like() {
     let as_data = unsafe { std::mem::transmute::<u64, fn(u64, Sample) -> u64>(entry) };
     BACK.set(as_data).expect("the first time");
     assert_eq!(native(DEPTH), all_native(DEPTH));
-    assert_eq!(
-        native(DEPTH),
-        all_native(DEPTH),
-        "again, in the room that is there"
-    );
+    let count = count_of_segments();
+    assert_eq!(native(DEPTH), all_native(DEPTH));
+    assert_eq!(count_of_segments(), count, "it has the room of the first");
 }

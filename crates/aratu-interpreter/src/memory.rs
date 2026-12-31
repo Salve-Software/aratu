@@ -231,9 +231,11 @@ fn vector_access<const IS_NEAR: bool>(scale: u32, is_load: bool) -> Run {
 }
 
 fn literal(word: Word, here: Here) -> Option<Op> {
+    if !here.leads_away {
+        return None;
+    }
     let mut op = Op {
         n: ZERO,
-        number: here.address().wrapping_add_signed(4 * word.signed(23, 5)),
         ..Op::new(load_ahead)
     };
     let size = word.bits(31, 30);

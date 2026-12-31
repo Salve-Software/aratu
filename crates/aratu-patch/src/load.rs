@@ -1,0 +1,177 @@
+//! A patch as a part of the program that runs.
+
+use std::alloc::{Layout, alloc_zeroed, handle_alloc_error};
+use std::ffi::{CString, c_char, c_int, c_void};
+use std::{fmt, ptr};
+
+use aratu_interpreter::{self as interpreter, Place, Program};
+
+use crate::build::build_of;
+use crate::patch::{Data, OfSystem, Patch, To};
+
+#[cfg(target_vendor = "apple")]
+const EVERYWHERE: *mut c_void = ptr::without_provenance_mut(-2_isize as usize);
+#[cfg(not(target_vendor = "apple"))]
+const EVERYWHERE: *mut c_void = ptr::null_mut();
+
+const NOW: c_int = 2;
+
+unsafe extern "C" {
+    fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+/// The functions of a patch, which can be called for as long as the process lives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loaded {
+    entries: Vec<(String, u64)>,
+}
+
+/// Why a patch does not become a part of the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It is for another build of the program.
+    OtherBuild,
+    Code(interpreter::Refused),
+    /// The system has nothing with this name.
+    Missing(String),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherBuild => write!(f, "the patch is for another build of the app"),
+            Self::Code(refused) => write!(f, "{refused}"),
+            Self::Missing(name) => write!(f, "the system has no {name}"),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
+impl From<interpreter::Refused> for Refused {
+    fn from(refused: interpreter::Refused) -> Self {
+        Self::Code(refused)
+    }
+}
+
+impl Loaded {
+    /// The address of the function that takes the place of the one with this name.
+    pub fn entry(&self, name: &str) -> Option<u64> {
+        let mut entries = self.entries();
+        entries.find(|(of, _)| *of == name).map(|(_, entry)| entry)
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (&str, u64)> {
+        let entries = self.entries.iter();
+        entries.map(|(name, entry)| (name.as_str(), *entry))
+    }
+}
+
+impl Data {
+    /// What the start of the data can be divided by, and the most that a part of it may ask for.
+    pub const ALIGNMENT: u64 = 128;
+}
+
+impl Patch {
+    /// Makes the patch a part of the program that begins at `program`. That is this very one, and has run none of the
+    /// functions of the patch.
+    #[doc(hidden)]
+    pub unsafe fn load(&self, program: *const u8) -> Result<Loaded, Refused> {
+        // SAFETY: the caller promises that the program is there.
+        if unsafe { build_of(program) } != Some(&self.build) {
+            return Err(Refused::OtherBuild);
+        }
+        let libraries = self.libraries.iter().map(|name| open(name));
+        let mut places = vec![EVERYWHERE];
+        places.extend(libraries.collect::<Result<Vec<_>, _>>()?);
+        let find = |one| find(one, &places);
+        let of_system: Vec<u64> = self.of_system.iter().map(find).collect::<Result<_, _>>()?;
+        let data = room_for(&self.data);
+        // SAFETY: the room is as large as the data, and nobody else knows it yet.
+        unsafe { data.copy_from_nonoverlapping(self.data.bytes.as_ptr(), self.data.bytes.len()) };
+        let place_of = |to: To| match to {
+            To::Program(place) => Place::Address(program as u64 + place),
+            To::Function(number) => Place::Function(number),
+            To::Data(place) => Place::Address(data as u64 + place),
+            To::System(number) => Place::Address(of_system[number as usize]),
+        };
+        let refers = |reference: &crate::Reference| interpreter::Reference {
+            word: reference.word,
+            way: reference.way,
+            to: place_of(reference.to),
+        };
+        let references: Vec<Vec<interpreter::Reference>> = self
+            .functions
+            .iter()
+            .map(|function| function.references.iter().map(refers).collect())
+            .collect();
+        let functions: Vec<interpreter::Function<'_>> = self
+            .functions
+            .iter()
+            .zip(&references)
+            .map(|(function, references)| interpreter::Function {
+                words: &function.words,
+                references,
+            })
+            .collect();
+        // SAFETY: whoever loads a patch promises that it is for this program.
+        let code = unsafe { Program::load(&functions) }?;
+        for (at, to) in &self.data.pointers {
+            let address = match place_of(*to) {
+                Place::Address(address) => address,
+                Place::Function(number) => code.entry(number as usize)?,
+            };
+            // SAFETY: a patch that was read has its pointers inside of its data.
+            unsafe {
+                data.add(*at as usize)
+                    .cast::<u64>()
+                    .write_unaligned(address);
+            }
+        }
+        #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))]
+        // SAFETY: the data is as the patch says, and stays where it is.
+        unsafe {
+            crate::threads::prepare(data, &self.data.of_thread);
+        }
+        let entry =
+            |root: &crate::Root| Ok((root.name.clone(), code.entry(root.function as usize)?));
+        let entries = self
+            .roots
+            .iter()
+            .map(entry)
+            .collect::<Result<_, Refused>>()?;
+        Ok(Loaded { entries })
+    }
+}
+
+fn open(library: &str) -> Result<*mut c_void, Refused> {
+    let missing = || Refused::Missing(library.to_owned());
+    let name = CString::new(library).map_err(|_| missing())?;
+    // SAFETY: the name is a C string, of a library that the new version of the program would load as well.
+    let library = unsafe { dlopen(name.as_ptr(), NOW) };
+    (!library.is_null()).then_some(library).ok_or_else(missing)
+}
+
+fn find(one: &OfSystem, places: &[*mut c_void]) -> Result<u64, Refused> {
+    let missing = || Refused::Missing(one.name.clone());
+    let name = CString::new(one.name.as_str()).map_err(|_| missing())?;
+    let found = places.iter().find_map(|place| {
+        // SAFETY: the name is a C string, and the loader of the system only looks for it.
+        let found = unsafe { dlsym(*place, name.as_ptr()) };
+        (!found.is_null()).then_some(found as u64)
+    });
+    let found = found.or(one.may_be_missing.then_some(0));
+    found.ok_or_else(missing)
+}
+
+fn room_for(data: &Data) -> *mut u8 {
+    let size = data.size.max(1) as usize;
+    let layout = Layout::from_size_align(size, Data::ALIGNMENT as usize).expect("a size that fits");
+    // SAFETY: the size is not zero.
+    let room = unsafe { alloc_zeroed(layout) };
+    if room.is_null() {
+        handle_alloc_error(layout);
+    }
+    room
+}

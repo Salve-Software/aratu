@@ -500,6 +500,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-patch"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-damage",
+ "aratu-interpreter",
+ "ed25519-compact",
+ "memchr",
+ "miniz_oxide 0.9.1",
+ "object 0.41.1",
+]
+
+[[package]]
 name = "aratu-pdf"
 version = "0.0.0-dev"
 dependencies = [
@@ -1264,6 +1276,15 @@ version = "0.0.0-dev"
 dependencies = [
  "aratu",
  "support",
+]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+dependencies = [
+ "getrandom",
 ]
 
 [[package]]

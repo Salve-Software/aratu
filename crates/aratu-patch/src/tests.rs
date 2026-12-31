@@ -1,0 +1,70 @@
+//! A program with a patch does as one that is built anew.
+
+mod builds;
+
+use std::fs;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::Patch;
+use crate::make::{Entrances, Impossible, Made, make};
+use builds::{Linked, builds, command_for, show};
+
+fn patch_from(store: &Linked, now: &Linked) -> Result<Made, Impossible> {
+    let entrances = Entrances {
+        roots: &[show()],
+        stay: &[],
+    };
+    make(&store.build(), &now.build(), entrances)
+}
+
+fn shown_by(program: &Linked, patch: Option<&Patch>) -> String {
+    static PATCHES: AtomicU32 = AtomicU32::new(0);
+    let mut run = command_for(&program.file);
+    if let Some(patch) = patch {
+        let number = PATCHES.fetch_add(1, Ordering::Relaxed);
+        let file = program.file.with_extension(format!("{number}.patch"));
+        fs::write(&file, patch.to_bytes()).expect("a file for the patch");
+        run.arg(file);
+    }
+    let done = run.output().expect("the program");
+    let problem = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{}: {problem}", done.status);
+    String::from_utf8(done.stdout).expect("texts")
+}
+
+#[test]
+fn a_program_with_a_patch_does_as_the_new_one() {
+    let [store, now, _] = builds();
+    let made = patch_from(store, now).expect("a patch");
+    let expected = shown_by(now, None);
+    assert_ne!(shown_by(store, None), expected);
+    assert_eq!(shown_by(store, Some(&made.patch)), expected);
+}
+
+#[test]
+fn a_new_text_is_a_small_patch() {
+    let [store, _, with_a_text] = builds();
+    let made = patch_from(store, with_a_text).expect("a patch");
+    let expected = shown_by(with_a_text, None);
+    assert_ne!(shown_by(store, None), expected);
+    assert_eq!(shown_by(store, Some(&made.patch)), expected);
+    assert!(made.changed.len() <= 2, "{:?}", made.changed);
+    assert!(made.functions.len() <= 8, "{:?}", made.functions);
+    assert!(made.all > 200, "{} functions", made.all);
+}
+
+#[test]
+fn what_did_not_change_needs_no_patch() {
+    let [store, ..] = builds();
+    let made = patch_from(store, store).expect("a patch");
+    assert!(made.functions.is_empty() && made.patch.roots.is_empty());
+}
+
+#[test]
+fn a_patch_is_written_and_read_the_same() {
+    let [store, now, with_a_text] = builds();
+    let patch = patch_from(store, now).expect("a patch").patch;
+    assert_eq!(Patch::from_bytes(&patch.to_bytes()), Ok(patch));
+    let small = patch_from(store, with_a_text).expect("a patch").patch;
+    aratu_damage::read_damaged(&small.to_bytes(), |copy| drop(Patch::from_bytes(copy)));
+}

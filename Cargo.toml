@@ -37,6 +37,7 @@ aratu-maps = { path = "crates/aratu-maps" }
 aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-microphone = { path = "crates/aratu-microphone" }
+aratu-patch = { path = "crates/aratu-patch" }
 aratu-pdf = { path = "crates/aratu-pdf" }
 aratu-net = { path = "crates/aratu-net" }
 aratu-notifications = { path = "crates/aratu-notifications" }

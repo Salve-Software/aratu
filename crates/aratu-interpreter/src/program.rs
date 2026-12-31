@@ -16,7 +16,8 @@ pub struct Function<'a> {
     pub references: &'a [Reference],
 }
 
-/// What the instruction with this number refers to. Those of a function are in the order of their numbers.
+/// What the instruction with this number refers to. Those of a function are in the order of their numbers, and it
+/// leaves for nothing without one.
 #[derive(Clone, Copy, Debug)]
 pub struct Reference {
     pub word: u32,
@@ -73,12 +74,13 @@ impl fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 impl Program {
+    /// How many of its functions the program itself can call.
+    pub const MOST_ENTRIES: usize = bridge::ENTRIES;
+
     /// Returns the first instruction that the interpreter does not know, if there is one.
     pub fn check(functions: &[Function<'_>]) -> Result<(), Refused> {
         for (number, function) in functions.iter().enumerate() {
-            for index in 0..function.words.len() {
-                read(function, (number, index), 0)?;
-            }
+            each(function, number, 0, |_, _| Ok(()))?;
         }
         Ok(())
     }
@@ -99,26 +101,19 @@ impl Program {
             })
             .collect();
         for (number, function) in functions.iter().enumerate() {
-            let mut references = function.references.iter().peekable();
-            for index in 0..function.words.len() {
-                let mut op = read(function, (number, index), starts[number])?;
-                let refers = |reference: &&Reference| reference.word as usize == index;
-                while let Some(reference) = references.next_if(refers) {
-                    let word = Word(function.words[index]);
-                    let nowhere = Refused::Reference {
-                        function: number,
-                        word: index,
-                    };
-                    op = refer(op, word, reference, &starts, nowhere)?;
-                }
-                ops.push(op);
-            }
-            if let Some(left) = references.next() {
-                return Err(Refused::Reference {
+            each(function, number, starts[number], |op, reference| {
+                let Some(reference) = reference else {
+                    ops.push(op);
+                    return Ok(());
+                };
+                let word = Word(function.words[reference.word as usize]);
+                let nowhere = Refused::Reference {
                     function: number,
-                    word: left.word as usize,
-                });
-            }
+                    word: reference.word as usize,
+                };
+                ops.push(refer(op, word, reference, &starts, nowhere)?);
+                Ok(())
+            })?;
         }
         ops.leak();
         Ok(Self { starts })
@@ -138,20 +133,34 @@ pub(crate) fn run(cpu: &mut Cpu, first: At) {
     }
 }
 
-fn read(
-    function: &Function<'_>,
-    (number, index): (usize, usize),
+fn each<'a>(
+    function: &Function<'a>,
+    number: usize,
     start: u64,
-) -> Result<Op, Refused> {
-    let here = Here {
-        start,
-        index,
-        count: function.words.len(),
-    };
-    decode(Word(function.words[index]), here).ok_or(Refused::Instruction {
-        function: number,
-        word: index,
-    })
+    mut take: impl FnMut(Op, Option<&'a Reference>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    let mut references = function.references.iter().peekable();
+    for (index, word) in function.words.iter().enumerate() {
+        let reference = references.next_if(|reference| reference.word as usize == index);
+        let here = Here {
+            start,
+            index,
+            count: function.words.len(),
+            leads_away: reference.is_some(),
+        };
+        let op = decode(Word(*word), here).ok_or(Refused::Instruction {
+            function: number,
+            word: index,
+        })?;
+        take(op, reference)?;
+    }
+    match references.next() {
+        None => Ok(()),
+        Some(left) => Err(Refused::Reference {
+            function: number,
+            word: left.word as usize,
+        }),
+    }
 }
 
 fn refer(

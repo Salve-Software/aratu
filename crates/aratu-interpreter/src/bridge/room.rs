@@ -1,0 +1,119 @@
+//! The stack of the interpreter. That of the thread belongs to the functions that it runs.
+
+use std::cell::Cell;
+use std::ffi::{c_int, c_void};
+use std::mem::MaybeUninit;
+use std::ptr;
+use std::sync::OnceLock;
+
+const SEGMENT: usize = 256 * 1024;
+const LEAST: u64 = 16 * 1024;
+
+type Segment = Box<[MaybeUninit<u128>]>;
+type Segments = Vec<Segment>;
+#[cfg(target_vendor = "apple")]
+type Key = std::ffi::c_ulong;
+#[cfg(not(target_vendor = "apple"))]
+type Key = std::ffi::c_uint;
+
+unsafe extern "C" {
+    fn pthread_key_create(key: *mut Key, at_the_end: unsafe extern "C" fn(*mut c_void)) -> c_int;
+    fn pthread_setspecific(key: Key, value: *const c_void) -> c_int;
+}
+
+#[repr(C)]
+pub(crate) struct Room {
+    top: Cell<u64>,
+    bottom: Cell<u64>,
+    segments: Cell<*mut Segments>,
+}
+
+thread_local! {
+    static ROOM: Room = const {
+        Room {
+            top: Cell::new(0),
+            bottom: Cell::new(0),
+            segments: Cell::new(ptr::null_mut()),
+        }
+    };
+}
+
+pub(super) fn of_this_thread() -> *const Room {
+    ROOM.with(ptr::from_ref)
+}
+
+impl Room {
+    pub(super) fn top(&self) -> u64 {
+        self.top.get()
+    }
+
+    // The next segment is only for a call that has too little of this one left, and stays for others.
+    pub(super) fn make(&self) -> [u64; 2] {
+        if self.segments.get().is_null() {
+            self.begin();
+        }
+        let before = [self.top.get(), self.bottom.get()];
+        let [top, bottom] = before;
+        if top - bottom < LEAST {
+            // SAFETY: only this thread has them, which is not in `go_on_in`.
+            let segments = unsafe { &*self.segments.get() };
+            let is_this = |segment: &Segment| segment.as_ptr() as u64 == bottom;
+            let this = segments.iter().position(is_this);
+            self.go_on_in(this.map_or(0, |this| this + 1));
+        }
+        before
+    }
+
+    pub(super) fn give_back(&self, [top, bottom]: [u64; 2]) {
+        self.top.set(top);
+        self.bottom.set(bottom);
+    }
+
+    fn begin(&self) {
+        let segments: *mut Segments = Box::into_raw(Box::default());
+        self.segments.set(segments);
+        // SAFETY: the key is one of `key_of_segments`, and `free` takes what this gives.
+        unsafe { pthread_setspecific(key_of_segments(), segments.cast()) };
+        self.go_on_in(0);
+    }
+
+    fn go_on_in(&self, number: usize) {
+        // SAFETY: only this thread has them, and nothing else of it is with them now.
+        let segments = unsafe { &mut *self.segments.get() };
+        if number == segments.len() {
+            segments.push(Box::new_uninit_slice(SEGMENT / size_of::<u128>()));
+        }
+        let segment = segments[number].as_ptr_range();
+        self.bottom.set(segment.start as u64);
+        self.top.set(segment.end as u64);
+    }
+}
+
+fn key_of_segments() -> Key {
+    static KEY: OnceLock<Key> = OnceLock::new();
+    *KEY.get_or_init(|| {
+        let mut key = 0;
+        // SAFETY: the key has a place, and `free` takes what `begin` keeps under it.
+        let error = unsafe { pthread_key_create(&raw mut key, free) };
+        assert_eq!(error, 0, "the system has no more values for each thread");
+        key
+    })
+}
+
+// What else a thread does as it ends can be data too, and then begins anew: the system comes back here after that.
+unsafe extern "C" fn free(segments: *mut c_void) {
+    ROOM.with(|room| {
+        if room.segments.get() == segments.cast() {
+            room.segments.set(ptr::null_mut());
+            room.give_back([0, 0]);
+        }
+    });
+    // SAFETY: `begin` made them, and nobody runs in them at the end of the thread.
+    drop(unsafe { Box::from_raw(segments.cast::<Segments>()) });
+}
+
+#[cfg(test)]
+pub(crate) fn count_of_segments() -> usize {
+    // SAFETY: only this thread has them.
+    ROOM.with(|room| unsafe { room.segments.get().as_ref() }.map_or(0, Vec::len))
+}
