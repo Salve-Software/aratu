@@ -1970,9 +1970,9 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 ## updates: What changed in the code of the app, without a store, in `aratu::updates`, with the feature `updates`
 
 What changed in the code of an app reaches the phones without a store: a text, an error of yours, of a crate or of
-Aratu itself. Each phone fetches a few KB with what changed, and has it from the next start of the app on. There is
-nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints what else
-`Cargo.toml` needs:
+Aratu itself. Each phone fetches a few KB with what changed, and has it from the next start of the app on, or at once if
+it is urgent. There is nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints
+what else `Cargo.toml` needs:
 
 ```sh
 aratu updates key
@@ -2014,6 +2014,19 @@ no file:
 updates list android` tells how it stands. Each changes a file in `updates`, which goes to the address again. An app
 looks there 5 seconds after it opened, and as somebody comes back to it after half an hour.
 
+**An urgent one does not wait for the next start.** With `aratu patch android --urgent` an app that is open begins again
+with it as soon as it is there. Its window and its process stay, and so does what is in `saved` and `persisted`, such
+as the screen of a `stack` that it shows. All else begins anew, also a text that somebody is writing and is not `saved`.
+An app can take any update that waits in the same way, as from a button:
+
+```rust
+button("Update now").on_tap(updates::apply_now).disabled(|| updates::waiting().is_none())
+```
+
+`apply_now` returns whether it does, and `aratu patch` tells when an update can only come with the next start: when it
+has another version of Aratu, and on Android when it uses a `thread_local!` of the app. One that uses a `static` of the
+app comes at once only with `--urgent`, as more functions have to come with it then.
+
 An app that breaks with an update goes back by itself: after one panic, or two starts that ended within 5 seconds. It
 never takes that one again, and waits for the next. `on_crash` of the feature `system` then tells what broke it, and in
 which update (`aratu docs system`). `aratu patch` leaves the names of the functions in a folder beside the `.base`,
@@ -2023,7 +2036,7 @@ which ends in `.3.symbols` for the third update: keep that too, and `aratu symbo
 work on it. So it can be tried with the app of the store before anybody else has it.
 
 `updates::running()` is the number of the update that the app runs with, for a page that tells its version, and
-`updates::waiting()` that of one that is there from the next start on. `updates::look().await` looks now. An app of
+`updates::waiting()` that of one that waits for the next start. `updates::look().await` looks now. An app of
 `cargo` or `aratu run` gets none. In a test `updates::arrive(4)` is one that waits, and `updates::run_with(Some(3))`
 one that runs.
 

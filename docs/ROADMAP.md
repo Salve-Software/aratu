@@ -313,6 +313,7 @@ The goals beyond the phases:
 - [x] An app that has it from its next start on, signed, a part of the phones first, and that goes back by itself
   (ADR-0175)
 - [x] The calls of a crash in what came as data, with their names (`crash.version`, ADR-0171)
+- [x] An app that is open and begins again with what is urgent, on the screen that it shows (ADR-0176)
 - [ ] The same tried on an iPhone, and by the review of Apple
 - [ ] Later, a platform for updates, for who has no place for the files or wants to see more: which phones have which
   one, and how many went back. Until then they go to an address of whoever makes the app, which stays possible
