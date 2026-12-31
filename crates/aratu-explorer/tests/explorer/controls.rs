@@ -1,13 +1,13 @@
 //! What `look` says of what can be tapped, written in or scrolled, and of images.
 
 use aratu_components::{
-    ButtonKind, badge, button, calendar, card, dialog, icon_button, list_row, nav_bar, stepper,
-    swipe_action, swipeable, switch, tab_view, text_field, toast, wheel,
+    ButtonKind, badge, button, calendar, card, dialog, icon_button, list_row, loading_state,
+    nav_bar, stepper, swipe_action, swipeable, switch, tab_view, text_field, toast, wheel,
 };
 use aratu_explorer::{Phone, Rule, look};
 use aratu_ui::{
-    Date, Element, Insets, Justify, Rgba, Role, Signal, column, icon, image, images, list, rich,
-    row, safe_area, scroll, signal, span, text,
+    Date, Element, Insets, Justify, Rgba, Role, Signal, column, icon, image, images, list, list_of,
+    rich, row, safe_area, scroll, show, signal, span, text,
 };
 
 use crate::{STAR, page, plain_button, rules_of, shown};
@@ -353,6 +353,13 @@ fn an_empty_list_that_says_nothing_is_told() {
             .child(rows)
     };
     assert_eq!(rules_of(words_above), []);
+    let waits_above = || {
+        let boats = list_of(Vec::<&str>::new, |name| *name, |name| text(name));
+        let waits = show(|| true, || loading_state().into());
+        let content = column().child(waits).child(boats.flex(1.0));
+        aratu_components::page("Harbors").filled_by(content).into()
+    };
+    assert_eq!(rules_of(waits_above), [], "what turns says that it waits");
 }
 
 #[test]

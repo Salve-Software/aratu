@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -99,6 +99,12 @@ the one on top leaves from over it. No screen between them is seen. The one that
 another place in the stack until the change is over, right under the new one or right over the one
 that comes back, and the position says the rest, as before. A test makes 12 changes at random to
 each of 300 stacks, some of them before the last one was over.
+
+Since version 1.5 `current()` tells which screen is on top, and what reads it follows. An app needs
+that for what comes in from elsewhere: a message for the chat that is open is read already, and has
+to be no notification. `depth()` was all that could be asked, so two of three coding agents that
+wrote such a chat (`bench/agents/crew.md`) kept a signal of their own beside the stack, to be set as
+the screen opens and cleared as it closes.
 
 ## References
 

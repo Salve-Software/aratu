@@ -173,7 +173,8 @@ The screens are the values of an enum, and a function returns the element of eac
 `components`, has the bar with a button to go back. What two screens share, such as what one chooses
 for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
 and `Deserialize` on the enum: the open screens come back after the system ended the app.
-`aratu docs trip` has a screen that asks another one for something.
+`aratu docs trip` has a screen that asks another one for something. `screens.current()` is the one on
+top: a message that comes in for the chat that is open is read already.
 
 ## animation
 
@@ -321,7 +322,9 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 With no network a request fails at once, with `Error::Unreachable`. One that has to arrive some time
 waits instead, and is sent when there is one: `fetch(request).wait_for_network().await`. `is_online()`
 is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`, and not to refuse a
-request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away.
+request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away, and
+`app.relaunch(run)` opens the app again with what it kept. One that has kept nothing yet is a
+`Headless::launch(run)` with no `respond_with` before it: no server is there.
 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,

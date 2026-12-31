@@ -81,7 +81,7 @@ impl Headless {
         self.flush();
     }
 
-    /// Takes the network away, or gives it back, also for the next launch. Without one every request,
+    /// Takes the network away, or gives it back, also for a `relaunch`. Without one every request,
     /// socket and image fails, and what is on its way is lost.
     pub fn set_online(&mut self, is_online: bool) {
         network::set_in_test(is_online);

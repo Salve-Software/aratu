@@ -14,8 +14,8 @@ use aratu_shell::{Appearance, BackEdge, BackPreview, Config};
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{environment, flush, gestures};
 use crate::{
-    Element, Headless, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved,
-    signal, stack, text,
+    Element, Headless, Rgba, Signal, Stack, animation, column, effect, memo, mount, on_cleanup,
+    row, saved, signal, stack, text,
 };
 
 const WIDTH: f32 = 400.0;
@@ -440,6 +440,27 @@ fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     nav.pop();
     settle(&mut scene);
     assert!(take_requests().shows_another_screen, "the one below");
+}
+
+#[test]
+fn what_depends_on_the_current_screen_follows_the_one_on_top() {
+    let nav = Stack::new(0);
+    let read = Rc::new(RefCell::new(Vec::new()));
+    let told = Rc::clone(&read);
+    let current = memo(move || nav.current());
+    effect(move || told.borrow_mut().push(current.get()));
+    let mut scene = start(nav);
+    nav.push(1);
+    nav.push(2);
+    settle(&mut scene);
+    nav.pop();
+    assert_eq!(nav.current(), 1, "though the other one still leaves");
+    settle(&mut scene);
+    nav.set([0, 3]);
+    settle(&mut scene);
+    nav.pop_to_root();
+    settle(&mut scene);
+    assert_eq!(*read.borrow(), [0, 1, 2, 1, 3, 0]);
 }
 
 #[test]

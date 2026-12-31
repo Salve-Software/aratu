@@ -502,7 +502,8 @@ The screens are the values of an enum, and a function returns the element of eac
 `components`, has the bar with a button to go back. What two screens share, such as what one chooses
 for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
 and `Deserialize` on the enum: the open screens come back after the system ended the app.
-`aratu docs trip` has a screen that asks another one for something.
+`aratu docs trip` has a screen that asks another one for something. `screens.current()` is the one on
+top: a message that comes in for the chat that is open is read already.
 
 - `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open, and one without a `background` has the color behind the app, which `Config` has.
 - `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum.
@@ -514,6 +515,7 @@ and `Deserialize` on the enum: the open screens come back after the system ended
 - `.back_look(look: impl Fn(BackGesture) -> Option<BackLook>)`: Sets how screens that are not mounted yet look along the system's back gesture, in place of the transition. With `None` they stay still until it ends.
 - `.transition(transition: StackTransition)`: Sets how screens change, for those that are not mounted yet. They slide by default.
 - `.depth() -> usize`: Returns the number of open screens. Reactive.
+- `.current() -> T`: Returns the current screen, the one on top. Reactive.
 - `.push(screen: T)`: Opens a screen on top of the current one, with an animation.
 - `.pop() -> bool`: Closes the current screen, with an animation. Returns `false` when it is the first one.
 - `.pop_to_root() -> bool`: Goes back to the first screen, with a single animation.
@@ -810,7 +812,9 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 With no network a request fails at once, with `Error::Unreachable`. One that has to arrive some time
 waits instead, and is sent when there is one: `fetch(request).wait_for_network().await`. `is_online()`
 is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`, and not to refuse a
-request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away.
+request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away, and
+`app.relaunch(run)` opens the app again with what it kept. One that has kept nothing yet is a
+`Headless::launch(run)` with no `respond_with` before it: no server is there.
 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
@@ -1049,7 +1053,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
-- `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
+- `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for a `relaunch`. Without one every request, socket and image fails, and what is on its way is lost.
 - `.set_screen_reader(is_on: bool)`: Turns a screen reader on or off, for `is_screen_reader_on`. `read` and `find` need none.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
