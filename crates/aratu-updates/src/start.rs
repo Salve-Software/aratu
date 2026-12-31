@@ -1,22 +1,14 @@
 //! Which version of itself an app begins with.
 
 use std::error::Error;
-use std::ptr;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use aratu_patch::{Loaded, Patch, build_of};
 
 use crate::about::About;
+use crate::began::{how, note_program, note_update, program};
 use crate::disk::Disk;
 use crate::proof::Proof;
-
-// The app of the store begins and its update goes on, which can have another version of this crate. So all that the
-// one tells the other are these numbers, by a name that stays: how it began, and where the program is.
-#[unsafe(no_mangle)]
-static ARATU_BEGAN: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-
-const HAS_BEGUN: u64 = 1 << 63;
 
 pub(crate) struct Started {
     pub(crate) about: About,
@@ -36,17 +28,13 @@ impl Started {
     }
 
     fn of_this_process() -> Option<Self> {
-        let [began, program] = &ARATU_BEGAN;
-        if began.load(Ordering::Acquire) & HAS_BEGUN == 0 {
-            return None;
-        }
-        let program = ptr::with_exposed_provenance(program.load(Ordering::Relaxed) as usize);
+        let program = program()?;
         let about = About::of_this_app()?;
         // SAFETY: `begin` was told that the program is there.
         let build = unsafe { build_of(program) }?;
         let disk = Disk::of(about.app, build)?;
         Some(Self {
-            proof: Proof::of_this_start(&disk, began),
+            proof: Proof::of_this_start(&disk, how()),
             about,
             build,
             disk,
@@ -56,15 +44,13 @@ impl Started {
 
 /// Takes in the update that is there for the program that begins at `program`, and that has done nothing yet.
 #[doc(hidden)]
-pub unsafe fn begin(program: *const u8) -> Option<Loaded> {
+pub unsafe fn begin(program: *const u8) -> Option<&'static Loaded> {
     let about = About::of_this_app()?;
     // SAFETY: the caller promises that the program begins there.
     let build = unsafe { build_of(program) }?;
     let disk = Disk::of(about.app, build)?;
-    let [began, place] = &ARATU_BEGAN;
-    place.store(program.expose_provenance() as u64, Ordering::Relaxed);
-    began.fetch_or(HAS_BEGUN, Ordering::Release);
-    let proof = Proof::begin(&disk, began)?;
+    note_program(program);
+    let proof = Proof::begin(&disk, how())?;
     let number = proof.number();
     let patch = match read(&about, &disk, number) {
         Ok(patch) => patch,
@@ -81,11 +67,11 @@ pub unsafe fn begin(program: *const u8) -> Option<Loaded> {
         Ok(loaded) => {
             #[cfg(all(target_os = "android", feature = "entry"))]
             proof.follow_a_process_without_an_app();
-            Some(loaded)
+            Some(note_update(loaded))
         }
         Err(error) => {
             tell(&format!("update {number} is not used: {error}"));
-            proof.broke();
+            proof.is_refused();
             None
         }
     }

@@ -14,15 +14,16 @@ use aratu_ui::{
     AppState, after, app_state, background, effect, is_unseen, spawn, unowned, works_unseen,
 };
 
+use crate::began::{RUNS_AN_UPDATE, number_in};
 use crate::disk::Disk;
+use crate::state::State;
 
 const LONG_ENOUGH: Duration = Duration::from_secs(5);
 const UNTIL_SOMEBODY_SEES_IT: Duration = Duration::from_secs(2);
 
-const RUNS_AN_UPDATE: u64 = 1 << 62;
-const COUNTS: u64 = 1 << 61;
-const WENT_WELL: u64 = 1 << 60;
-const HAS_AN_APP: u64 = 1 << 59;
+const COUNTS: u64 = 1 << 62;
+const WENT_WELL: u64 = 1 << 61;
+const HAS_AN_APP: u64 = 1 << 60;
 
 #[derive(Clone)]
 pub(crate) struct Proof {
@@ -46,10 +47,9 @@ impl Proof {
     }
 
     pub(crate) fn of_this_start(disk: &Disk, start: &'static AtomicU64) -> Option<Self> {
-        let how = start.load(Ordering::Relaxed);
-        (how & RUNS_AN_UPDATE != 0).then(|| Self {
+        Some(Self {
             disk: disk.clone(),
-            number: how as u32,
+            number: number_in(start.load(Ordering::Relaxed))?,
             start,
         })
     }
@@ -130,12 +130,22 @@ impl Proof {
         }));
     }
 
-    pub(crate) fn broke(&self) {
+    fn broke(&self) {
         let _is_kept = self.disk.change(|state| state.give_up(self.number));
     }
 
+    pub(crate) fn is_refused(&self) {
+        self.does_not_run(|state| state.give_up(self.number));
+    }
+
     pub(crate) fn is_not_here(&self) {
-        let _is_kept = self.disk.change(|state| state.forget(self.number));
+        self.does_not_run(|state| state.forget(self.number));
+    }
+
+    fn does_not_run(&self, keep: impl FnOnce(&mut State)) {
+        self.start
+            .fetch_and(!(RUNS_AN_UPDATE | COUNTS), Ordering::Relaxed);
+        let _is_kept = self.disk.change(keep);
     }
 
     #[cfg(all(target_os = "android", feature = "entry"))]
@@ -233,6 +243,18 @@ mod tests {
         app.set_app_state(AppState::Active);
         app.advance(1.0);
         assert_eq!(starts_until_it_goes_back(&disk), 1);
+    }
+
+    #[test]
+    fn one_that_cannot_be_read_does_not_run() {
+        let disk = disk_with_an_update("unread");
+        let proof = begin(&disk).expect("an update");
+        assert!(Proof::of_this_start(&disk, proof.start).is_some());
+        proof.is_not_here();
+        assert!(Proof::of_this_start(&disk, proof.start).is_none());
+        let state = disk.state().expect("a state");
+        assert_eq!((state.installed, &*state.broke), (None, &[][..]));
+        disk.remove();
     }
 
     #[test]
