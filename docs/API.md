@@ -50,9 +50,10 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 
 As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
 wide as it is. What has to cover the padding of its column, as a photo at the top of a card, is
-`.edge_to_edge()`. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
-keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
-words over a picture, labels that wrap and a button that stays at the bottom.
+`.edge_to_edge()`, unless a signal gives that padding, as the safe area. A `page`, of `components`,
+scrolls and keeps clear of the notch, the bars and the keyboard by itself. A screen without one
+takes `.padding_edges(safe_area)`. `aratu docs poster` has words over a picture, labels that wrap
+and a button that stays at the bottom.
 
 - `.length(side: Side, length: ~Length)`: Sets any of the lengths, in points, as a fraction of what it is in or automatic.
 - `.width(pixels: ~f32)`
@@ -98,7 +99,7 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 - `.align_self(align: Align)`: Aligns this element across the main axis of its parent.
 - `.justify(justify: Justify)`: Distributes the children along the main axis.
 - `.center()`: Centers the children on both axes.
-- `.edge_to_edge()`: Takes the element to the edges of the column around it, over its padding, as a photo at the top of a card. Its own padding at the sides is no less then, and there is no gap between two such elements.
+- `.edge_to_edge()`: Takes the element to the edges of the column around it, over a padding that follows no signal, as a photo at the top of a card. Its own padding at the sides is no less then, and two such have no gap.
 - `enum Align { Stretch, Start, Center, End, Baseline }`: How children align on the cross axis.
 - `enum Justify { Start, Center, End, SafeEnd, SpaceBetween, SpaceAround, SpaceEvenly }`: How children are distributed on the main axis when there is room left. Those that do not fit go past the start with `End`, and past the end with `SafeEnd`.
 - `enum Side { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Left, Top, Right, Bottom, Basis, MarginLeft, MarginTop, MarginRight, MarginBottom, PaddingLeft, PaddingTop, PaddingRight, PaddingBottom, ColumnGap, RowGap }`: The lengths of a style. A margin that is `Auto` takes what is left of the room. A fraction of a margin or a padding is of the width of the parent, and one of a gap of the element itself.

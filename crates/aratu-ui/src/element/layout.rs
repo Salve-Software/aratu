@@ -19,6 +19,8 @@ pub(crate) struct RareLayout {
     pub(crate) hidden: Option<Box<dyn Fn() -> bool>>,
     pub(crate) rules: Option<Rc<dyn Arrange>>,
     pub(crate) color_of_lines: Option<ReadColor>,
+    pub(crate) rows_later: Vec<u32>,
+    pub(crate) sides_later: Option<Rc<super::edges::SidesLater>>,
 }
 
 impl Element {

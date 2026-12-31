@@ -6,7 +6,7 @@ pub(super) mod state;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_layout::{Arrange, Joins, Style};
+use aratu_layout::{Arrange, Joins, Length, Side, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 
 use super::bindings::{Binding, ColorOf, Pose};
@@ -68,6 +68,10 @@ impl Children {
         })
     }
 
+    pub(crate) fn last(&self) -> Option<u32> {
+        self.ends.map(|[_, last]| last)
+    }
+
     pub(crate) fn take_ends(&mut self) -> Option<[usize; 2]> {
         let ends = self.ends.take()?;
         Some(ends.map(|end| end as usize))
@@ -124,6 +128,27 @@ impl Children {
         self.ends = with_node.or(ends);
         pushed
     }
+}
+
+pub(crate) fn raise_side_padding(rows: &[u32], least: [f32; 2]) {
+    with(|host| {
+        for row in rows.iter().map(|row| *row as usize) {
+            let mut style = host.nodes.tree.style(row);
+            let mut grows = false;
+            for (side, least) in [Side::PaddingLeft, Side::PaddingRight]
+                .into_iter()
+                .zip(least)
+            {
+                if matches!(style.length(side), Length::Points(own) if own < least) {
+                    style.set(side, Length::Points(least));
+                    grows = true;
+                }
+            }
+            if grows {
+                host.nodes.tree.restyle(row, style);
+            }
+        }
+    });
 }
 
 impl Drop for Children {

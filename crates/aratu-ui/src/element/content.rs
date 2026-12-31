@@ -106,9 +106,11 @@ impl Element {
             (self.scroll.as_ref()).is_none_or(|scroll| scroll.rows.is_none()),
             "a list has its rows and no other children: put both in a column"
         );
-        if child.edges.may_join() {
-            self.fit_row(&mut child);
-        }
+        let waits = if child.edges.may_join() {
+            self.fit_row(&mut child)
+        } else {
+            None
+        };
         let content = child.content();
         child.floats |= self.may_raise_children && self.raises(&child, content.paints);
         if child.floats {
@@ -120,6 +122,9 @@ impl Element {
         self.has_restless_child |= !child.stays_in_place();
         let field = child.extract_field();
         self.children.push(&mut child, field);
+        if let Some(rows) = waits {
+            self.keep_rows_for_later(rows);
+        }
         child.keep_spare();
     }
 

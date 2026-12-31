@@ -1,8 +1,8 @@
 # ADR-0137: Rows go to the edges of a card
 
 **Status:** Accepted
-**Date:** 2026-12-27, amended 2026-12-28
-**Version:** 1.1
+**Date:** 2026-12-27, amended 2026-12-28 and 2026-12-30
+**Version:** 1.2
 
 ---
 
@@ -47,6 +47,11 @@ the sides if any does (version 1.1). What else is in it is lent the padding at t
 would be in the column around. Before that a single text kept the whole column in the padding, and a row
 jumped by 16 points as a bar with the progress of a download came under it.
 
+The padding of a row in such a column grows as that of one in the column around, also in a `show` or an
+`each` of it (version 1.2). The column knows that padding only once it is put in another, so the rows that
+it has by then grow at that moment, and the others as they are made. Before that the words of a row in the
+column of a helper began at the edge of the screen.
+
 **A padding that follows a signal is not covered.** It is the notch or the status bar of a phone, and what is
 under those cannot be read. What scrolls keeps the padding above and under its content in any case.
 
@@ -85,6 +90,7 @@ under those cannot be read. What scrolls keeps the padding above and under its c
   showed it go on over the round corner.
 - A row whose padding follows a signal keeps it, also where it is less than that of the card.
 - Nodes that are changed by hand cover the padding, but their own does not grow and no line is drawn.
+- A row that grows after it was put in the layout is styled again, once (version 1.2).
 - 20,000 random trees are laid out as the same ones with their margins written out, and 4,000 that change
   in twelve steps as new ones. 20,000 random cards lie as the same ones without the columns in them, and
   4,000 that change by what an app does to them as new ones (version 1.1).
