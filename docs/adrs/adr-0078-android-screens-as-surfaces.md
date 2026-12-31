@@ -1,8 +1,8 @@
 # ADR-0078: Android screens as surfaces that the system moves
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-30
-**Version:** 1.10
+**Date:** 2026-12-23, amended 2026-12-31
+**Version:** 1.11
 
 ---
 
@@ -137,6 +137,12 @@ only. The surfaces are made when the window comes, which is all that is left to 
 `Backend::Vulkan` draws everything with Vulkan, and `Backend::Layers` nothing. Before Android 12 a
 surface cannot be placed inside of another, and Vulkan draws everything too.
 
+**A window of Android 12 to 14 takes no surfaces** (version 1.11). Since 12 its own surface comes from a queue
+in the app, which the compositor does not know, and until 15 `ASurfaceControl_createFromWindow` returns nothing
+for it. So Vulkan draws, for as long as the window is there. Before this version it handed the screen back to
+the surfaces after two seconds of calm, and **each app closed** at the next touch. No error of the surfaces ends
+an app anymore: Vulkan takes over from them, and keeps the screen.
+
 ## Alternatives Considered
 
 - **The processor draws the whole window in each frame**, through `ANativeWindow_lock`. 2.1 to 2.6
@@ -212,6 +218,8 @@ surfaces of an hour before, with 3 repetitions:
 - **The loupe comes about 100 ms after the selection** on the emulator, where Vulkan has to start
   for it.
 - **An app that needed Vulkan once keeps some of its memory:** 7 MB on the emulator, in the driver.
+- **On Android 12 to 14 an app takes what it did before this decision**: the processor time and the memory of the
+  column for Vulkan, and a start that waits for the GPU.
 - **The compositor has more surfaces to put together.** A phone with too few planes for them uses
   the GPU for it. No phone was at hand to measure that. A whole window takes the slow cores of an M4
   0.6 to 2.8 ms to draw (ADR-0077), which is the nearest we have to a cheap phone.
