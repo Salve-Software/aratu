@@ -812,7 +812,9 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 With no network a request fails at once, with `Error::Unreachable`. One that has to arrive some time
 waits instead, and is sent when there is one: `fetch(request).wait_for_network().await`. `is_online()`
 is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`, and not to refuse a
-request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away.
+request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away, and
+`app.relaunch(run)` opens the app again with what it kept. One that has kept nothing yet is a
+`Headless::launch(run)` with no `respond_with` before it: no server is there.
 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
@@ -1051,7 +1053,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
-- `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
+- `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for a `relaunch`. Without one every request, socket and image fails, and what is on its way is lost.
 - `.set_screen_reader(is_on: bool)`: Turns a screen reader on or off, for `is_screen_reader_on`. `read` and `find` need none.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
