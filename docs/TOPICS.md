@@ -74,6 +74,10 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+A row whose item gets another place, as a conversation with a new message goes to the top, is there at once.
+With `.animate_layout(Spring::default())` on each row it glides there, and the others make room.
+`.folding(Spring::default())` does the same, and opens a row that comes and closes one that goes.
+
 Lists whose rows go from one to another, as the cards of a kanban do, share a `Board`. It is made while the
 screen is described, and each list is `reorderable_on` it, by a number, a case of an enum or an id:
 
@@ -402,13 +406,15 @@ runs, and `Headless::set_preferences` before it opens.
 ## tests
 
 Write `let mut app`, as all that uses the app or takes its picture changes it. `find` takes what a
-screen reader says: a whole label, or else a part of one, and the first that there is. `settle`
-plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
-`advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
-width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
-`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped. `heaviest_frame`
-tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
-pass.
+screen reader says of what is in sight: a whole label, or else a part of one, and the first that
+there is. `scroll_to` goes to the rest, as `tap` does by itself. `settle` plays what moves and waits
+for servers and other threads, but not for `sleep` and `after`: that is `advance`. A test opens on
+2026-01-15, at 10:00, so what its server tells should be from before that, or what the user sends is
+older. `app.set_local_time` goes to another day. A drag goes from point to point, which the `frame`
+of what was found tells: left, top, width and height. A picture in the middle of a movement is taken
+before `lift`, or after `advance`. `aratu docs rows_test` has the tests of a list whose rows are
+dragged and swiped. `heaviest_frame` tells what a tap or a scroll had to make, and at which line,
+for a limit that a change must not pass.
 
 What somebody did on a phone or in a window is in `target/aratu/sessions`, a file for each time that
 `aratu run` opened the app. `aratu replay` tells the last of them, and `aratu replay 7 --pictures` draws

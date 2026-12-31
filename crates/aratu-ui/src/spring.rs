@@ -2,7 +2,8 @@
 
 use std::f64::consts::TAU;
 
-/// A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots.
+/// A spring, given by its frequency and its damping ratio, which are 3 Hz and 0.8 by default. Below a
+/// ratio of 1 it overshoots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     omega: f64,
