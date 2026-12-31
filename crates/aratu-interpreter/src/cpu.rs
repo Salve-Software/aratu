@@ -85,6 +85,14 @@ impl Flags {
         HOLDS[usize::from(condition) % 16] >> (self.0 >> 28 & 15) & 1 == 1
     }
 
+    #[inline]
+    pub(crate) fn has<const CONDITION: usize>(self) -> bool {
+        holds(
+            CONDITION,
+            [31, 30, 29, 28].map(|bit| self.0 >> bit & 1 == 1),
+        )
+    }
+
     pub(crate) fn has_carry(self) -> bool {
         self.0 & Self::CARRY != 0
     }
