@@ -70,6 +70,21 @@ fn an_app_without_dark_colors_is_shown_light() {
     assert_eq!(both.background_in(Appearance::Light), Rgba::WHITE);
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[test]
+fn a_window_opens_no_smaller_than_it_may_get() {
+    let opens = |size, min_size| {
+        let config = Config {
+            size,
+            min_size,
+            ..Config::default()
+        };
+        config.size_to_open_with()
+    };
+    assert_eq!(opens((300.0, 200.0), None), (300.0, 200.0));
+    assert_eq!(opens((300.0, 200.0), Some((400.0, 100.0))), (400.0, 200.0));
+}
+
 #[test]
 fn text_is_as_large_as_the_system_asks_up_to_the_largest_allowed() {
     let config = Config::default();

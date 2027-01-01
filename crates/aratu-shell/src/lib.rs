@@ -141,6 +141,8 @@ pub struct Config {
     pub title: String,
     pub size: (f32, f32),
     pub resizable: bool,
+    /// How small the window may get on a computer, in points, also as it opens. Phones have no use for it.
+    pub min_size: Option<(f32, f32)>,
     pub background: Rgba,
     pub dark_background: Option<Rgba>,
     /// The color of texts and icons with none of their own: black or white by the background, if
@@ -163,6 +165,7 @@ impl Default for Config {
             title: "Aratu".into(),
             size: (1200.0, 800.0),
             resizable: true,
+            min_size: None,
             background: Rgba::WHITE,
             dark_background: None,
             text_color: None,
@@ -178,6 +181,13 @@ impl Default for Config {
 }
 
 impl Config {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub(crate) fn size_to_open_with(&self) -> (f32, f32) {
+        let (width, height) = self.size;
+        let (least_width, least_height) = self.min_size.unwrap_or(self.size);
+        (width.max(least_width), height.max(least_height))
+    }
+
     /// Returns the background color for an appearance.
     pub fn background_in(&self, appearance: Appearance) -> Rgba {
         match (appearance, self.dark_background) {
