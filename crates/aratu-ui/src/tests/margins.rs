@@ -3,7 +3,7 @@ use aratu_scene::Scene;
 use crate::host::{flush, scrolling};
 use crate::{
     Element, Insets, Length, Rgba, Side, Signal, column, horizontal_scroll, list, measured_list,
-    mount, row, scroll, signal, text,
+    mount, row, scroll, show, signal, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -75,6 +75,63 @@ fn an_element_pulled_over_the_one_before_it_covers_its_text() {
     assert_eq!(over.len(), 2, "the second is in a layer over the first");
     assert!(over[0].glyphs.hit_test(20.0, 25.0).is_some());
     assert!(over[1].quads.hit_test(20.0, 25.0).is_some());
+}
+
+fn covers_the_text(scene: &Scene) -> bool {
+    let layers = || scene.order().iter().map(|id| &scene[*id]);
+    let text = layers().position(|layer| layer.glyphs.hit_test(20.0, 25.0).is_some());
+    let cover = layers().rposition(|layer| layer.quads.hit_test(20.0, 25.0).is_some());
+    cover > text
+}
+
+fn beside_a_text(pulled: Element) -> Element {
+    let words = row().size(50.0, 50.0).child(text("MM").font_size(30.0));
+    row().child(words).child(pulled)
+}
+
+#[test]
+fn a_margin_that_follows_a_closure_pulls_it_over_as_a_fixed_one_does() {
+    let card = || block(50.0, 50.0);
+    let left = || Insets::left(-40.0);
+    let ways: [fn(Element) -> Element; 3] = [
+        |card| card.margin_edges(|| Insets::left(-40.0)),
+        |card| card.margin(|| -40.0).margin_edges(|| Insets::left(-40.0)),
+        |card| card.length(Side::MarginLeft, || Length::Points(-40.0)),
+    ];
+    assert!(covers_the_text(&mounted(beside_a_text(
+        card().margin_edges(left())
+    ))));
+    for pull in ways {
+        assert!(covers_the_text(&mounted(beside_a_text(pull(card())))));
+        let shown = show(|| true, move || pull(card()));
+        assert!(covers_the_text(&mounted(beside_a_text(shown))));
+        let all = row().each(|| vec![0], |it| *it, move |_| pull(card()));
+        assert!(covers_the_text(&mounted(beside_a_text(all))));
+    }
+}
+
+#[test]
+fn a_margin_that_follows_a_signal_pulls_it_over_each_time_it_is_less_than_zero() {
+    let left = signal(0.0);
+    let pulled = block(50.0, 50.0).margin_edges(move || Insets::left(left.get()));
+    let mut scene = mounted(beside_a_text(pulled));
+    let layers = [(); 3].map(|()| {
+        left.set(-40.0);
+        flush::flush(&mut scene, WINDOW[0], WINDOW[1], 1.0);
+        assert!(covers_the_text(&scene));
+        left.set(8.0);
+        flush::flush(&mut scene, WINDOW[0], WINDOW[1], 1.0);
+        assert_eq!(boxes(&scene), [[58.0, 0.0, 50.0, 50.0]]);
+        scene.order().len()
+    });
+    assert_eq!(layers, [layers[0]; 3], "no turn leaves one more behind");
+}
+
+#[test]
+fn a_margin_of_more_than_zero_that_follows_a_signal_needs_no_layer() {
+    let layers = |card: Element| mounted(beside_a_text(card)).order().len();
+    let card = || block(50.0, 50.0);
+    assert_eq!(layers(card().margin(|| 8.0)), layers(card()));
 }
 
 #[test]

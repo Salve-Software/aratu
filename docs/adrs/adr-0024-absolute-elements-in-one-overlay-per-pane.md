@@ -1,8 +1,8 @@
 # ADR-0024: Absolute elements paint in one overlay per pane
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-26
-**Version:** 2.2
+**Date:** 2026-12-20, amended 2027-01-01
+**Version:** 2.3
 
 ---
 
@@ -52,6 +52,12 @@ layer:
   of its own, whose layers move together. If it has a motion it may be anywhere, so it counts as
   over all that come before it, and under all that come after.
 - Boxes, texts and pictures are taken to the layer of their level. A layer left empty goes.
+
+**A margin that follows a signal pulls an element over its neighbors from some moment on** (version 2.3,
+`Host::follow_layout`). One that is described with a margin less than zero floats from the start. What a closure
+says is known only once it runs, so the element floats as its margin goes below zero, in a pane of its own, and is
+back in the flow as it does no more. It does not float from the start, as one that `top` shifts does: most such
+margins are those of the safe area or of a gap, which cover nothing. They would be painted over what slides over them.
 
 The children of an `each` that have a pane each are put in the order of the list when it changes, as
 one that came later was painted over the ones after it.

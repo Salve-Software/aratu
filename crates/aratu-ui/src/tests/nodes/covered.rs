@@ -2,7 +2,9 @@
 
 use super::super::{GREEN, RED, quad_at};
 use super::{card, screen};
-use crate::{Element, Headless, Insets, Node, Rgba, Template, column, element_ref, row, text};
+use crate::{
+    Element, Headless, Insets, Node, Rgba, Template, column, element_ref, row, signal, text,
+};
 
 fn cover() -> Element {
     column().absolute().inset(0.0).background(GREEN)
@@ -84,6 +86,26 @@ fn a_node_pulled_over_another_is_under_the_next_relative_one() {
     assert_eq!(on_top(&mut app), RED);
     all.append(pulled(GREEN, -80.0));
     assert_eq!(on_top(&mut app), GREEN);
+}
+
+#[test]
+fn a_node_covers_the_one_before_it_once_what_it_follows_pulls_it_over() {
+    let (top, (mut app, all)) = (signal(0.0), screen());
+    let words = || row().height(40.0).child(text("MMMMMMMM").font_size(30.0));
+    let pulled = row().height(40.0).background(GREEN);
+    all.append(Node::new(words()));
+    all.append(Node::new(
+        pulled.margin_edges(move || Insets::top(top.get())),
+    ));
+    all.append(Node::new(relative_card().margin_edges(Insets::top(-40.0))));
+    app.settle();
+    top.set(-40.0);
+    assert_eq!(on_top(&mut app), RED);
+    let scene = app.scene();
+    let layers = || scene.order().iter().map(|id| &scene[*id]);
+    let text = layers().position(|layer| !layer.glyphs.is_empty());
+    let cover = layers().position(|layer| layer.quads.styles().iter().any(|it| it.fill == GREEN));
+    assert!(cover > text, "{cover:?} {text:?}");
 }
 
 #[test]

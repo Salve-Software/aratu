@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Image, Scene};
 
 use crate::host::{access, flush};
-use crate::{Element, Fit, Rgba, Shadow, column, image, mount, row, scroll, show, signal, text};
+use crate::{
+    Element, Fit, Insets, Rgba, Shadow, column, image, mount, row, scroll, show, signal, text,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -89,6 +91,36 @@ fn an_absolute_box_covers_an_absolute_picture_before_it() {
 fn what_is_inside_a_picture_is_painted_over_it() {
     let photo = photo().size(100.0, 50.0);
     let scene = mounted(photo.child(row().size(40.0, 40.0).background(BLUE)));
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
+}
+
+#[test]
+fn what_is_inside_a_picture_stays_over_it_as_a_margin_pulls_it_and_lets_it_go() {
+    let top = signal(0.0);
+    let badge = row().size(40.0, 40.0).background(BLUE);
+    let photo = photo().size(100.0, 50.0).child(badge);
+    let photo = photo.margin_edges(move || Insets::top(top.get()));
+    let mut scene = mounted(
+        column()
+            .child(row().size(100.0, 50.0).child(letters(INK)))
+            .child(photo),
+    );
+    for (pulled, y) in [(-50.0, 25.0), (0.0, 75.0), (-50.0, 25.0), (0.0, 75.0)] {
+        top.set(pulled);
+        flush::flush(&mut scene, SIDE, SIDE, 1.0);
+        assert_eq!(painted_at(&scene, 20.0, y), Painted::Box(BLUE));
+        assert_eq!(
+            painted_at(&scene, 60.0, y),
+            Painted::Picture(Rgba([255; 4]))
+        );
+    }
+}
+
+#[test]
+fn what_slides_over_an_element_covers_it_if_its_margin_follows_a_closure() {
+    let bar = row().size(100.0, 50.0).background(RED).margin(|| 0.0);
+    let panel = row().size(100.0, 50.0).background(BLUE);
+    let scene = mounted(column().child(bar).child(panel.offset(|| [0.0, -50.0])));
     assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(BLUE));
 }
 

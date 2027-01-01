@@ -377,6 +377,19 @@ impl Host {
         }
     }
 
+    // A margin that follows a signal pulls an element over its neighbors from some moment on.
+    pub(super) fn follow_layout(&mut self, node: usize, style: Style) {
+        let covers = style.may_cover();
+        let has_turned = covers != self.nodes.tree.may_cover(node);
+        self.set_layout_style(node, style);
+        if has_turned && covers != self.floats.holds(node) {
+            self.edits.floated.push(self.node_ref(node));
+            if let Some(parent) = self.nodes.tree.parent(node) {
+                self.raise_later(parent);
+            }
+        }
+    }
+
     fn element_with_layout_of(&self, target: NodeRef) -> Option<Element> {
         let node = self.live(target)?;
         let mut element = blank();

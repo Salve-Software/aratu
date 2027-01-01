@@ -466,6 +466,13 @@ fn side_by_side<const N: usize>(lists: [Element; N]) -> Element {
     row().shrink(0.0).children(lists.map(|list| list.flex(1.0)))
 }
 
+fn story(page: Signal<Page>) -> Element {
+    text(move || say(page.get().story))
+        .margin(move || page.get().padding / 2.0 - page.get().gap)
+        .background(COLORS[2])
+        .font_size(15.0)
+}
+
 pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
     let Live {
         scrolled,
@@ -513,11 +520,7 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                 .position(scrolled[0])
                 .near_start(0.0, near[2])
                 .near_end(200.0, near[3])
-                .child(
-                    text(move || say(page.get().story))
-                        .margin(move || page.get().padding / 2.0)
-                        .font_size(15.0),
-                )
+                .child(story(page))
                 .child(pad(page, ink))
                 .each_once(
                     move || page.get().items,
