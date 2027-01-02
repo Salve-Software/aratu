@@ -165,6 +165,20 @@ fn what_is_let_go_after_the_one_next_to_it_is_under_that_one_again() {
 }
 
 #[test]
+fn what_a_show_shows_covers_the_one_before_it_if_that_is_pulled_later() {
+    let bottom = signal(0.0);
+    let pulled = row().size(100.0, 50.0).background(RED);
+    let pulled = pulled.margin_edges(move || Insets::bottom(bottom.get()));
+    let card = || row().size(100.0, 50.0).background(BLUE).relative();
+    let mut scene = mounted(column().child(pulled).child(show(|| true, card)));
+    for margin in [-30.0, 0.0, -30.0] {
+        pull(&mut scene, bottom, margin);
+        let painted = if margin < 0.0 { BLUE } else { RED };
+        assert_eq!(painted_at(&scene, 20.0, 35.0), Painted::Box(painted));
+    }
+}
+
+#[test]
 fn all_that_margins_pull_shares_a_layer_as_with_plain_ones() {
     let layers = |pull: fn(Element) -> Element| {
         let card = |_| {

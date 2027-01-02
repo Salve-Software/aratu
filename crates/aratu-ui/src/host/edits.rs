@@ -154,7 +154,9 @@ impl Host {
     }
 
     fn raise_later(&mut self, parent: usize) {
-        if !self.drafts.is_waiting(parent) {
+        let is_in_place = |around: &usize| !self.is_shown_at_times(*around);
+        let parent = self.ancestors(Some(parent)).find(is_in_place);
+        if let Some(parent) = parent.filter(|parent| !self.drafts.is_waiting(*parent)) {
             self.edits.reordered.push(self.node_ref(parent));
         }
     }
@@ -202,7 +204,7 @@ impl Host {
         self.panes.of_node.get(node).is_some_and(has_rows) || self.hides_when_empty(node)
     }
 
-    fn is_shown_at_times(&self, node: usize) -> bool {
+    pub(super) fn is_shown_at_times(&self, node: usize) -> bool {
         if self.drafts.is_waiting(node) {
             let rare = self.drafts.rare(node);
             return rare.is_some_and(|rare| rare.show.is_some());
@@ -379,10 +381,9 @@ impl Host {
 
     // A margin that follows a signal pulls an element over its neighbors from some moment on.
     pub(super) fn follow_layout(&mut self, node: usize, style: Style) {
-        let covers = style.may_cover();
-        let has_turned = covers != self.nodes.tree.may_cover(node);
+        let has_turned = style.may_cover() != self.nodes.tree.may_cover(node);
         self.set_layout_style(node, style);
-        if has_turned && covers != self.floats.holds(node) {
+        if has_turned {
             self.edits.floated.push(self.node_ref(node));
             if let Some(parent) = self.nodes.tree.parent(node) {
                 self.raise_later(parent);

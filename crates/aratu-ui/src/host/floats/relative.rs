@@ -8,16 +8,29 @@ impl Host {
         let mut next = self.nodes.tree.first_child(parent);
         while let Some(child) = next {
             next = self.nodes.tree.next_sibling(child);
-            let is_raised = has_covers && self.nodes.tree.is_relative(child);
-            if is_raised != self.drafts.is_raised(child) {
-                self.drafts.raise(child, is_raised);
-                if !self.drafts.is_waiting(child) {
-                    self.edits.float_later(self.node_ref(child));
-                }
+            self.raise_over(child, has_covers);
+            if let Some(shown) = self.content_of_show(child) {
+                self.raise_over(shown, has_covers);
             }
             has_covers |= self.covers_the_next(child);
         }
         self.drafts.set_has_covers(parent, has_covers);
+    }
+
+    fn raise_over(&mut self, node: usize, has_covers: bool) {
+        let is_raised = has_covers && self.nodes.tree.is_relative(node);
+        if is_raised != self.drafts.is_raised(node) {
+            self.drafts.raise(node, is_raised);
+            if !self.drafts.is_waiting(node) {
+                self.edits.float_later(self.node_ref(node));
+            }
+        }
+    }
+
+    fn content_of_show(&self, wrapper: usize) -> Option<usize> {
+        let mut inside = self.nodes.tree.children(wrapper);
+        let shown = inside.find(|child| !self.masks.holds(*child));
+        shown.filter(|_| self.is_shown_at_times(wrapper))
     }
 
     fn covers_the_next(&self, node: usize) -> bool {
