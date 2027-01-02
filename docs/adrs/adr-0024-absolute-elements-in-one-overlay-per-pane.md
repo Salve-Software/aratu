@@ -55,9 +55,17 @@ layer:
 
 **A margin that follows a signal pulls an element over its neighbors from some moment on** (version 2.3,
 `Host::follow_layout`). One that is described with a margin less than zero floats from the start. What a closure
-says is known only once it runs, so the element floats as its margin goes below zero, in a pane of its own, and is
-back in the flow as it does no more. It does not float from the start, as one that `top` shifts does: most such
-margins are those of the safe area or of a gap, which cover nothing. They would be painted over what slides over them.
+says is known only once it runs, so the element floats as its margin goes below zero, and is back in the flow as it
+does no more. It does not float from the start, as one that `top` shifts does: most such margins are those of the
+safe area or of a gap, which cover nothing. They would be painted over what slides over them.
+
+- It floats as one that was described so: in the layer of the others, or in a pane of its own if something inside
+  needs a layer.
+- It goes back right over what comes before it in the tree (`host/pane_order/before.rs`), and the pane that it had
+  only to float is closed. Over all that is in the flow it would cover what slides over it, and with a pane of its
+  own a menu in it would be under what is absolute elsewhere.
+- Of two that float, the second may go back first. It gets a layer of its own if the other has layers inside, so that
+  the other finds its place under it.
 
 The children of an `each` that have a pane each are put in the order of the list when it changes, as
 one that came later was painted over the ones after it.
@@ -100,6 +108,8 @@ see it.
   moving instances on insertion.
 - **The same for every element, in the flow or not**, as GPUI orders its primitives. It needs the
   bounds of everything on each frame, and what is in the flow does not overlap.
+- **A pane of its own, and for good, for each element that a margin it follows pulls.** 1,000 cards pulled at once
+  took 14 ms and had 1,003 layers. They take 0.5 ms and have 3.
 - **Empty layers that nobody is told of.** The renderers would skip them, and the host would still
   place each one in every frame that scrolls.
 - **A depth for each instance and a depth buffer.** Translucent edges still have to be drawn from
@@ -124,6 +134,9 @@ The last row was painted wrong before.
 6,000 random piles, changed 30 times each, are painted as a walk through the tree says at each of
 1,024 points (`tests/paint_order/piles.rs`, which runs 60 of them).
 
+Screens with margins that follow a signal, changed at random, are painted as if they were mounted with those
+margins: 2.9 million were compared (`tests/paint_order/pulled.rs`, which compares 1,050).
+
 Absolute elements paint above later siblings in the flow, as in CSS, unless those are relative.
 One that goes past the box of its parent is also above what comes after the parent and is relative,
 which in CSS would be above it: only the ones before an element in the same parent are looked at.
@@ -133,10 +146,11 @@ which in CSS would be above it: only the ones before an element in the same pare
 
 | | Mounted, ms | Moved, µs | Layers |
 | --- | ---: | ---: | ---: |
-| Words | 1.02 | 124 | 1 |
-| Words and a badge | 1.20 | 162 | 2 |
-| Words that are relative, over a cover | 1.33 | 220 | 2 |
-| Words that are absolute, over a cover | 1.30 | 221 | 2 |
+| Words | 0.95 | 104 | 1 |
+| Words and a badge | 1.14 | 162 | 2 |
+| Words that are relative, over a cover | 1.26 | 260 | 2 |
+| Words that are absolute, over a cover | 1.27 | 262 | 2 |
+| Words that a margin they follow pulls | 1.31 | 159 | 2 |
 
 An element that is not relative costs what it did: describing, mounting and dropping a card took
 13,065 instructions before and 13,064 with it. What is known of a node that waits went from four
