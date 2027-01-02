@@ -6,7 +6,8 @@ use aratu_scene::{Image, Scene};
 
 use crate::host::{access, flush};
 use crate::{
-    Element, Fit, Insets, Rgba, Shadow, column, image, mount, row, scroll, show, signal, text,
+    Element, Fit, Insets, Rgba, Shadow, Signal, column, image, mount, row, scroll, show, signal,
+    text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -100,11 +101,9 @@ fn what_is_inside_a_picture_stays_over_it_as_a_margin_pulls_it_and_lets_it_go() 
     let badge = row().size(40.0, 40.0).background(BLUE);
     let photo = photo().size(100.0, 50.0).child(badge);
     let photo = photo.margin_edges(move || Insets::top(top.get()));
-    let mut scene = mounted(
-        column()
-            .child(row().size(100.0, 50.0).child(letters(INK)))
-            .child(photo),
-    );
+    let words = text("MM").font_size(40.0).color(INK);
+    let words = row().size(100.0, 50.0).child(words);
+    let mut scene = mounted(column().child(words).child(photo));
     for (pulled, y) in [(-50.0, 25.0), (0.0, 75.0), (-50.0, 25.0), (0.0, 75.0)] {
         top.set(pulled);
         flush::flush(&mut scene, SIDE, SIDE, 1.0);
@@ -114,6 +113,55 @@ fn what_is_inside_a_picture_stays_over_it_as_a_margin_pulls_it_and_lets_it_go() 
             Painted::Picture(Rgba([255; 4]))
         );
     }
+}
+
+fn pull(scene: &mut Scene, side: Signal<f32>, by: f32) {
+    side.set(by);
+    flush::flush(scene, SIDE, SIDE, 1.0);
+}
+
+#[test]
+fn a_menu_of_a_bar_that_hid_by_its_margin_covers_what_it_did_before() {
+    let hidden = signal(0.0);
+    let badge = row().absolute().top(0.0).size(40.0, 40.0).background(RED);
+    let menu = row().absolute().top(-50.0).size(60.0, 50.0);
+    let bar = row().size(100.0, 40.0).child(menu.background(BLUE));
+    let bar = bar.margin_edges(move || Insets::bottom(hidden.get()));
+    let card = row().size(100.0, 50.0).child(badge);
+    let mut scene = mounted(column().child(card).child(bar));
+    for margin in [-40.0, 0.0, -40.0, 0.0] {
+        pull(&mut scene, hidden, margin);
+        assert_eq!(painted_at(&scene, 20.0, 20.0), Painted::Box(BLUE));
+    }
+}
+
+#[test]
+fn a_picture_that_was_pulled_is_under_what_slides_over_it_again() {
+    let top = signal(0.0);
+    let photo = photo().size(100.0, 50.0).offset([0.0, 30.0]);
+    let photo = photo.margin_edges(move || Insets::top(top.get()));
+    let page = row().size(100.0, 50.0).background(BLUE);
+    let mut scene = mounted(column().child(photo).child(page));
+    for _ in 0..3 {
+        pull(&mut scene, top, -40.0);
+        pull(&mut scene, top, 0.0);
+        assert_eq!(painted_at(&scene, 20.0, 60.0), Painted::Box(BLUE));
+    }
+}
+
+#[test]
+fn what_is_let_go_after_the_one_next_to_it_is_under_that_one_again() {
+    let tops = [signal(0.0), signal(0.0)];
+    let card = |color: Rgba, top: Signal<f32>| {
+        let card = row().size(100.0, 50.0).background(color);
+        card.margin_edges(move || Insets::top(top.get()))
+    };
+    let first = card(RED, tops[0]).offset([0.0, 30.0]);
+    let mut scene = mounted(column().child(first).child(card(BLUE, tops[1])));
+    for (side, by) in [(0, -10.0), (1, -10.0), (1, 0.0), (0, 0.0)] {
+        pull(&mut scene, tops[side], by);
+    }
+    assert_eq!(painted_at(&scene, 20.0, 60.0), Painted::Box(BLUE));
 }
 
 #[test]

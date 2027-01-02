@@ -320,6 +320,10 @@ impl Tree {
         slot(self.nodes[node].next)
     }
 
+    pub fn previous_sibling(&self, node: usize) -> Option<usize> {
+        slot(self.nodes[node].previous)
+    }
+
     /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
         self.nodes.capacity() * size_of::<Node>()

@@ -6,6 +6,7 @@ use aratu_scene::Scene;
 use super::{Extent, Float, Place};
 use crate::element::content::{Content, Paints};
 use crate::host::Host;
+use crate::host::pane_order::before::Onto;
 use crate::host::panes::Seal;
 
 impl Host {
@@ -72,7 +73,7 @@ impl Host {
     // An element that shares a layer with others has one of its own once there are layers in it.
     pub(crate) fn make_room_in_float(&mut self, scene: &mut Scene, node: usize) {
         if let Some(float) = self.float_that_shares(node) {
-            self.give_pane(scene, float);
+            self.give_pane_to_float(scene, float);
         }
     }
 
@@ -104,12 +105,12 @@ impl Host {
             self.make_room_in_float(scene, parent);
             self.moves_in_float(parent);
             let around = self.pane_inside(parent);
-            return self.carry(scene, node, around);
+            return self.carry_back(scene, node, around);
         }
         let around = self.pane_inside(parent);
-        let own = self.give_pane(scene, node);
+        let own = self.give_pane_to_float(scene, node);
         let overlay = self.overlay_pane(scene, around);
-        self.adopt_pane(scene, own, overlay);
+        self.adopt_pane(scene, own, &mut Onto::top_of(overlay));
         self.panes[overlay].seal = Seal::Open;
         let float = Float {
             overlay,
@@ -134,12 +135,12 @@ impl Host {
         let overlay = self.overlay_pane(scene, to);
         if let Place::Pane(own) = float.place {
             self.touch(node);
-            self.adopt_pane(scene, own, overlay);
+            self.adopt_pane(scene, own, &mut Onto::top_of(overlay));
         } else {
             self.panes[overlay].seal = Seal::Open;
             let first = self.first_layer(scene, overlay);
             let shared = self.panes[overlay].layers.last().unwrap_or(first);
-            self.carry_inside(scene, node, overlay);
+            self.carry_inside(scene, node, &mut Onto::top_of(overlay));
             float.place = Place::Layer(shared);
         }
         self.panes[overlay].seal = Seal::Open;

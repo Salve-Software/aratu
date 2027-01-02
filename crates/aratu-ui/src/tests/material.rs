@@ -259,3 +259,21 @@ fn a_covered_material_that_leaves_or_changes_asks_for_no_view() {
     app.settle();
     assert_eq!(changes(), []);
 }
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_bar_of_glass_that_was_pulled_is_under_its_words_again() {
+    let top = signal(0.0);
+    let glass = bar().material(Material::GLASS).child(text("Back"));
+    let glass = glass.margin_edges(move || Insets::top(top.get()));
+    let mut app = open(|| column().child(bar()).child(glass));
+    for margin in [-40.0, 0.0, -40.0, 0.0] {
+        top.set(margin);
+        app.settle();
+        let scene = app.scene();
+        let layers = || scene.order().iter().map(|id| &scene[*id]);
+        let view = layers().position(|layer| layer.native_view().is_some());
+        let words = layers().position(|layer| !layer.glyphs.is_empty());
+        assert!(view.is_some() && view < words, "{view:?} {words:?}");
+    }
+}

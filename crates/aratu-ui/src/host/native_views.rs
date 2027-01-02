@@ -93,8 +93,16 @@ impl NativeViews {
         view.material.is_some().then_some(view.layer)
     }
 
+    pub(super) fn layer_of(&self, node: usize) -> Option<LayerId> {
+        self.by_node.get(&node).map(|view| view.layer)
+    }
+
     pub(super) fn has(&self, node: usize) -> bool {
         self.by_node.contains_key(&node)
+    }
+
+    pub(super) fn are_any_in(&self, layer: LayerId) -> bool {
+        self.by_node.values().any(|view| view.layer == layer)
     }
 
     fn mount(&mut self, node: usize, view: NativeView, layer: LayerId, quad: QuadId) -> u32 {
@@ -218,14 +226,13 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         node: usize,
-        pane: usize,
+        (pane, layer): (usize, LayerId),
     ) -> Option<LayerId> {
         let view = self.native_views.by_node.get(&node)?;
         let (from, quad) = (view.layer, view.quad);
         let (_, style) = scene[from].quads.remove(quad)?;
         scene[from].set_native_view(None);
         self.boxes.by_quad.remove((from, quad));
-        let layer = self.layer_for(scene, pane);
         let quad = self.insert_quad(scene, layer, node, style);
         self.panes[pane].seal = Seal::Closed;
         let view = self.native_views.by_node.get_mut(&node)?;

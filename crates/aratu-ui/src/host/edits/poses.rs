@@ -79,6 +79,7 @@ impl Host {
             let turn = &mut self.panes[own].transform_values;
             turn.get_or_insert(BoxTransform::AT_REST);
         }
+        self.panes[own].is_only_to_float = false;
         self.pose(own, pose);
     }
 

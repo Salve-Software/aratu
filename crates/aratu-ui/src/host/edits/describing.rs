@@ -18,6 +18,7 @@ use crate::host::bindings::{Binding, Motion, Pose, scaling};
 use crate::host::drafts::RareParts;
 use crate::host::dynamic::DeferredWork;
 use crate::host::nodes::NodeRef;
+use crate::host::pane_order::before::Onto;
 use crate::host::panes::BoxTransform;
 
 pub(super) struct Renewal {
@@ -387,7 +388,7 @@ impl Host {
                 self.make_room_in_float(scene, node);
                 let pane = self.painted_in(node);
                 self.add_material(scene, pane, node, material, bindings);
-                self.carry_content(scene, node, pane);
+                self.carry_content(scene, node, &mut Onto::top_of(pane));
             }
             _ => {}
         }
