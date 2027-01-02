@@ -49,6 +49,7 @@ const FIRST_CHECK_DELAY: f64 = 1.0;
 pub struct WindowOptions {
     pub title: String,
     pub size: [f32; 2],
+    pub min_size: Option<[f32; 2]>,
     pub resizable: bool,
 }
 
@@ -721,6 +722,9 @@ impl Delegate {
         };
         window.setTitle(&NSString::from_str(&opening.title));
         window.setRestorable(false);
+        if let Some([width, height]) = opening.min_size {
+            window.setContentMinSize(NSSize::new(width.into(), height.into()));
+        }
         dress(mtm);
         let view = AratuView::new(frame, mtm);
         window.setContentView(Some(&view));

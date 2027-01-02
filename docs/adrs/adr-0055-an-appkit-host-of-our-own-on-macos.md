@@ -64,8 +64,8 @@ MacBook Pro M4 (`Mac16,1`), macOS 26.6.2, `ship`, 2026-12-22:
 | The suite's app and its helpers, 6 s after it opens | 38 + 9.7 to 9.9 MB | 38 MB, no helper |
 | Binary of `bench/rivals/xplat`, the same code but for the host | 3,147,744 B | 3,061,872 B |
 
-- `crates/aratu-shell/tests/window.rs` opens a window and sends it keys, clicks and a new size. It
-  takes the keyboard for half a second, so it runs only when asked for.
+- `crates/aratu-shell/tests/window.rs` opens a window and sends it keys, clicks and new sizes, one of
+  them less than `Config::min_size`. It takes the keyboard for half a second, so it runs only when asked for.
 - **The host is ours to keep**, some 900 lines. There is one window; full screen beyond what the
   window's buttons do, an Edit menu for fields and the key bindings of `NSResponder` are missing.
   Copy, cut, paste and select all work by their shortcuts, as before.

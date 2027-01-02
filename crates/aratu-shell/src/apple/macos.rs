@@ -51,7 +51,8 @@ pub(super) fn finish(outcome: Result<Report, Error>) {
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     let opening = WindowOptions {
         title: config.title.clone(),
-        size: config.size.into(),
+        size: config.size_to_open_with().into(),
+        min_size: config.min_size.map(Into::into),
         resizable: config.resizable,
     };
     let state = State::new(config, app, waker_of(AppId::current()));
