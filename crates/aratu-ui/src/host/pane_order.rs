@@ -1,7 +1,9 @@
 //! Where the layers of a pane go among the others. A pane has none until something is painted in it.
 //! Until then it waits right over the layer that was on top when it opened, and the layers of the
-//! panes inside of it come right over that one too.
+//! panes inside of it come right over that one too. What is put right over a layer later goes over
+//! the panes that wait there in the same one of the panes around.
 
+pub(super) mod before;
 pub(super) mod moving;
 
 use aratu_scene::{LayerId, Scene};
@@ -114,6 +116,21 @@ impl Host {
         self.spot_after_those_in(pane, self.top_layer(scene, pane).or(waits_on))
     }
 
+    fn spot_right_over(&self, around: usize, (under, past): (LayerId, Option<usize>)) -> Spot {
+        let is_child = |pane: usize| pane != around && self.panes[pane].parent == around;
+        let owner = self.panes.of_layer.get(under);
+        let own = owner.and_then(|owner| self.pane_among(owner, is_child));
+        let is_part = |inner: usize, pane: Option<usize>| {
+            pane.is_some_and(|pane| self.is_part_of(inner, pane))
+        };
+        let mut waiting = self.panes.waiting.at(Some(under)).iter();
+        let last = waiting.rposition(|other| is_part(*other, own) || is_part(*other, past));
+        Spot {
+            on: Some(under),
+            after: last.map_or(0, |last| last + 1),
+        }
+    }
+
     pub(super) fn spot_over_all(&self, scene: &Scene) -> Spot {
         let on = scene.order().last().copied();
         Spot {
@@ -135,6 +152,12 @@ impl Host {
             self.panes[*pane].waits_on = Some(on);
         }
         self.panes.waiting.0.entry(on).or_default().extend(panes);
+    }
+
+    pub(super) fn is_painted_in(&self, pane: usize, layer: LayerId) -> bool {
+        let is_own = self.panes.of_layer.get(layer) == Some(pane);
+        let pane = &self.panes[pane];
+        is_own && !(pane.has_thumb(layer) || pane.stretched_layers().contains(&Some(layer)))
     }
 
     fn is_thumb(&self, layer: LayerId) -> bool {
@@ -204,15 +227,21 @@ impl Host {
     ) -> LayerId {
         let mut above = scene.order().iter().skip_while(|layer| **layer != under);
         let next = above.nth(1).copied();
-        let is_own = |layer: &LayerId| self.panes.of_layer.get(*layer) == Some(pane);
         let is_free = self.panes.waiting.at(Some(under)).is_empty();
-        if let Some(next) = next.filter(|next| is_free && is_own(next)) {
-            return next;
-        }
-        let on = Some(under);
-        let layer = self.insert_layer_at(scene, Spot { on, after: 0 });
+        let next = next.filter(|next| is_free && self.is_painted_in(pane, *next));
+        next.unwrap_or_else(|| self.new_layer_right_over(scene, pane, (under, None)))
+    }
+
+    pub(super) fn new_layer_right_over(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        place: (LayerId, Option<usize>),
+    ) -> LayerId {
+        let spot = self.spot_right_over(pane, place);
+        let layer = self.insert_layer_at(scene, spot);
         self.add_layer(layer, pane);
-        self.panes[pane].layers.put_last_after(under);
+        self.panes[pane].layers.put_last_after(place.0);
         layer
     }
 

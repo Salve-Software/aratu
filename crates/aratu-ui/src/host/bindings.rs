@@ -298,7 +298,7 @@ fn bind_one(binding: Binding) -> Effect {
         Binding::Layout(node, restyle) => effect(move || {
             let mut style = read(|host| host.nodes.tree.style(node));
             restyle(&mut style);
-            with(|host| host.set_layout_style(node, style));
+            with(|host| host.follow_layout(node, style));
         }),
         Binding::Hidden(node, read_hidden) => effect(move || {
             let hidden = read_hidden();

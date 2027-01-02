@@ -7,7 +7,8 @@ use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::wishes::take_requests;
 use crate::host::{environment, native_views};
 use crate::{
-    Corners, Element, Headless, Insets, Material, Rect, Rgba, column, row, show, signal, text,
+    Corners, Element, Headless, Insets, Material, Rect, Rgba, column, element_ref, row, scroll,
+    show, signal, text,
 };
 
 const SIDE: f32 = 200.0;
@@ -258,4 +259,35 @@ fn a_covered_material_that_leaves_or_changes_asks_for_no_view() {
     is_shown.set(false);
     app.settle();
     assert_eq!(changes(), []);
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_bar_of_glass_that_was_pulled_is_under_its_words_again() {
+    let top = signal(0.0);
+    let glass = bar().material(Material::GLASS).child(text("Back"));
+    let glass = glass.margin_edges(move || Insets::top(top.get()));
+    let mut app = open(|| column().child(bar()).child(glass));
+    for margin in [-40.0, 0.0, -40.0, 0.0] {
+        top.set(margin);
+        app.settle();
+        let scene = app.scene();
+        let layers = || scene.order().iter().map(|id| &scene[*id]);
+        let view = layers().position(|layer| layer.native_view().is_some());
+        let words = layers().position(|layer| !layer.glyphs.is_empty());
+        assert!(view.is_some() && view < words, "{view:?} {words:?}");
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn what_gets_a_color_by_hand_in_glass_that_scrolls_is_not_where_the_thumb_is() {
+    let dot = element_ref();
+    let glass = bar().child(row().size(20.0, 20.0).reference(dot));
+    let page = scroll().fill().scroll_indicator(BLUE);
+    let page = page.child(glass.material(Material::GLASS));
+    let mut app = open(|| page.child(row().height(900.0)));
+    dot.node().expect("it is mounted").set_background(GREEN);
+    app.settle();
+    assert_eq!(quad_at(app.scene(), 20.0, 20.0).1.fill, GREEN);
 }
