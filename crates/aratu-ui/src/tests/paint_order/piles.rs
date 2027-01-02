@@ -26,10 +26,14 @@ struct Piece {
     inside: Vec<Piece>,
 }
 
-struct Random(u32);
+pub(super) struct Random(u32);
 
 impl Random {
-    fn below(&mut self, limit: u32) -> u32 {
+    pub(super) fn new(seed: u32) -> Self {
+        Self(seed)
+    }
+
+    pub(super) fn below(&mut self, limit: u32) -> u32 {
         self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (self.0 >> 16) % limit
     }
@@ -196,7 +200,7 @@ fn change(pieces: &mut Vec<Piece>, random: &mut Random, last_id: &mut u8) -> &'s
 #[test]
 fn piles_are_painted_in_the_order_of_the_tree_whatever_changes() {
     for seed in 0..300 {
-        let mut random = Random(seed);
+        let mut random = Random::new(seed);
         let mut last_id = 0;
         let mut pieces: Vec<Piece> = (0..4).map(|_| random.piece(&mut last_id, 2)).collect();
         let pile = signal(pieces.clone());
