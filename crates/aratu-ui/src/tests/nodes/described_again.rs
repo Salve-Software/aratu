@@ -156,6 +156,35 @@ fn a_drawing_may_become_the_first_image_of_an_app() {
 }
 
 #[test]
+fn what_scrolls_now_springs_to_its_end_once_the_element_it_was_in_is_gone() {
+    let (mut app, all) = screen();
+    let (before, lines) = (Node::new(column().clip()), Node::new(column()));
+    let line = || Node::new(column().height(40.0).animate_layout(Spring::default()));
+    let rest: Vec<_> = (0..8).map(|_| line()).collect();
+    for line in &rest {
+        lines.append(*line);
+    }
+    before.append(lines);
+    all.append(before);
+    app.settle();
+    lines.describe(scroll().height(100.0));
+    app.settle();
+    all.append(lines);
+    app.settle();
+    app.drag([50.0, 90.0], [50.0, -400.0], 0.5);
+    app.settle();
+    for line in [rest[0], rest[1]] {
+        line.set_layout(|line| line.height(10.0));
+        app.settle();
+        assert_eq!(top(rest[7]), 60.0);
+        if before.is_alive() {
+            before.remove();
+            app.settle();
+        }
+    }
+}
+
+#[test]
 fn a_field_keeps_its_focus_and_what_is_written_in_it() {
     let (mut app, all) = screen();
     let (value, sent) = (
