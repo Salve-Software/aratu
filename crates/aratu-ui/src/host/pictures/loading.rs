@@ -80,6 +80,10 @@ fn make_decoder(waker: Option<&Waker>) -> Decoder {
 }
 
 impl DecodedImages {
+    pub(super) fn read_with(&mut self, reader: Option<ImageReader>) {
+        self.reader = reader.or(self.reader);
+    }
+
     fn reader(&self) -> ImageReader {
         self.reader.expect("it came with the image")
     }

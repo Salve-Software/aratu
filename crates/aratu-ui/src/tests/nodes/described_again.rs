@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use aratu_image::encode_png;
 use aratu_scene::{Image, Layer, QuadKind};
 
 use super::super::{BLUE, GREEN, RED, quad_at};
@@ -11,8 +12,8 @@ use crate::host::wishes::take_requests;
 use crate::host::{native_views, testing};
 use crate::{
     Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, Spring,
-    animate, column, image, list, memo, native, on_cleanup, row, scroll, show, signal, text,
-    text_input,
+    animate, canvas, column, image, list, memo, native, on_cleanup, row, scroll, show, signal,
+    text, text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -137,6 +138,21 @@ fn a_picture_that_it_gets_goes_under_what_it_clips() {
         picture.is_some() && picture < inside,
         "{picture:?} is not under {inside:?}"
     );
+}
+
+#[test]
+fn a_drawing_may_become_the_first_image_of_an_app() {
+    let (mut app, all) = screen();
+    let drawing = Node::new(canvas(|_| {}).size(40.0, 40.0));
+    all.append(drawing);
+    app.settle();
+    let pixels = Image::new(4, 4, vec![200; 64]).expect("a valid size");
+    let file = ImageSource::Bytes(encode_png(&pixels).into());
+    drawing.describe(image(file).size(40.0, 40.0));
+    app.settle();
+    let scene = app.scene();
+    let mut layers = scene.order().iter().map(|layer| &scene[*layer]);
+    assert!(layers.any(|layer| !layer.pictures.rects().is_empty()));
 }
 
 #[test]
