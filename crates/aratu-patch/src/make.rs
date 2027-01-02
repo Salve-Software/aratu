@@ -193,7 +193,7 @@ pub fn make_of_all(build: &Build<'_>, entrances: Entrances<'_>) -> Result<Made, 
     pack::pack(&pack::Between {
         before: &atoms,
         after: &atoms,
-        compared: &compare::Compared::with_all_changed(&atoms),
+        compared: &compare::Compared::with_all_changed(&atoms, program.is_apple),
         store: &program,
         now: &program,
         entrances,
