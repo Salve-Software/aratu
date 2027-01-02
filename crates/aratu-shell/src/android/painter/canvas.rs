@@ -442,9 +442,11 @@ impl Canvas {
             return Ok(Some(sharpen_in.map_or(next, |sharpen| sharpen.min(next))));
         }
         if !std::mem::replace(&mut self.has_rested, true) {
-            tree.rest()?;
+            let has_drawn = tree.rest()?;
             tree.compositor_mut().helper.go_home();
-            self.shared.show()?;
+            if has_drawn || lock(&tree.compositor().transaction()).frees_memory() {
+                self.shared.show()?;
+            }
             release_unused_memory();
         }
         Ok(None)

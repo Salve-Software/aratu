@@ -75,7 +75,34 @@ mod mac {
         (x - 30.0).abs() < 1.0 && (y - 20.0).abs() < 1.0
     }
 
-    struct Listener(Rc<RefCell<Vec<Input>>>);
+    fn content_size() -> [f64; 2] {
+        let windows = app().windows();
+        let content = windows.firstObject().expect("a window").contentView();
+        let size = content.expect("a view").frame().size;
+        [size.width, size.height]
+    }
+
+    fn resize(width: f64, height: f64) {
+        let windows = app().windows();
+        let window = windows.firstObject().expect("a window");
+        window.setContentSize(NSSize::new(width, height));
+    }
+
+    // AppKit counts from the first move, which has to be one: it is not where the button went down.
+    fn drag_corner(from: [f64; 2], to: [f64; 2]) {
+        click(NSEventType::LeftMouseDown, from[0], from[1]);
+        click(NSEventType::LeftMouseDragged, from[0] - 1.0, from[1]);
+        click(NSEventType::LeftMouseDragged, to[0], to[1]);
+        click(NSEventType::LeftMouseUp, to[0], to[1]);
+    }
+
+    #[derive(Default)]
+    struct Heard {
+        inputs: Vec<Input>,
+        sizes: Vec<[f64; 2]>,
+    }
+
+    struct Listener(Rc<RefCell<Heard>>);
 
     fn field(text: &str) -> TextInput {
         TextInput {
@@ -109,11 +136,14 @@ mod mac {
         fn start(&mut self, _: &mut Cx) {}
 
         fn input(&mut self, _: &mut Cx, input: Input) {
-            self.0.borrow_mut().push(input);
+            self.0.borrow_mut().inputs.push(input);
         }
 
         fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
             let none = NSEventModifierFlags::empty();
+            if [1, 28, 34].contains(&tick.frame) {
+                self.0.borrow_mut().sizes.push(content_size());
+            }
             match tick.frame {
                 2 => press(0, "a", none),
                 4 => press(36, "\r", none),
@@ -125,11 +155,8 @@ mod mac {
                 16 => press(123, "\u{f702}", NSEventModifierFlags::Shift),
                 18 => cx.set_text_input(None),
                 20 => press(1, "s", none),
-                24 => {
-                    let windows = app().windows();
-                    let window = windows.firstObject().expect("a window");
-                    window.setContentSize(NSSize::new(320.0, 240.0));
-                }
+                24 => resize(320.0, 240.0),
+                30 => drag_corner([319.0, 1.0], [200.0, 120.0]),
                 _ => {}
             }
             true
@@ -137,17 +164,22 @@ mod mac {
     }
 
     pub(crate) fn events_reach_the_app() {
-        let heard = Rc::new(RefCell::new(Vec::new()));
+        let heard = Rc::new(RefCell::new(Heard::default()));
         let config = Config {
             title: "Window test".into(),
             size: (300.0, 200.0),
+            min_size: Some((310.0, 150.0)),
             max_frames: Some(FRAMES),
             ..Config::default()
         };
         let report = aratu_shell::run(config, Listener(Rc::clone(&heard))).expect("a window");
         assert_eq!(report.frames, FRAMES as usize);
 
-        let heard = heard.borrow();
+        let Heard {
+            inputs: heard,
+            sizes,
+        } = &*heard.borrow();
+        assert_eq!(sizes[..], [[310.0, 200.0], [320.0, 240.0], [310.0, 150.0]]);
         let keys = heard.iter().filter_map(|input| match input {
             Input::Text(text) => Some(format!("types {text}")),
             Input::Key { key, modifiers } => Some(match (key, modifiers.command) {

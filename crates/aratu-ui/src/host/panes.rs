@@ -80,6 +80,7 @@ pub(super) struct Pane {
     pub(super) stick: Option<StickyRange>,
     pub(super) holds_panes: bool,
     pub(super) is_put_away: bool,
+    pub(super) is_only_to_float: bool,
     is_followed: bool,
     is_closed: bool,
 }
@@ -233,6 +234,7 @@ impl Pane {
             stick: None,
             holds_panes: false,
             is_put_away: false,
+            is_only_to_float: false,
             is_followed: false,
             is_closed: false,
         }
@@ -486,9 +488,13 @@ impl Host {
         pane
     }
 
+    pub(super) fn is_overlay(&self, pane: usize) -> bool {
+        pane != 0 && self.panes[self.panes[pane].parent].overlay == Some(pane)
+    }
+
     pub(super) fn overlay_around(&self, pane: usize) -> Option<usize> {
         let pane = self.pane_around_regions(pane);
-        let is_overlay = pane != 0 && self.panes[self.panes[pane].parent].overlay == Some(pane);
+        let is_overlay = self.is_overlay(pane);
         is_overlay.then_some(pane).or(self.panes[pane].overlay)
     }
 

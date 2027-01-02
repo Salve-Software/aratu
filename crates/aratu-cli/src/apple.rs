@@ -26,6 +26,7 @@ use sdks::Sdks;
 
 use crate::cargo::{Output, Toolchain};
 use crate::project::Project;
+use crate::updates::Kind;
 use crate::{Destination, Platform, symbols};
 
 pub(crate) const SIMULATOR: &str = if cfg!(target_arch = "aarch64") {
@@ -33,7 +34,7 @@ pub(crate) const SIMULATOR: &str = if cfg!(target_arch = "aarch64") {
 } else {
     "x86_64-apple-ios"
 };
-const PHONE: &str = "aarch64-apple-ios";
+pub(crate) const PHONE: &str = "aarch64-apple-ios";
 // The linker of Xcode refuses the libraries that Rust stripped, if their names are not aligned.
 const UNSTRIPPED: &str = "profile.dev.package.aratu-dylib.strip='none'";
 const OLDEST_IOS: &str = "16.0";
@@ -122,12 +123,12 @@ pub(crate) fn development_toolchain(project: &Project) -> Result<Toolchain> {
     Ok(toolchain)
 }
 
-pub(crate) fn build(
-    project: &Project,
-    platform: Platform,
-    to: Destination,
-    profile: &str,
-) -> Result<PathBuf> {
+pub(crate) fn build(project: &Project, kind: Kind<'_>, folder: Option<&Path>) -> Result<PathBuf> {
+    let Kind {
+        platform,
+        to,
+        profile,
+    } = kind;
     let system = match (platform, to) {
         (_, Destination::AnotherApp) => return framework::build(project, profile),
         (Platform::Ios, Destination::Devices) => System::Simulator,
@@ -137,7 +138,7 @@ pub(crate) fn build(
     };
     let toolchain = system.toolchain(project)?;
     let executable = toolchain.build_for_release(project, Output::Executable, profile)?;
-    let directory = executable.parent().unwrap_or(Path::new("."));
+    let directory = folder.or(executable.parent()).unwrap_or(Path::new("."));
     keep_symbols(project, &executable.with_extension("dSYM"), directory)?;
     let bundle = bundle::create(project, &executable, (system, profile), directory)?;
     match to {

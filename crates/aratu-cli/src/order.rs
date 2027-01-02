@@ -5,10 +5,9 @@ mod name;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
-use std::{env, fs};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use object::{Object, ObjectSymbol, SymbolKind};
@@ -16,8 +15,7 @@ use object::{Object, ObjectSymbol, SymbolKind};
 use crate::cargo::Toolchain;
 use name::{crates_in, readable, with_any_type_of_an_app};
 
-const LINKER: &str = "ARATU_LINKER";
-const ORDERED_BY: &str = "--ordered-by=";
+pub(crate) const ORDERED_BY: &str = "--ordered-by=";
 const RAN_ON_ANDROID: &str = include_str!("order/android.txt");
 const APPS: &str = "apps";
 const CRATES: &str = "crates";
@@ -25,55 +23,28 @@ const IN_ORDER_AS_IT_WAS_MADE: &str = "starter";
 const THE_APP: &str = "the app";
 const PART_OF_MANY_FUNCTIONS: &str = "OUTLINED_FUNCTION_";
 
-// Cargo runs this program as the linker, which reads the names and then runs the real one. It links
-// again when an argument changed, so the list is told by one.
-pub(crate) fn link_in_order(
-    toolchain: &mut Toolchain,
-    target: &str,
-    linker: PathBuf,
-) -> Result<()> {
-    let own = env::current_exe()?.display().to_string();
-    toolchain.config.extend([
-        format!("target.{target}.linker={own:?}"),
-        format!("target.{target}.rustflags=['-C', 'symbol-mangling-version=v0']"),
-    ]);
-    toolchain.environment.push((LINKER.into(), linker));
+// Cargo links again when an argument changed, so the list is told by one.
+pub(crate) fn link_in_order(toolchain: &mut Toolchain, target: &str) {
+    name_with_crates(toolchain, target);
     let list = BuildHasherDefault::<DefaultHasher>::default().hash_one(RAN_ON_ANDROID);
-    toolchain
-        .link_arguments
-        .push(format!("{ORDERED_BY}{list:x}"));
-    Ok(())
+    let argument = format!("{ORDERED_BY}{list:x}");
+    toolchain.link_arguments.push(argument);
 }
 
-pub(crate) fn linker() -> Option<OsString> {
-    env::var_os(LINKER)
+pub(crate) fn name_with_crates(toolchain: &mut Toolchain, target: &str) {
+    let flags = "['-C', 'symbol-mangling-version=v0']";
+    let config = format!("target.{target}.rustflags={flags}");
+    toolchain.config.push(config);
 }
 
-pub(crate) fn link(linker: &OsStr) -> Result<ExitCode> {
-    let of_clang = |argument: &OsString| !argument.to_string_lossy().starts_with(ORDERED_BY);
-    let arguments: Vec<OsString> = env::args_os().skip(1).filter(of_clang).collect();
-    let mut linking = Command::new(linker);
-    linking.args(&arguments);
-    if let Some(library) = output_of(&arguments) {
-        let functions = Order::read(RAN_ON_ANDROID).sort(functions_in(&arguments)?);
-        let order = library.with_extension("order");
-        fs::write(&order, functions.join("\n"))?;
-        linking.arg(format!("-Wl,--symbol-ordering-file={}", order.display()));
-        linking.arg("-Wl,--no-warn-symbol-ordering");
-    }
-    let status = linking
-        .status()
-        .with_context(|| linker.display().to_string())?;
-    Ok(if status.success() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
-}
-
-fn output_of(arguments: &[OsString]) -> Option<&Path> {
-    let at = arguments.iter().position(|argument| argument == "-o")?;
-    arguments.get(at + 1).map(Path::new)
+pub(crate) fn arguments_for(arguments: &[OsString], library: &Path) -> Result<[String; 2]> {
+    let functions = Order::read(RAN_ON_ANDROID).sort(functions_in(arguments)?);
+    let order = library.with_extension("order");
+    fs::write(&order, functions.join("\n"))?;
+    Ok([
+        format!("-Wl,--symbol-ordering-file={}", order.display()),
+        "-Wl,--no-warn-symbol-ordering".into(),
+    ])
 }
 
 fn functions_in(arguments: &[OsString]) -> Result<Vec<String>> {

@@ -50,12 +50,16 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
 | `aratu-microphone`    | records what the user says into a file                        | ui, system, android  |
 | `aratu-pdf`           | PDF documents: the pages, which the system draws, and a view of them | ui, system, android |
+| `aratu-interpreter`   | runs functions that came as data among those of the program   | nothing              |
+| `aratu-patch`         | what changed between two builds, and how an app takes it in   | interpreter          |
+| `aratu-updates`       | fetches what changed in the app, begins with it, and goes back | patch, ui           |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
 | `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |
 | `aratu-dylib`         | the framework as one library, for apps that reload            | aratu                |
 | `aratu-dev`           | messages between `aratu run` and the app                      |                      |
 | `aratu-cli`           | the tool: new, build, run                                     | dev, image           |
 | `aratu-damage`        | damaged copies of files, for tests                            |                      |
+| `aratu-as-data`       | runs a program with each of its functions as data, for tests  | patch                |
 
 Dependencies go in this one direction. `examples/` has the demo apps, which are also benchmark
 scenarios, and `examples/support` their command line. `bench/` has the native apps and the scripts.

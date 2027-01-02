@@ -36,6 +36,8 @@ OF_ALL = re.compile(r"Cargo\.(toml|lock)|clippy\.toml|\.cargo/.*|\.github/workfl
 OF_NO_CRATE = re.compile(r"scripts/.*|\.github/.*|\.githooks/.*|\.gitignore|LICENSE-.*")
 TOOL, COUNTER, SMALL_APP = "aratu-cli", "frame-cost", "starter"
 APPS = ["push", "services", "shopping"]
+# What runs functions that came as data, and what brings them to an app.
+AS_DATA, UPDATES = {"aratu-interpreter", "aratu-patch", "aratu-as-data"}, "aratu-updates"
 # The crates whose screens the counter has beside those of the elements, which need all the others.
 WITH_SCREENS = ["aratu-charts", "aratu-maps", "aratu-writing"]
 
@@ -46,14 +48,18 @@ ON_LINUX = [
     Job("Source, and lints for Linux", ["source", "lint-linux"], LINUX, FOR_LINUX),
     Job("Java, and lints for Android", ["java", "lint-android"], LINUX, FOR_ANDROID),
     Job("App for Android", ["app-android"], LINUX, FOR_ANDROID),
+    Job("Update for Android", ["app-update"], LINUX, FOR_ANDROID),
     Job("Tests of the engine and the tool", ["test-engine"], ARM, FOR_ARM),
     Job("Tests of the interface", ["test-ui"], ARM, FOR_ARM),
     Job("Tests of the examples", ["test-examples"], ARM, FOR_ARM),
+    Job("Tests as data", ["test-as-data"], ARM, FOR_ARM),
 ]
 ON_A_MAC = Job("Pixels, and lints for Apple", ["test-pixels", "lint-macos", "lint-ios", "app-apple"], MAC, FOR_SIMULATOR)
 FOR_A_VERSION = [
     Job("All tests on a Mac", ["test-engine", "test-ui", "test-examples", "test-pixels"], MAC, FOR_MAC),
     Job("Lints and apps for Apple", ["lint-macos", "lint-ios", "app-apple"], MAC, f"{FOR_IPHONE} {FOR_SIMULATOR}"),
+    Job("Tests of the interface as data", ["test-ui-as-data"], ARM, FOR_ARM),
+    Job("Tests of the interface in the last version", ["test-ui-as-update"], MAC, FOR_MAC),
 ]
 FRAMES = {"name": "a frame", "of": "frames", "runner": LINUX, "targets": FOR_LINUX, "words": ""}
 APP_FOR_ANDROID = {"name": "an app for Android", "of": "android", "runner": LINUX, "targets": FOR_ANDROID, "words": ""}
@@ -195,6 +201,10 @@ def parts_of(changes, files, crates):
         yield "lint-android"
     if is_in(changes, crates.built_with(APPS, "android") | {TOOL}, "android"):
         yield "app-android"
+    if is_in(changes, AS_DATA | {UPDATES, TOOL}, "android"):
+        yield "app-update"
+    if names & AS_DATA:
+        yield "test-as-data"
     for part in ("test-engine", "test-ui", "test-examples"):
         if names & crates.built_with(crates.tested_in(part), "linux", tests=True):
             yield part

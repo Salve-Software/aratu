@@ -26,7 +26,7 @@ use crate::clock;
 use crate::element::live_drawing::LiveDrawing;
 use crate::element::motion::are_any_mapped;
 use crate::spring::Responses;
-use cuts::cuts_in;
+use cuts::{cuts_in, last_cut};
 use drawings::{Drawings, Drawn, NEVER, draw_what_was_played, leave_out_what_draws};
 use plan::{Plan, SPAN_OF_LOOPS, keeping_values, steps_to_play};
 use shapes::Recorder;
@@ -286,6 +286,8 @@ impl Host {
             let mut track = track(places);
             if more.may_leap && are_any_mapped() {
                 track = track.cut_after(cuts_in(places));
+            } else if let Some(cut) = last_cut(places) {
+                track = track.cut_after([cut]);
             }
             if let Some(shapes) = more.shapes.filter(|_| LiveDrawing::are_any()) {
                 track = track.with_shapes(shapes);

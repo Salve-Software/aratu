@@ -1373,7 +1373,7 @@ image = "assets/logo.svg"
 - `main!`: Defines the entry points of an app from its `run` function, in the root of its library.
 - `run(config: Config, root: impl FnOnce() -> Element) -> Result<(), Error>`: Mounts the element returned by `root` in a window and runs until it closes.
 - `run_with(config: Config, root: impl FnOnce() -> Element, on_frame: impl FnMut(Tick) -> bool) -> Result<Report, Error>`: Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
-- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, text_color: Option<Rgba>, dark_text_color: Option<Rgba>, largest_text: f32, languages: &'static [&'static str], font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`: `Copy + Default + Eq`
+- `struct Config { title: String, size: (f32, f32), resizable: bool, min_size: Option<(f32, f32)>, background: Rgba, dark_background: Option<Rgba>, text_color: Option<Rgba>, dark_text_color: Option<Rgba>, largest_text: f32, languages: &'static [&'static str], font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`: `Copy + Default + Eq`
 - `.background_in(appearance: Appearance) -> Rgba`: Returns the background color for an appearance.
 - `.text_color_in(appearance: Appearance) -> Option<Rgba>`: Returns the color that texts were given for an appearance, if any.
 - `enum Error { EventLoop(winit::error::EventLoopError), Window(winit::error::OsError), Wgpu(aratu_wgpu::Error), WgpuUnavailable, Vulkan(aratu_vulkan::Error), Surfaces(std::io::Error), VulkanUnavailable, Metal(aratu_metal::Error), MetalUnavailable, NoActivity, Painter }`
@@ -1693,7 +1693,8 @@ sent. If this breaks too, nothing more is told of either, so that the app opens.
 your server got, and `aratu symbolicate crash.txt --symbols boats.symbols` puts them in. Without a `place` it was no
 panic: Android says what it was, such as a signal in native code, and an iPhone only that the app was in front and is
 gone. Nothing that the user wrote is in it, so what a panic said is there only if it has no values. In a test,
-`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start.
+`leave_crash(Some("src/boats.rs:12:5"))` and then `app.relaunch(run)` is such a start. With the feature `updates`,
+`crash.version` also tells the update that the app ran with, as in `1.4.0 (37), update 3`.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
@@ -1965,6 +1966,93 @@ wants to know that group, and the identifier of the app with `.Widgets` behind, 
 - `.opens(link: impl Into<String>)`: Opens the app by one of its links when the widget is tapped, as `my-app://tides/today`. `link` is for a part.
 - `.changes_at(moment: Moment)`: Has it described again for this moment, as for when the next tide comes. The phone may be some minutes late.
 - `enum Size { Small, Medium, Large }`: How large a widget is, by the choice of its user: a square, one twice as wide, or a square of four. `Copy + Eq`
+
+## updates: What changed in the code of the app, without a store, in `aratu::updates`, with the feature `updates`
+
+What changed in the code of an app reaches the phones without a store: a text, an error of yours, of a crate or of
+Aratu itself. Each phone fetches a few KB with what changed, and has it from the next start of the app on, or at once if
+it is urgent. There is nothing to call. `features = ["updates"]` of `aratu` turns it on, and this makes a key and prints
+what else `Cargo.toml` needs:
+
+```sh
+aratu updates key
+```
+
+```toml
+[package.metadata.aratu.updates]
+address = "https://github.com/you/boats/releases/download/updates"
+key = "a4dc1dd47ad3e7729987b28aa1bae1c8785f688c107d8e4a3fa9d1f2751644cc"
+```
+
+`address` is any place that gives out files, such as a release on GitHub. The other half of the key is in `~/.aratu`,
+or where `ARATU_UPDATES_KEY` says. Keep a copy where nobody else sees it: who has it can change what the app does, and
+without it the app in the store takes no update any more.
+
+`aratu build ios --store`, or `android --store`, also leaves a file that ends in `.base` in `target/updates`. **Keep it
+for each version that you publish**, as an update is made from what changed since then. To correct that version,
+change the code, leave the version in `Cargo.toml` as it is, and make one for each system:
+
+```sh
+aratu patch android --share 10
+aratu patch ios --share 10
+gh release upload updates updates/* --clobber
+```
+
+Nobody gets an update that breaks something the tool can see. If one of these fails, `aratu patch` says why and writes
+no file:
+
+- `cargo test` passes, where the test `explorer` uses each screen by itself (`aratu docs explorer`).
+- The update can read what the app of the store keeps with `persisted`, and that app what the update keeps, as a phone
+  can go back. It knows of all that the tests of the app keep. A field that is new needs `#[serde(default)]`, and one
+  that the store has stays. What else you keep, as in a file of your own, is up to you.
+- The app does with the update what the new build does, down to each instruction.
+
+`--no-tests` leaves out the first two.
+
+`--base` takes the file of an earlier build. Ten of a hundred phones get this update, and `aratu updates share android
+3 100` gives number 3 to all of them. `aratu updates withdraw android 3` has those who took it go back, and `aratu
+updates list android` tells how it stands. Each changes a file in `updates`, which goes to the address again. An app
+looks there 5 seconds after it opened, and as somebody comes back to it after half an hour.
+
+**An urgent one does not wait for the next start.** With `aratu patch android --urgent` an app that is open begins again
+with it as soon as it is there. Its window and its process stay, and so does what is in `saved` and `persisted`, such
+as the screen of a `stack` that it shows. All else begins anew, also a text that somebody is writing and is not `saved`.
+An app can take any update that waits in the same way, as from a button:
+
+```rust
+button("Update now").on_tap(updates::apply_now).disabled(|| updates::waiting().is_none())
+```
+
+`apply_now` returns whether it does, and `aratu patch` tells when an update can only come with the next start: when it
+has another version of Aratu, and on Android when it uses a `thread_local!` of the app. One that uses a `static` of the
+app comes at once only with `--urgent`, as more functions have to come with it then.
+
+An app that breaks with an update goes back by itself: after one panic, or two starts that ended within 5 seconds. It
+never takes that one again, and waits for the next. `on_crash` of the feature `system` then tells what broke it, and in
+which update (`aratu docs system`). `aratu patch` leaves the names of the functions in a folder beside the `.base`,
+which ends in `.3.symbols` for the third update: keep that too, and `aratu symbolicate` finds them.
+
+`--share 0` is an update for nobody but a phone where the app has called `updates::take_early(true)`, as for those who
+work on it. So it can be tried with the app of the store before anybody else has it.
+
+`updates::running()` is the number of the update that the app runs with, for a page that tells its version, and
+`updates::waiting()` that of one that waits for the next start. `updates::look().await` looks now. An app of
+`cargo` or `aratu run` gets none. In a test `updates::arrive(4)` is one that waits, and `updates::run_with(Some(3))`
+one that runs.
+
+`aratu patch` tells what cannot come this way and needs a version in the store: Java and Swift, permissions, another
+library, and what else is in `AndroidManifest.xml` or `Info.plist`. Pictures of the system for the app, such as its
+icon, and the widgets of an iPhone stay as in the store. The compiler has to be that of the build in the store, and
+the code that changed runs slower than the rest: a loop over all pixels of a photo is better left for the store.
+
+- `enum Error { NotForThisApp, Network(aratu_ui::net::Error), NotSigned, Disk(String) }`: Why the app does not know whether there is something new. `Clone + Eq + Display + Serialize`
+- `running() -> Option<u32>`: Returns the number of the update that the app runs with. It is `None` for the app as the store gave it out.
+- `waiting() -> Option<u32>`: Returns the number of the update that the app has from its next start, once it is there. Reactive.
+- `apply_now() -> bool`: Has the app begin again now with the update that waits, on the screen that it shows. Returns whether it does: one that changes more than the app itself, such as Aratu, waits for the next start.
+- `async look() -> Result<Option<u32>, Error>`: Looks for an update now. An app does so by itself after it opened, and when somebody comes back to it.
+- `take_early(is_early: bool)`: Has this phone take an update before others do, also one that is given to nobody yet, with `--share 0`. It is for who tries them first, and stays until it is `false`.
+- `arrive(number: u32)`: Has an update wait for the next start of a headless app, for tests.
+- `run_with(number: Option<u32>)`: Has a headless app run with an update, for tests.
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 

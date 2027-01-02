@@ -4,7 +4,8 @@
 #   sh scripts/check.sh --lint     everything but the tests
 #   sh scripts/check.sh <part>…    some of it, as the CI does on several machines at once. The parts are
 #       source java lint-macos lint-ios lint-android lint-linux
-#       test-engine test-ui test-examples test-pixels app-android app-apple
+#       test-engine test-ui test-examples test-pixels test-as-data test-ui-as-data test-ui-as-update app-android
+#       app-update app-apple
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -67,12 +68,24 @@ run_part() {
             cargo test --package aratu-metal --package aratu-text --no-fail-fast
             cargo test --package aratu-metal --no-fail-fast --features stills --lib --test quads
             ;;
+        test-as-data)
+            CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+                cargo test --release --package aratu-interpreter
+            python3 -B scripts/as_data.py aratu-layout aratu-reactive aratu-scene aratu-vector
+            ;;
+        test-ui-as-data) python3 -B scripts/as_data.py aratu-ui ;;
+        test-ui-as-update)
+            last="$(git ls-remote --tags --refs --sort=v:refname origin 'v*' | sed 's|.*/||' | grep -v -e - | tail -n 1)"
+            git fetch --quiet --depth 1 origin "refs/tags/$last:refs/tags/$last"
+            python3 -B scripts/as_data.py aratu-ui --from "$last"
+            ;;
         app-android)
             cargo aratu build android --package services --profile ship
             cargo aratu build android --store --package services --profile ship
             cargo aratu build android --package push --profile quick
             cargo aratu build android --package shopping --profile quick
             ;;
+        app-update) sh crates/aratu-updates/check.sh android ;;
         app-apple)
             cargo aratu build desktop --package services --profile quick
             cargo aratu build ios --package shopping --profile quick

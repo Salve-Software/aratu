@@ -79,6 +79,9 @@ The versions are the oldest that are supported. Purchases inside the app are mis
   the value that it is given and what it answers. Several of them can be open at once on iOS.
 - **Widgets.** What the app shows on the home screen of a phone, described in Rust as its screens are, with links
   to its parts.
+- **Updates without a store.** What changed in the code of an app, also in Aratu itself, as 1 to 9 KB that phones
+  fetch from any address. An interpreter runs those functions alone, and the rest stays as the store gave it out. A
+  part of the phones has them first, and an app that breaks goes back by itself.
 - **SDKs and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An SDK is
   loaded after the first screen, so the app opens as fast as without it.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
@@ -314,6 +317,8 @@ small scenes and in the list.
 | `aratu-refresh` | what an app does while nobody sees it, now and then or as its server says |
 | `aratu-widgets` | what an app shows on the home screen of a phone |
 | `aratu-web` | the web view |
+| `aratu-interpreter` | runs functions that came as data among those of the program |
+| `aratu-patch` | what changed between two builds of an app, as a file that the app takes in |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |
 | `aratu-shell` | windows, input and frame scheduling on each platform |

@@ -166,6 +166,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -186,6 +187,13 @@ dependencies = [
  "ndk-sys",
  "raw-window-handle",
  "sys-locale",
+]
+
+[[package]]
+name = "aratu-as-data"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-patch",
 ]
 
 [[package]]
@@ -251,6 +259,7 @@ dependencies = [
  "anyhow",
  "aratu-dev",
  "aratu-image",
+ "aratu-patch",
  "cargo_metadata",
  "clap",
  "notify",
@@ -312,6 +321,7 @@ dependencies = [
  "aratu-system",
  "aratu-transfers",
  "aratu-ui",
+ "aratu-updates",
  "aratu-web",
  "aratu-widgets",
  "aratu-writing",
@@ -355,6 +365,13 @@ dependencies = [
  "png",
  "thiserror 2.0.24",
  "zune-jpeg",
+]
+
+[[package]]
+name = "aratu-interpreter"
+version = "0.0.0-dev"
+dependencies = [
+ "object 0.41.1",
 ]
 
 [[package]]
@@ -493,6 +510,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-patch"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-damage",
+ "aratu-interpreter",
+ "ed25519-compact",
+ "memchr",
+ "miniz_oxide 0.9.1",
+ "object 0.41.1",
+]
+
+[[package]]
 name = "aratu-pdf"
 version = "0.0.0-dev"
 dependencies = [
@@ -623,6 +652,7 @@ dependencies = [
  "aratu-android",
  "aratu-metal",
  "aratu-ui",
+ "aratu-updates",
  "block2 0.6.2",
  "jni",
  "objc2 0.6.5",
@@ -689,6 +719,18 @@ dependencies = [
  "serde_json",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "aratu-updates"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu-android",
+ "aratu-net",
+ "aratu-patch",
+ "aratu-ui",
+ "jni",
+ "serde",
 ]
 
 [[package]]
@@ -1257,6 +1299,15 @@ version = "0.0.0-dev"
 dependencies = [
  "aratu",
  "support",
+]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+dependencies = [
+ "getrandom",
 ]
 
 [[package]]
@@ -3358,6 +3409,15 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "updates"
+version = "0.0.0-dev"
+dependencies = [
+ "aratu",
+ "serde",
+ "support",
+]
 
 [[package]]
 name = "utf8parse"

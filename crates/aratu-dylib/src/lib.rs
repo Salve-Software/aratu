@@ -45,6 +45,8 @@ use aratu_system as _;
 #[cfg(feature = "transfers")]
 use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick, is_unseen};
+#[cfg(feature = "updates")]
+use aratu_updates as _;
 #[cfg(feature = "web")]
 use aratu_web as _;
 #[cfg(feature = "widgets")]
@@ -88,7 +90,7 @@ macro_rules! reload_entry {
         #[unsafe(no_mangle)]
         fn aratu_main() -> ::std::result::Result<(), ::std::string::String> {
             let run = $run;
-            run().map_err(|error| error.to_string())
+            run().map(|_| ()).map_err(|error| error.to_string())
         }
     };
 }

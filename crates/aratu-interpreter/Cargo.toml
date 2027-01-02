@@ -1,0 +1,19 @@
+[package]
+name = "aratu-interpreter"
+description = "Runs functions of ARM64 that came as data, among those of the program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A program can call so many functions that came as data as it has entries. This is for a whole program as data.
+many-entries = []
+
+[dev-dependencies]
+object = { version = "0.41", default-features = false, features = ["elf", "macho", "read_core", "std"] }
+
+[lints]
+workspace = true

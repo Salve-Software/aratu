@@ -9,6 +9,9 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fmt::Write;
 use std::{ptr, slice};
 
+#[cfg(feature = "updates")]
+use aratu_updates::{Called, Running};
+
 const MOST: usize = 64;
 const GO_ON: c_int = 0;
 const STOP: c_int = 4;
@@ -38,21 +41,34 @@ struct Image {
     name: String,
 }
 
+struct Own {
+    image: Image,
+    build: Option<&'static [u8]>,
+}
+
+struct Place {
+    offset: usize,
+    image: String,
+    build: Option<&'static [u8]>,
+}
+
 pub(super) fn calls() -> String {
-    let mut addresses: Vec<usize> = Vec::with_capacity(MOST);
-    // SAFETY: `note` gets the vector, which nothing else uses meanwhile.
-    unsafe { _Unwind_Backtrace(note, (&raw mut addresses).cast()) };
-    let own = image_with(calls as *const () as usize);
-    let build = own.as_ref().and_then(|own| build_of(own.start));
-    let own = own.map_or(ptr::null(), |own| own.start);
     let mut calls = String::new();
-    for (number, address) in addresses.into_iter().map(place_of_call).enumerate() {
-        let Some(image) = image_with(address) else {
+    let Some(own) = Own::of_this_code() else {
+        return calls;
+    };
+    let places = with_an_update(&own).unwrap_or_else(|| told_by_the_unwinder(&own));
+    for (number, place) in places.into_iter().enumerate() {
+        let Some(Place {
+            offset,
+            image,
+            build,
+        }) = place
+        else {
             continue;
         };
-        let offset = address - image.start.addr();
-        let _ = write!(calls, "#{number:02} pc {offset:016x}  {}", image.name);
-        if let Some(build) = build.filter(|_| image.start == own) {
+        let _ = write!(calls, "#{number:02} pc {offset:016x}  {image}");
+        if let Some(build) = build {
             calls.push_str(" (BuildId: ");
             for byte in build {
                 let _ = write!(calls, "{byte:02x}");
@@ -62,6 +78,51 @@ pub(super) fn calls() -> String {
         calls.push('\n');
     }
     calls
+}
+
+impl Own {
+    fn of_this_code() -> Option<Self> {
+        let image = image_with(calls as *const () as usize)?;
+        let build = build_of(image.start);
+        Some(Self { image, build })
+    }
+
+    fn place_of(&self, address: usize) -> Option<Place> {
+        let image = image_with(address)?;
+        Some(Place {
+            offset: address - image.start.addr(),
+            build: self.build.filter(|_| image.start == self.image.start),
+            image: image.name,
+        })
+    }
+}
+
+fn told_by_the_unwinder(own: &Own) -> Vec<Option<Place>> {
+    let mut addresses: Vec<usize> = Vec::with_capacity(MOST);
+    // SAFETY: `note` gets the vector, which nothing else uses meanwhile.
+    unsafe { _Unwind_Backtrace(note, (&raw mut addresses).cast()) };
+    let calls = addresses.into_iter().map(place_of_call);
+    calls.map(|address| own.place_of(address)).collect()
+}
+
+// The unwinder knows nothing of functions that came as data. Theirs are told as in the build that they are from.
+#[cfg(feature = "updates")]
+fn with_an_update(own: &Own) -> Option<Vec<Option<Place>>> {
+    let update = Running::of_this_process()?;
+    let place = |call| match call {
+        Called::Address(returns_to) => own.place_of(place_of_call(returns_to as usize)),
+        Called::New(place) => Some(Place {
+            offset: place as usize,
+            image: own.image.name.clone(),
+            build: Some(update.build),
+        }),
+    };
+    Some(update.calls(MOST).into_iter().map(place).collect())
+}
+
+#[cfg(not(feature = "updates"))]
+fn with_an_update(_: &Own) -> Option<Vec<Option<Place>>> {
+    None
 }
 
 // It returns to the instruction after it, which can be of another line.

@@ -12,13 +12,16 @@ tests, and every test runs without a user.
 - A drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
   `conformance_tests!`, which each backend runs from its `tests/` on the real GPU
 - A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android`, `aratu-web`,
-  `aratu-system`, `aratu-media` or `aratu-push`, which build an example and drive it from inside or with the
-  accessibility services. Those of iOS take the booted simulator, or the one whose number is in
+  `aratu-system`, `aratu-media`, `aratu-push` or `aratu-updates`, which build an example and drive it from inside or
+  with the accessibility services. Those of iOS take the booted simulator, or the one whose number is in
   `ARATU_SIMULATOR`: `xcrun simctl list devices` has them
 - A test of what the shell has only on Android → beside it, as any other. The `test.sh` of
   `aratu-android` runs it on a device, which `cargo test` on a computer does not
 - What every platform's network must do → a case in `crates/aratu-net/src/conformance/`, which
   `request_cases!` and `socket_cases!` run on each of them against a server in the test
+- What `aratu patch` makes → `crates/aratu-patch/src/tests/sample`, a program that is built as it was and with
+  `cfg(is_after)`, where all kinds of parts change. With a patch it has to show what the new one shows.
+  `ARATU_SAMPLE_TARGET`, `ARATU_SAMPLE_LINKER` and `ARATU_SAMPLE_RUNNER` have a phone run it
 - Reading data from outside → damaged copies of a good file, from `aratu-damage`: each one is read
   or is an error, and none ends the app
 - The code in `docs/GUIDE.md` → `examples/shopping`, whose test finds every block in its source
@@ -91,6 +94,15 @@ or flies is right in each frame of the app and may still be wrong as it is playe
 plays its session again (ADR-0133). Each call has to show the same: `tests/tape/servers.rs` in `aratu-ui`,
 `tests/library.rs` in `aratu` and `tests/session.rs` in `examples/mail`. `SEED` and `SECONDS` run
 others. What comes to an app by a new way belongs in one of them.
+
+## All of it as data
+
+What `aratu patch` brings to an app is run by an interpreter. `python3 -B scripts/as_data.py aratu-layout` runs the
+tests of a crate with **each of its functions as data**, and expects the same of them. So whatever the framework does is
+a test of the interpreter, too. Nothing unwinds through data, so tests that panic are left out, and told. It takes a
+minute for a small crate, and ten for `aratu-ui`. Run that one after a change of `aratu-interpreter` or `aratu-patch`:
+the CI does it for a version. Parts of the interpreter are only there in an optimized build, so its own tests need one
+as well: `cargo test --release -p aratu-interpreter`.
 
 ## Apps without a window
 

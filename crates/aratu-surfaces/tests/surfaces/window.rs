@@ -63,7 +63,10 @@ impl Window {
         if let Some(at) = self.tree.sharpens_at() {
             self.tree.sharpen(at).unwrap();
         }
-        self.tree.rest().unwrap();
+        let shown = |tree: &SurfaceTree<Screen>| tree.compositor().picture([WIDTH, HEIGHT]);
+        let before = shown(&self.tree);
+        let has_drawn = self.tree.rest().unwrap();
+        assert!(has_drawn || shown(&self.tree) == before, "it can wait");
         let mut layers = self.scene.layers().iter();
         if layers.all(|layer| layer.placements_from(self.now).len() == 1) {
             self.expect_the_scene();

@@ -82,6 +82,7 @@ mod mac {
         let opening = WindowOptions {
             title: "Covered".into(),
             size: [300.0, 200.0],
+            min_size: None,
             resizable: false,
         };
         appkit::run(opening, Box::new(covered)).expect("a window");

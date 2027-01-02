@@ -5,7 +5,7 @@
 use aratu_scene::{LayerId, Scene};
 use rustc_hash::FxHashMap;
 
-use super::Host;
+use super::{Host, Spot};
 
 #[cfg(test)]
 thread_local! {
@@ -17,7 +17,12 @@ impl Host {
         self.pane_among(inner, |outer| outer == pane).is_some()
     }
 
-    fn pane_among(&self, inner: usize, is_one: impl Fn(usize) -> bool) -> Option<usize> {
+    pub(super) fn is_of_part(&self, layer: LayerId, pane: usize) -> bool {
+        let owner = self.panes.of_layer.get(layer);
+        owner.is_some_and(|owner| self.is_part_of(owner, pane))
+    }
+
+    pub(super) fn pane_among(&self, inner: usize, is_one: impl Fn(usize) -> bool) -> Option<usize> {
         let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         std::iter::successors(Some(inner), outward).find(|pane| is_one(*pane))
     }
@@ -56,28 +61,47 @@ impl Host {
     }
 
     pub(crate) fn raise_in(&mut self, scene: &mut Scene, pane: usize, around: usize) {
-        let mut inside = self.layers_by_pane(scene, around);
-        let moved = [(pane, inside.remove(&pane).unwrap_or_default())];
-        let moved = FxHashMap::from_iter(moved);
+        let is_other = |layer: &&LayerId| {
+            let owner = self.panes.of_layer.get(**layer);
+            let is_there = owner.is_some_and(|owner| self.is_inside(owner, around));
+            is_there && !self.is_of_part(**layer, pane) && !self.is_thumb(**layer)
+        };
+        let top = scene.order().iter().rev().find(is_other);
+        let top = *top.expect("the pane around has a layer");
+        self.move_layers(scene, pane, |host| {
+            host.spot_after_those_in(around, Some(top))
+        });
+    }
+
+    pub(crate) fn put_right_over(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        place: (LayerId, Option<usize>),
+    ) {
+        let around = self.panes[pane].parent;
+        self.move_layers(scene, pane, |host| host.spot_right_over(around, place));
+    }
+
+    fn move_layers(&mut self, scene: &mut Scene, pane: usize, to: impl Fn(&Self) -> Spot) {
+        let is_inside = |layer: &LayerId| self.is_of_part(*layer, pane);
+        let layers = scene.order().iter().copied().filter(is_inside);
+        let moved = FxHashMap::from_iter([(pane, layers.collect::<Vec<_>>())]);
         let lowest = self.gather_waiting(scene, &moved).remove(&pane);
         let layers = &moved[&pane];
-        let is_other = |layer: &&LayerId| !layers.contains(layer) && !self.is_thumb(**layer);
-        let mut others = scene.order().iter().rev().filter(is_other);
-        let top = others.find(|layer| {
-            let owner = self.panes.of_layer.get(**layer);
-            owner.is_some_and(|owner| self.is_inside(owner, around))
-        });
-        let top = *top.expect("the pane around has a layer");
         self.leave_others(scene, pane, layers);
         if let Some(last) = layers.last() {
-            let spot = self.spot_after_those_in(around, Some(top));
+            let spot = to(self);
             let over = self.panes.waiting.take_after(spot);
-            scene.raise(layers, top);
+            if let Some(under) = spot.on {
+                scene.raise(layers, under);
+            }
             self.wait_on(over, Some(*last));
         }
-        for inner in lowest.into_iter().flatten() {
-            let spot = self.spot_after_those_in(around, Some(top));
-            self.wait_at(inner, spot);
+        let Spot { on, after } = to(self);
+        for (at, inner) in lowest.into_iter().flatten().enumerate() {
+            let after = after + at;
+            self.wait_at(inner, Spot { on, after });
         }
     }
 

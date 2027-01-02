@@ -18,11 +18,18 @@ pub(super) struct Upright {
     reached: Area,
     shown: Area,
     hidden: Area,
+    pub(super) has_whole_pixels: bool,
 }
 
 impl Upright {
     pub(super) fn new(look: &Look, clip: &Area, mapping: Mapping, hidden: Area) -> Self {
-        let (center, reach) = (mapping.to_pixels(look.center_in_layer), look.reach());
+        let center = mapping.to_pixels(look.center_in_layer);
+        let has_whole_pixels = look.is_made_of_whole_pixels(center);
+        let reach = if has_whole_pixels {
+            look.arcs.half_size
+        } else {
+            look.reach()
+        };
         let [across, down] = [0, 1]
             .map(|axis| pixels_between(center[axis] - reach[axis], center[axis] + reach[axis]));
         let reached = Area { across, down };
@@ -31,6 +38,7 @@ impl Upright {
             shown: reached.within(clip),
             reached,
             hidden,
+            has_whole_pixels,
         }
     }
 
@@ -111,7 +119,7 @@ impl RowColors {
 }
 
 impl Look<'_> {
-    pub(super) fn is_made_of_whole_pixels(&self, place: &Upright) -> bool {
+    fn is_made_of_whole_pixels(&self, center: [f32; 2]) -> bool {
         let is_whole = |side: f32| (side - side.round()).abs() < WHOLE_PIXEL_SLACK;
         let is_square = self.arcs.largest <= SQUARE_RADIUS;
         let has_whole_lines = match self.paint {
@@ -124,7 +132,7 @@ impl Look<'_> {
         };
         is_square
             && has_whole_lines
-            && (place.center.iter().zip(self.arcs.half_size))
+            && (center.iter().zip(self.arcs.half_size))
                 .all(|(center, side)| is_whole(center - side) && is_whole(2.0 * side))
     }
 

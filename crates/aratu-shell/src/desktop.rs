@@ -158,11 +158,14 @@ fn touch_input(touch: &Touch, scale: f32) -> Input {
 impl<A: App> Runner<A> {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<WindowGraphics, Error> {
         let config = self.session.config();
-        let (width, height) = config.size;
-        let attributes = Window::default_attributes()
+        let in_points = |(width, height)| LogicalSize::new(f64::from(width), f64::from(height));
+        let mut attributes = Window::default_attributes()
             .with_title(config.title.clone())
             .with_resizable(config.resizable)
-            .with_inner_size(LogicalSize::new(f64::from(width), f64::from(height)));
+            .with_inner_size(in_points(config.size_to_open_with()));
+        if let Some(least) = config.min_size {
+            attributes = attributes.with_min_inner_size(in_points(least));
+        }
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let size = window.inner_size();

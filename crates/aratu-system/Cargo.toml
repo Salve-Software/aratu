@@ -41,9 +41,12 @@ zh-Hant = "用於將圖片加入您的照片"
 [features]
 # Keeps what is of one screen of another app apart from that of the others, and from what that app has.
 hosted = ["aratu-ui/hosted"]
+# Tells of an app that broke which update it ran with, and the calls of what came with that.
+updates = ["dep:aratu-updates"]
 
 [dependencies]
 aratu-ui.workspace = true
+aratu-updates = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 

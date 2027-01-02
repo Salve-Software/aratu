@@ -41,6 +41,8 @@ pub use aratu_system as system;
 #[cfg(feature = "transfers")]
 pub use aratu_transfers as transfers;
 pub use aratu_ui::*;
+#[cfg(feature = "updates")]
+pub use aratu_updates as updates;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
 #[cfg(feature = "widgets")]
@@ -80,6 +82,8 @@ fn prepare() {
     refresh::prepare();
     #[cfg(feature = "transfers")]
     transfers::prepare();
+    #[cfg(feature = "updates")]
+    updates::prepare();
 }
 
 /// Defines the entry points of an app from its `run` function, in the root of its library.
@@ -98,6 +102,7 @@ macro_rules! main {
     ($run:expr) => {
         $crate::app_entry!($run);
         $crate::reload_entry!($run);
+        $crate::update_entry!($run);
     };
 }
 
@@ -183,6 +188,30 @@ macro_rules! widgets {
 #[cfg(not(feature = "dynamic"))]
 #[macro_export]
 macro_rules! reload_entry {
+    ($run:expr) => {};
+}
+
+#[doc(hidden)]
+#[cfg(feature = "updates")]
+#[macro_export]
+macro_rules! update_entry {
+    ($run:expr) => {
+        #[allow(
+            unsafe_code,
+            reason = "an app that is open enters an update by this name"
+        )]
+        #[unsafe(no_mangle)]
+        fn aratu_run() -> ::std::result::Result<(), ::std::string::String> {
+            let run = $run;
+            run().map(|_| ()).map_err(|error| error.to_string())
+        }
+    };
+}
+
+#[doc(hidden)]
+#[cfg(not(feature = "updates"))]
+#[macro_export]
+macro_rules! update_entry {
     ($run:expr) => {};
 }
 

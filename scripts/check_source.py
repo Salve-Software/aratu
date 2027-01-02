@@ -15,7 +15,7 @@ DECLARES = re.compile(
 )
 TYPE = re.compile(r"\s*(pub(\([^)]*\))? )?(struct|enum|union|trait) (\w+)")
 IMPL = re.compile(r"(unsafe )?impl(<.*?>)? (.* for )?&?(\w+::)*(?P<type>\w+)")
-HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|push|refresh|system|web)/src/")
+HEARS_THE_SYSTEM = re.compile(r"crates/aratu-(auth|biometrics|camera|location|media|notifications|push|refresh|system|updates|web)/src/")
 HEARS_WITHOUT_A_NAME = re.compile(r"\b(listen|reply)\(")
 LINKS = re.compile(r'#\[link\(name = "(\w+)", kind = "framework"\)\]')
 # UIKit and AppKit bring the others along, but for `BackgroundTasks`, which has to be there as an app opens.

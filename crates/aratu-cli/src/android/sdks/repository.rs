@@ -5,6 +5,8 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
@@ -13,6 +15,7 @@ use super::metadata::{Artifact, Needs, Release};
 use super::pom::{Pom, has_module};
 use super::version::Version;
 use crate::android::xml::Element;
+use crate::command::run_while_it_gets_on;
 
 const GOOGLE: &str = "https://dl.google.com/android/maven2";
 const CENTRAL: &str = "https://repo.maven.apache.org/maven2";
@@ -22,10 +25,14 @@ const GROUPS_OF_GOOGLE: [&str; 4] = [
     "com.google.android.",
     "com.google.firebase",
 ];
-// One that sends nothing for 30 seconds is asked again, and given up the third time.
-const HOW_TO_ASK: &str = "--silent --fail --location --create-dirs --retry 2 --connect-timeout 20 --speed-limit 1 --speed-time 30 --parallel --parallel-max 16";
-const WHAT_TO_TELL: &str = "%{exitcode} %{http_code} %{url_effective} %{filename_effective}\n";
+// One that sends nothing for 30 seconds is given up. A `curl` that does not see to that has a minute.
+const HOW_TO_ASK: &str = "--silent --fail --location --create-dirs --connect-timeout 20 --speed-limit 1 --speed-time 30 --parallel --parallel-max 16";
+const PATIENCE: Duration = Duration::from_mins(1);
+const MOST_TIMES: u32 = 3;
+const BETWEEN_TIMES: Duration = Duration::from_millis(500);
+const WHAT_TO_TELL: &str = "%{exitcode} %{http_code} %{filename_effective}\n";
 const NOT_THERE: [&str; 2] = ["403", "404"];
+const NO_ANSWER: &str = "000";
 const KOTLIN: &str = "org.jetbrains.kotlin";
 const KOTLIN_HAS_BOTH: &str = "1.8.0";
 
@@ -109,13 +116,35 @@ impl Repository {
     }
 
     fn ask(&self, repository: &str, places: &[&String]) -> Result<()> {
-        if places.is_empty() {
-            return Ok(());
+        let mut wanted = places.to_vec();
+        for time in 1..=MOST_TIMES {
+            let codes = self.ask_once(repository, &wanted)?;
+            let code_of = |place: &String| codes.get(place).map_or(NO_ANSWER, String::as_str);
+            wanted.retain(|it| !self.file(it).exists() && !NOT_THERE.contains(&code_of(it)));
+            let Some(place) = wanted.first() else {
+                break;
+            };
+            if time == MOST_TIMES {
+                let trouble = trouble(code_of(place));
+                bail!("cannot get {repository}/{place}: {trouble}");
+            }
+            thread::sleep(BETWEEN_TIMES * time);
         }
-        let part_of = |place: &str| self.file(&format!("{place}.part"));
+        Ok(())
+    }
+
+    fn part_of(&self, place: &str) -> PathBuf {
+        self.file(&format!("{place}.part"))
+    }
+
+    fn ask_once(&self, repository: &str, places: &[&String]) -> Result<BTreeMap<String, String>> {
+        let mut codes = BTreeMap::new();
+        if places.is_empty() {
+            return Ok(codes);
+        }
         let mut list = String::new();
         for place in places {
-            let part = part_of(place).display().to_string();
+            let part = self.part_of(place).display().to_string();
             writeln!(list, "url = \"{repository}/{place}\"")?;
             writeln!(list, "output = \"{}\"", part.replace('\\', "\\\\"))?;
         }
@@ -127,20 +156,25 @@ impl Repository {
         let mut ask = Command::new("curl");
         ask.args(HOW_TO_ASK.split(' '));
         ask.args(["--write-out", WHAT_TO_TELL]);
-        let told = ask.arg("--config").arg(&asked).output();
+        ask.arg("--config").arg(&asked);
+        let came = || {
+            let parts = places.iter().map(|place| self.part_of(place).metadata());
+            parts.flatten().map(|part| part.len()).sum()
+        };
+        let told = run_while_it_gets_on(&mut ask, PATIENCE, came);
         fs::remove_file(&asked)?;
         let told = told.context("cannot run `curl`, which brings the SDKs")?;
-        for line in String::from_utf8_lossy(&told.stdout).lines() {
-            let mut words = line.splitn(4, ' ');
+        for line in told.lines() {
+            let mut words = line.splitn(3, ' ');
             let mut next = || words.next().unwrap_or("");
-            let (exit, code, address, part) = (next(), next(), next(), Path::new(next()));
+            let (exit, code, part) = (next(), next(), Path::new(next()));
             if exit == "0" && code == "200" {
                 fs::rename(part, part.with_extension(""))?;
-            } else if !NOT_THERE.contains(&code) {
-                bail!("cannot get {address}: {}", trouble(code));
             }
+            let place = places.iter().find(|place| self.part_of(place) == part);
+            codes.extend(place.map(|place| (String::clone(place), code.to_owned())));
         }
-        Ok(())
+        Ok(codes)
     }
 
     pub(super) fn needs(&mut self, releases: &[Release]) -> Result<Vec<Needs>> {
@@ -296,6 +330,31 @@ mod tests {
         let error = repository.ask(&address, &[&part]).expect_err("a part");
         assert!(error.to_string().contains("only a part"), "{error}");
         assert!(!repository.file(&part).exists());
+        fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_server_that_is_busy_is_asked_again() {
+        let server = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}", server.local_addr().expect("its address"));
+        thread::spawn(move || {
+            for (asked_before, link) in server.incoming().enumerate() {
+                let mut link = link.expect("somebody who asks");
+                let _ = link.read(&mut [0; 1_024]).expect("a request");
+                let answer = if asked_before == 0 {
+                    "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\na module"
+                };
+                let _ = link.write_all(answer.as_bytes());
+            }
+        });
+        let folder = std::env::temp_dir().join(format!("aratu-busy-{}", std::process::id()));
+        let repository = Repository::new(folder.clone(), Vec::new());
+        let file = String::from("busy.aar");
+        repository.ask(&address, &[&file]).expect("a file");
+        let kept = fs::read_to_string(repository.file(&file)).expect("the file");
+        assert_eq!(kept, "a module");
         fs::remove_dir_all(folder).expect("the folder of this test");
     }
 

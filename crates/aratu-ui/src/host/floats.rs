@@ -119,6 +119,11 @@ impl Floats {
         float.is_some_and(|float| !matches!(float.place, Place::Pane(_)))
     }
 
+    fn has_pane(&self, node: usize) -> bool {
+        let float = self.by_node.get(&node);
+        float.is_some_and(|float| matches!(float.place, Place::Pane(_)))
+    }
+
     // What is painted in it later may go to a layer of another float, until all are piled again.
     pub(super) fn paint_too(&mut self, node: usize, paints: Paints) {
         if let Some(float) = self.by_node.get_mut(&node) {
@@ -137,6 +142,10 @@ impl Floats {
 }
 
 impl Host {
+    pub(super) fn comes_back_with_layers(&self, node: usize) -> bool {
+        self.floats.has_pane(node) && !self.nodes.tree.style(node).absolute
+    }
+
     pub(super) fn add_float(
         &mut self,
         scene: &mut Scene,
@@ -146,6 +155,7 @@ impl Host {
     ) -> usize {
         if pane == overlay && content.has_layers {
             pane = self.open_pane_of(scene, node, overlay);
+            self.panes[pane].is_only_to_float = true;
         }
         self.panes[overlay].seal = Seal::Open;
         let shared = (pane == overlay).then(|| {

@@ -213,8 +213,7 @@ impl Host {
             pictures.shown.push(Some(shown));
             pictures.shown.len() - 1
         };
-        let reader = spec.reader.or(self.pictures.decoded.reader);
-        self.pictures.decoded.reader = reader;
+        self.pictures.decoded.read_with(spec.reader);
         self.pictures.of_node.set(node, index);
         self.track_item(pane, CulledItem::Image(node));
     }
@@ -226,6 +225,7 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) {
         let is_live = spec.is_alike.is_some();
+        self.pictures.decoded.read_with(spec.reader);
         match spec.source {
             Prop::Fixed(source) => self.set_image(node, source),
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read, spec.is_alike)),

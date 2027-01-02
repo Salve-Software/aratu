@@ -46,6 +46,10 @@ push = ["notifications", "dep:aratu-push", "aratu-dylib?/push"]
 refresh = ["dep:aratu-refresh", "aratu-push?/refresh", "aratu-dylib?/refresh"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 transfers = ["dep:aratu-transfers", "aratu-dylib?/transfers"]
+# What changed in the app since a store gave it out. `aratu patch` makes it, and the app fetches it.
+updates = ["dep:aratu-updates", "aratu-dylib?/updates", "aratu-system?/updates"]
+# Enters the app by what takes an update in. `aratu build` enables it.
+updates-entry = ["updates", "aratu-updates/entry"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
 # What the app shows on the home screen of a phone.
 widgets = ["dep:aratu-widgets", "aratu-dylib?/widgets"]
@@ -72,6 +76,7 @@ aratu-refresh = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
+aratu-updates = { workspace = true, optional = true }
 aratu-web = { workspace = true, optional = true }
 aratu-widgets = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }

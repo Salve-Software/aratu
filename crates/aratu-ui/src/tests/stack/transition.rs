@@ -7,8 +7,8 @@ use super::{COLORS, WIDTH, flush, moved, screen, settle, start};
 use crate::back::{go_back, preview};
 use crate::host::{baking, testing};
 use crate::{
-    Curve, Element, Rgba, Signal, Spring, Stack, StackTransition, Transition, animation, clock,
-    column, mount, row, signal, stack,
+    Curve, Element, Rgba, Signal, Spring, Stack, StackTransition, Transition, animate, animation,
+    clock, column, mount, row, signal, stack,
 };
 
 const DECELERATE: Curve = Curve::new(1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0);
@@ -497,6 +497,44 @@ fn a_timed_change_is_played_without_frames() {
                 assert!((shown.opacity - baked.opacity).abs() < 0.001, "{step}");
             }
         }
+    }
+}
+
+// Half way through a step a backend passes between the two placements around it. The button that opened
+// the other screen may be on its way back for longer than the slide.
+#[test]
+fn a_screen_that_another_one_covers_is_whole_until_it_is_gone() {
+    for button_goes_on in [false, true] {
+        let nav = Stack::new(0);
+        let size = signal(1.0);
+        let below = move |number: usize| {
+            let button = row().size(80.0, 40.0).scale(move || size.get());
+            screen(number).child(button)
+        };
+        let mut scene = Scene::new();
+        mount(&mut scene, stack(nav, below), WIDTH, 800.0, 1.0);
+        nav.push(1);
+        if button_goes_on {
+            animate(size, 0.9, Spring::new(1.0, 1.0));
+        }
+        flush(&mut scene);
+        clock::set_override(Some(clock::now()));
+        assert!(baking::bake(&mut scene));
+        clock::set_override(None);
+        let covered = scene.layers().iter().find_map(|layer| {
+            let is_covered = layer.quads.styles().iter().any(|it| it.fill == COLORS[0]);
+            layer.track().filter(|_| is_covered)
+        });
+        let track = covered.expect("a track of the screen below");
+        let halves = 2 * (track.places().len() as u32 - 1);
+        let shown = |half: &u32| track.at(track.start() + track.step() * *half / 2).opacity;
+        let seen: Vec<_> = (0..=halves).map(|half| shown(&half)).collect();
+        let whole = seen.iter().take_while(|opacity| **opacity == 1.0).count();
+        assert!(seen[whole..].iter().all(|it| *it == 0.0), "{seen:?}");
+        let is_gone_at_the_end = whole as u32 == halves;
+        assert_eq!(is_gone_at_the_end, !button_goes_on, "{whole} of {halves}");
+        baking::unbake();
+        animation::reset();
     }
 }
 
