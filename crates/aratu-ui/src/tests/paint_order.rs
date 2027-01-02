@@ -165,6 +165,21 @@ fn what_is_let_go_after_the_one_next_to_it_is_under_that_one_again() {
 }
 
 #[test]
+fn all_that_margins_pull_shares_a_layer_as_with_plain_ones() {
+    let layers = |pull: fn(Element) -> Element| {
+        let card = |_| {
+            let words = row().size(60.0, 40.0).child(letters(INK));
+            let cover = row().size(40.0, 40.0).background(BLUE);
+            row().child(words).child(pull(cover))
+        };
+        mounted(column().children((0..20).map(card))).order().len()
+    };
+    let plain = layers(|cover| cover.margin_edges(Insets::left(-20.0)));
+    let followed = layers(|cover| cover.margin_edges(|| Insets::left(-20.0)));
+    assert_eq!(followed, plain);
+}
+
+#[test]
 fn what_slides_over_an_element_covers_it_if_its_margin_follows_a_closure() {
     let bar = row().size(100.0, 50.0).background(RED).margin(|| 0.0);
     let panel = row().size(100.0, 50.0).background(BLUE);
@@ -291,7 +306,7 @@ fn time_a_thousand_cards() {
     fn words() -> Element {
         column().child(text("A card of a long page").font_size(14.0))
     }
-    let kinds: [(&str, Build); 4] = [
+    let kinds: [(&str, Build); 5] = [
         ("words", || card().child(words())),
         ("words and a badge", || {
             let badge = row().absolute().inset(2.0).width(8.0).background(BLUE);
@@ -299,6 +314,9 @@ fn time_a_thousand_cards() {
         }),
         ("words over a cover", || {
             card().child(over(BLUE)).child(words().relative())
+        }),
+        ("words pulled by what they follow", || {
+            card().child(words().margin_edges(|| Insets::left(-4.0)))
         }),
         ("absolute words over a cover", || {
             card().child(over(BLUE)).child(words().absolute())
