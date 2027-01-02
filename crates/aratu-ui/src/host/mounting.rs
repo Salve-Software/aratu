@@ -196,9 +196,7 @@ impl Host {
         if scroll.is_some() || region.is_some() || keyed.is_some() {
             inside = self.open_pane(scene, scroll.is_some().then_some(node), pane);
             self.panes.of_node.set(node, inside);
-            if let Some(owner) = self.owner_by_hand(node) {
-                self.panes[inside].owner = Some(owner);
-            }
+            self.own_by_hand(node, inside);
         }
         if scroll.as_ref().is_some_and(|scroll| !scroll.only_clips) {
             self.first_layer(scene, inside);

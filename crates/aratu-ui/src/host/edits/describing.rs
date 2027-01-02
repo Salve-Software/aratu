@@ -418,6 +418,7 @@ impl Host {
                 self.make_room_in_float(scene, node);
                 let pane = self.open_pane(scene, Some(node), self.painted_in(node));
                 self.panes.of_node.set(node, pane);
+                self.own_by_hand(node, pane);
                 self.first_layer(scene, pane);
                 self.look.wait_for_scroll_view();
                 for child in children {

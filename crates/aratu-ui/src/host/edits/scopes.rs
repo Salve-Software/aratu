@@ -113,8 +113,9 @@ impl Host {
         around.is_some_and(|around| self.is_field(around))
     }
 
-    pub(crate) fn owner_by_hand(&mut self, node: usize) -> Option<Scope> {
-        let holder = self.holder_of(node)?;
-        Some(self.scope_of(holder))
+    pub(crate) fn own_by_hand(&mut self, node: usize, pane: usize) {
+        if let Some(holder) = self.holder_of(node) {
+            self.panes[pane].owner = Some(self.scope_of(holder));
+        }
     }
 }
