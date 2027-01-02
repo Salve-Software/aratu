@@ -45,15 +45,14 @@ def build_tool():
 
 
 def sources_of(version):
-    """The sources of an older version, in a folder of their own."""
+    """The sources of an older version, in a folder of their own. They are put there each time, with the time of their
+    commit: a cache of `target` empties the folder, and cargo takes the workspace around it then."""
     folder = TARGET / "sources" / version.replace("/", "-")
-    if not folder.exists():
-        archive = folder.with_suffix(".tar")
-        archive.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "archive", "--output", str(archive), version], cwd=ROOT, check=True)
-        folder.mkdir()
-        subprocess.run(["tar", "-x", "-f", str(archive), "-C", str(folder)], check=True)
-        archive.unlink()
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder.with_suffix(".tar")
+    subprocess.run(["git", "archive", "--output", str(archive), version], cwd=ROOT, check=True)
+    subprocess.run(["tar", "-x", "-f", str(archive), "-C", str(folder)], check=True)
+    archive.unlink()
     return folder
 
 
