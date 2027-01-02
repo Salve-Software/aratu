@@ -227,9 +227,8 @@ impl Host {
     ) -> LayerId {
         let mut above = scene.order().iter().skip_while(|layer| **layer != under);
         let next = above.nth(1).copied();
-        let is_own = |layer: &LayerId| self.panes.of_layer.get(*layer) == Some(pane);
         let is_free = self.panes.waiting.at(Some(under)).is_empty();
-        let next = next.filter(|next| is_free && is_own(next));
+        let next = next.filter(|next| is_free && self.is_painted_in(pane, *next));
         next.unwrap_or_else(|| self.new_layer_right_over(scene, pane, (under, None)))
     }
 
