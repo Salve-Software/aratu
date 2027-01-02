@@ -7,8 +7,13 @@ use super::compare::Compared;
 use super::relocations::Sort;
 
 impl Compared {
-    pub(super) fn with_all_changed(atoms: &Atoms<'_>) -> Self {
+    // The values of threads are those of the program where no new ones have a place, and lead to its functions.
+    pub(super) fn with_all_changed(atoms: &Atoms<'_>, has_new_values_of_threads: bool) -> Self {
         let atoms = &atoms.all;
+        let stays = |atom: &Atom<'_>| {
+            atom.kind == Kind::Code
+                || atom.kind == Kind::StartOfThread && !has_new_values_of_threads
+        };
         let mut is_changed: Vec<bool> = atoms.iter().map(can_be_data).collect();
         let mut is_done = false;
         while !is_done {
@@ -18,7 +23,7 @@ impl Compared {
                     Target::Atom(other) => is_changed[other],
                     Target::Name { .. } => false,
                 };
-                let may_change = atom.kind != Kind::Code && !is_changed[number];
+                let may_change = !is_changed[number] && !stays(atom);
                 if may_change && atom.references.iter().any(leads_to_one) {
                     is_changed[number] = true;
                     is_done = false;
